@@ -1,0 +1,200 @@
+# Projects for Herdr
+
+A layout and a mod for the [Herdr](https://herdr.dev) app. A project is one
+goal or one repository. Each project has an orchestrator: a Claude Code session
+that you talk to. The orchestrator gives each task to a thread: a second Claude
+Code session with its own git worktree. The layout shows the projects, the
+threads of the open project, and the review of a thread's branch.
+
+## What you see
+
+- **Left:** the list of projects. Each row says who waits for you and who works.
+- **Middle:** the orchestrator of the open project.
+- **Right:** a panel with Threads, Files and Changes. A click on a thread opens
+  its terminal in the panel.
+- **Thread list:** the threads in groups, such as Ready for review, Waiting on
+  you and Landing. A row shows the pull requests of the thread and their state.
+- **Review:** the files that a thread changed, as a tree, and the diff of all of
+  them in one scroll. A click on a line takes a comment. Send types the comments
+  into the thread as one message.
+- **App icon:** the number of sessions that wait for you. The mod posts no
+  notice and plays no sound.
+
+## What it needs
+
+| Program | Used for |
+|---|---|
+| Herdr app, 0.1.18 or later | The window. `hc` comes with it. |
+| [Claude Code](https://claude.com/claude-code) (`claude`) | Each orchestrator and each thread is a Claude Code session. |
+| `gh`, signed in | The state of pull requests, and the discussions in a review. |
+| `git`, `jq`, `bash`, `tar` | The scripts in `mods/projects/agent`. |
+
+The mod is tested on macOS. The scripts run with the bash 3.2 that macOS ships.
+
+No remote machine is necessary. All the sessions of a project talk through
+Herdr's own `hc`: labels on a terminal, and `hc send`. A project can also run on
+another machine that your Herdr knows (`hc machine ls`). Then the sessions keep
+running while your computer is off.
+
+## Install
+
+1. Clone this repository to a folder that stays.
+   ```sh
+   git clone https://github.com/romaingrx/herdr-projects.git
+   cd herdr-projects
+   ```
+2. Run the install script.
+   ```sh
+   ./install.sh
+   ```
+   The script links `mods/projects` into `~/.config/herdr-app/mods`. It copies
+   `layouts/projects.json` into `~/.config/herdr-app/layouts` when no such file
+   is there. It changes no other file.
+3. Show the layout.
+   ```sh
+   herdr-app do layout.switch '{"name":"projects"}'
+   ```
+4. Optional: add the keys in `keys.json` to `~/.config/herdr-app/keys.json`.
+   The section `layout:projects` binds `cmd-1` to `cmd-9` to the first nine
+   projects.
+
+Without the script, copy `mods/projects` to `~/.config/herdr-app/mods/projects`
+and `layouts/projects.json` to `~/.config/herdr-app/layouts/projects.json`.
+
+**Update:** run `git pull`, then `./install.sh` again. Herdr sees a change
+behind a linked folder only when the link changes, and the script touches the
+link.
+
+**Remove:** switch to another layout. Then remove
+`~/.config/herdr-app/mods/projects` and
+`~/.config/herdr-app/layouts/projects.json`. The memory of each project stays in
+`~/.claude/projects-memory`.
+
+## Use
+
+1. Click `+` next to Projects. Give a name, a machine and a folder.
+2. Tell the orchestrator what you want. It starts one thread for each task.
+3. Open a thread from the thread list to read it, or to write to it.
+4. When a thread reports a pull request, open its review from the thread's
+   header.
+5. To merge, tell the thread in its own terminal. Only a thread merges its pull
+   requests, and only on your word.
+
+The command palette has these commands:
+
+| Command | What it does |
+|---|---|
+| `projects.new` | Starts a project. |
+| `projects.next`, `projects.prev` | Shows the next or the previous project. |
+| `projects.next-waiting` | Shows the next session that waits for you. |
+| `projects.threads` | Shows the thread list. |
+| `projects.review` | Opens the review of the open thread. |
+| `projects.select-1` to `projects.select-9` | Shows the project at that place in the list. |
+
+The copy of the mod in the sidebar runs the commands. Keep the sidebar on show.
+
+## How it works
+
+- **A project** is every live terminal with the same `project` label.
+- **Start:** `agent/start.sh` starts a session with `hc run`. The session gets
+  the instructions of its role, `agent/orchestrator.md` or `agent/thread.md`, as
+  an appended system prompt. A thread in a git repository gets its own worktree.
+- **Kit:** `start.sh` copies the `agent` folder to
+  `~/.local/share/herdr-projects` on the machine of the session. The sessions
+  run the scripts from there.
+- **Reports:** a thread writes a report to a file and runs `report.sh`. The
+  script sets the `state`, `report` and `pulls` labels on the thread's terminal.
+  Then a short `hc send` wakes the orchestrator. The labels and the file hold
+  the state, so a new orchestrator can take the place of an old one.
+- **Memory:** `~/.claude/projects-memory/<project>/MEMORY.md` on the machine of
+  the project. Only the orchestrator writes it. `agent/memory.sh` gives its
+  path.
+- **Pull requests:** every two minutes, while the window is on show, the mod
+  reads each pull request of each open thread with `gh pr view`.
+- **Layout:** `mods/projects/layout.json` is the tree that the mod ships.
+  `~/.config/herdr-app/layouts/projects.json` is the copy that the app shows.
+  The mod writes that copy each time a thread opens in the panel.
+
+## Configure
+
+The defaults assume nothing about your machine. To change them, write
+`~/.config/herdr-projects/config.sh` on the machine where the sessions run.
+The scripts of the kit read it as a bash file, after their defaults in
+`mods/projects/agent/settings.sh`.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `min_free_gib` | `0` | No session starts when less memory is free. `0` is no limit. The scripts read the memory with `free`, so a machine without `free` has no limit. |
+| `memory` | `$HOME/.claude/projects-memory` | The folder that holds one memory folder for each project. |
+| `prestart` | does nothing | A function that runs before a session starts. If it fails, the session does not start. The dialog shows what the function wrote to stderr. |
+| `run_claude` | `exec claude "$@"` | A function that starts Claude with the arguments of a session. Keep the `exec`: then Herdr shows the status of Claude. |
+
+An example:
+
+```sh
+min_free_gib=4
+
+prestart() {
+  gh auth status >/dev/null 2>&1 || {
+    echo "sign in to GitHub first: gh auth login" >&2
+    return 1
+  }
+}
+
+run_claude() { exec claude --model opus "$@"; }
+```
+
+A session starts in your login shell on its machine, so it has your `PATH`.
+
+To add your own rules to a role, write `orchestrator.md` or `thread.md` in
+`~/.config/herdr-projects`. A session gets that file after the instructions of
+its role. Examples: how many threads can work at one time, or which skill a
+thread uses for a stack of pull requests.
+
+## What can break with a new Herdr
+
+The mod uses three behaviors of Herdr that its documentation does not give.
+They are the result of experiments with Herdr 0.1.18.
+
+- **`layout.set` with a full tree.** A layout names the terminal of a block. To
+  show a thread in the panel, the mod sends the full tree again with
+  `layout.set`.
+- **16 levels in an argument.** Herdr refuses an argument of an app command that
+  nests more than 16 levels when a mod sends it. Thus the layout tree stays
+  flat, and a test checks its depth.
+- **A slow render stops.** Herdr stops a render that takes too long. The review
+  draws long diffs, so its code does not use slow regular expressions on each
+  line.
+
+If the layout stays empty or a thread does not open after an update of Herdr,
+look at `herdr-app status` first.
+
+## Develop
+
+The source is TypeScript in `src`. Herdr loads only `mods/projects/main.js`,
+which is in the repository so that an install needs no build.
+
+```sh
+bun install
+bun run build     # type check, lint, format check, tests, bundle
+bun run reload    # install.sh: link this clone, or reload it when it is the linked one
+```
+
+- The type check reads `herdr.d.ts` and `gpui-kit.d.ts` from
+  `~/.config/herdr-app`, where the app writes them. It needs the Herdr app on
+  the machine. The other steps do not.
+- `bun run build` changes no file outside the clone. It is safe in a second
+  clone or a worktree.
+- Commit `mods/projects/main.js` with the source that built it.
+- Data logic has no Herdr import and has tests. View functions take a props
+  object. One `View` class connects them.
+- A step that can fail for a reason that is not a bug returns a `Result`
+  (`src/result.ts`). `src/host.ts` is the boundary with the machine and the
+  app. Only a bug or a broken setup throws.
+- The linter refuses a function with a cyclomatic complexity of more than 10.
+- The scripts of the kit have tests in `src/kit.test.ts`. The tests run them in
+  a temporary home with a stand-in for `claude`.
+
+## License
+
+MIT. See `LICENSE`.
