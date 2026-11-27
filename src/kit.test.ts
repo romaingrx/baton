@@ -301,6 +301,7 @@ describe("put.sh", () => {
     });
     expect(readFileSync(join(home, KIT, "version"), "utf8")).toBe(`${KIT_VERSION + 1}\n`);
     expect(existsSync(join(home, KIT, "land.sh"))).toBe(true);
+    expect(readdirSync(join(home, ".local/share"))).toEqual(["baton"]);
   });
 
   test("leaves the kit alone when it starts from the copy itself", () => {
@@ -335,6 +336,29 @@ describe("put.sh", () => {
     expect(runs.filter((run) => run.code !== 0 || run.err !== "")).toEqual([]);
     expectWholeKit(home);
     expect(readdirSync(join(home, ".local/share"))).toEqual(["baton"]);
+  });
+
+  // Copies of one version cannot show two of them at work at once: each file is whole either way.
+  // An older copy that moves its files after the newer one did leaves the older version.
+  test.each([
+    ["", () => {}],
+    [", also over the lock of a copy that is gone", (lock: string) => write(lock, `${Bun.spawnSync(["true"]).pid}\n`)],
+  ])("ends with the newer kit when copies of two versions come at once%s", async (_, hold) => {
+    for (let round = 0; round < 3; round++) {
+      const home = machine();
+      const older = join(home, "older");
+      cpSync(AGENT, older, { recursive: true });
+      write(join(older, "version"), `${KIT_VERSION - 1}\n`);
+      write(join(home, KIT, "version"), `${KIT_VERSION - 1}\n`);
+      hold(join(home, `${KIT}.lock`));
+      const kits = [older, older, older, AGENT, older, older, older, older];
+      const codes = await Promise.all(
+        kits.map((from) => Bun.spawn([join(from, "put.sh")], { env: environment(home), stdout: "ignore" }).exited),
+      );
+      expect(codes).toEqual(kits.map(() => 0));
+      expectWholeKit(home);
+      expect(readdirSync(join(home, ".local/share"))).toEqual(["baton"]);
+    }
   });
 });
 
