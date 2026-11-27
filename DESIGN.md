@@ -160,10 +160,17 @@ one machine, so it can run while the person's computer is off.
 - `tell.sh` writes a message to a session, for the orchestrator, for a
   thread's report and for the mod. It refuses a terminal where no Claude runs:
   a kept terminal is a shell after its Claude ended, and a message typed there
-  would run as commands. `hc` holds a message while the person types in that
-  terminal, and Claude can end meanwhile. So `tell.sh` sends with the status
-  it saw (`hc send --if`): `hc` then types only while the terminal still has
-  that status, and a shell has none.
+  would run as commands.
+  - `hc` holds a message for up to a minute while the person types in that
+    terminal, and Claude can end in that time.
+  - For a session that is idle or at work, `tell.sh` sends with the status it
+    saw (`hc send --if`): `hc` then types only while the terminal still has
+    that status, and a shell has none.
+  - `hc` takes no other status as a condition (0.1.22: `--if` knows `idle` and
+    `working`). A session that finished its turn has the status `done`, and it
+    is the session a message most often goes to. For it, and for one that
+    stopped on an error, the look before the send is the only guard: that
+    minute stays open. A condition `done` in `hc` would close it.
 - Three guards keep a session from an approval that is not the person's.
   - `hc` puts a message from another terminal inside `<hc from="…">` tags,
     and `thread.md` names them. A person who set `notes = false` in the

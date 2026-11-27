@@ -23,20 +23,29 @@ if [[ $# -eq 2 ]]; then
 else
   text=$(cat)
 fi
-
-# What `hc ls` says about the terminal: its program, a tab, and its status.
-terminal() {
-  hc ls --json | jq -r --arg address "$address" '
-    .terminals[] | select(.address == $address) | "\(.agent // "")\t\(.status // "")"'
+[[ -n $text ]] || {
+  echo "tell: the message is empty: nothing is sent" >&2
+  exit 1
 }
 
 # hc holds a message while the person types in that terminal, for up to a
-# minute. Claude can end in that time. So hc gets the status that the terminal
-# had when Claude was seen there, and types only while it is still that one: a
-# shell has none. The status can also change between the look and the send,
-# from idle to working: then one more look and one more send.
+# minute, and Claude can end in that time.
+# - For a session that is idle or at work, hc gets that status as a condition
+#   (`--if`): it then types only while the terminal still has it, and a shell
+#   has none. The status can change between the look and the send, from idle to
+#   working: hc then ends with code 10 and types nothing, and one more look and
+#   one more send follow.
+# - hc takes no other status as a condition. A session that finished its turn
+#   (done) or that stopped on an error gets the message after the look alone:
+#   that minute stays open for it.
+mismatch=10
 for attempt in first last; do
-  IFS=$'\t' read -r agent status < <(terminal) || true
+  # What `hc ls` says about the terminal: its program, a tab, and its status.
+  listed=$(hc ls --json)
+  IFS=$'\t' read -r agent status < <(
+    jq -r --arg address "$address" \
+      '.terminals[] | select(.address == $address) | "\(.agent // "")\t\(.status // "")"' <<<"$listed"
+  ) || true
   [[ ${agent:-} == claude-code ]] || {
     echo "tell: no Claude runs at the address $address: it ended, it is still starting, or this is no address that \`hc ls\` gives. The message is not sent" >&2
     exit 1
@@ -47,10 +56,12 @@ for attempt in first last; do
   fi
   # `--` ends the options: a message can start with a dash.
   # `${a[@]+"${a[@]}"}` gives an empty list as nothing, also in the bash 3.2 that macOS ships.
-  if refusal=$(hc send ${condition[@]+"${condition[@]}"} -- "$address" "$text" 2>&1 >/dev/null); then
-    exit 0
-  fi
-  [[ $attempt == first ]] || break
+  code=0
+  refusal=$(hc send ${condition[@]+"${condition[@]}"} -- "$address" "$text" 2>&1 >/dev/null) || code=$?
+  [[ $code -ne 0 ]] || exit 0
+  # Only a status that changed is a reason for one more send: after another
+  # failure the message can be typed already.
+  [[ $code -eq $mismatch && $attempt == first ]] || break
 done
 echo "tell: the message to $address is not sent: $refusal" >&2
 exit 1
