@@ -35,6 +35,9 @@ files=("$kit"/*)
 #   `mkdir` of some systems lets two callers at once both make one folder.
 # - A copy takes less than a second. So a lock whose process is gone, or that
 #   one process holds for ten seconds, was left by a copy that was stopped.
+# - A copy removes a lock only while it holds the claim, a second file of the
+#   same kind. Two copies that saw the same holder would else each remove a
+#   lock: the second one, the lock that a third copy made in between.
 # - A kit there that is newer stays: an older mod on another computer must not
 #   take scripts away from the sessions of the newer one.
 # - Each file then takes its place in one step: a script that runs meanwhile
@@ -46,15 +49,32 @@ kit=$HOME/$1
 count=$2
 new=$kit.new.$$
 lock=$kit.lock
+claim=$lock.claim
+make() {
+  (set -C && echo "$$" >"$1") 2>/dev/null || return 1
+  holder "$1"
+  [ "$pid" = "$$" ]
+}
 holder() {
   pid=
-  { read -r pid <"$lock"; } 2>/dev/null || :
+  { read -r pid <"$1"; } 2>/dev/null || :
+}
+gone() {
+  case $1 in "" | *[!0-9]*) return 1 ;; esac
+  ! kill -0 "$1" 2>/dev/null
+}
+drop() {
+  make "$claim" || return 1
+  holder "$lock"
+  [ "$pid" != "$1" ] || rm -rf "$lock"
+  rm -f "$claim"
 }
 unlock() {
-  holder
-  [ "$pid" != "$$" ] || rm -f "$lock"
+  holder "$claim"
+  [ "$pid" != "$$" ] || rm -f "$claim"
+  drop "$$" || :
 }
-trap "rm -rf \"$new\"; unlock" EXIT
+trap "unlock; rm -rf \"\$new\"" EXIT
 trap "exit 1" HUP INT TERM
 mkdir -p "$new" "$kit"
 tar -C "$new" -xf -
@@ -65,22 +85,18 @@ if [ $# -ne "$count" ] || [ ! -e "$1" ]; then
 fi
 tries=0
 seen=
-until (set -C && echo "$$" >"$lock") 2>/dev/null; do
-  holder
+until make "$lock"; do
+  holder "$lock"
   [ "$pid" = "$seen" ] || tries=0
   seen=$pid
   tries=$((tries + 1))
-  case $pid in
-    "" | *[!0-9]*) gone= ;;
-    *) if kill -0 "$pid" 2>/dev/null; then gone=; else gone=yes; fi ;;
-  esac
-  if [ -n "$gone" ] || [ "$tries" -ge 100 ]; then
-    holder
-    [ "$pid" != "$seen" ] || rm -rf "$lock"
+  if gone "$seen" || [ "$tries" -ge 100 ]; then
     tries=0
-  else
-    sleep 0.1
+    if drop "$seen"; then continue; fi
+    holder "$claim"
+    if gone "$pid"; then rm -f "$claim"; fi
   fi
+  sleep 0.1
 done
 version() {
   number=$(cat "$1/version" 2>/dev/null) || number=0
