@@ -29,6 +29,9 @@ files=("$kit"/*)
 # What the machine does with the archive, in its plain `sh`:
 # - The files come to a folder of their own first. When not all of them
 #   arrived, the copy on the machine stays as it was.
+# - One copy at a time looks at the kit there and changes it: two copies of
+#   two versions at once would leave a mix of both. A copy takes less than a
+#   second, so a lock that stays for ten was left by a copy that was stopped.
 # - A kit there that is newer stays: an older mod on another computer must not
 #   take scripts away from the sessions of the newer one.
 # - Each file then takes its place in one step: a script that runs meanwhile
@@ -39,7 +42,10 @@ receive='set -e
 kit=$HOME/$1
 count=$2
 new=$kit.new.$$
-trap "rm -rf \"$new\"" EXIT
+lock=$kit.lock
+held=
+trap "rm -rf \"$new\"; [ -z \"\$held\" ] || rmdir \"$lock\"" EXIT
+trap "exit 1" HUP INT TERM
 mkdir -p "$new" "$kit"
 tar -C "$new" -xf -
 set -- "$new"/*
@@ -47,6 +53,16 @@ if [ $# -ne "$count" ] || [ ! -e "$1" ]; then
   echo "the kit did not arrive whole: the copy on this machine stays as it was" >&2
   exit 1
 fi
+tries=0
+until mkdir "$lock" 2>/dev/null; do
+  tries=$((tries + 1))
+  if [ "$tries" -ge 100 ]; then
+    rmdir "$lock" 2>/dev/null || true
+    tries=0
+  fi
+  sleep 0.1
+done
+held=yes
 version() {
   number=$(cat "$1/version" 2>/dev/null) || number=0
   case $number in "" | *[!0-9]*) number=0 ;; esac

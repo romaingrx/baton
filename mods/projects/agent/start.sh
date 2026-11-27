@@ -137,11 +137,6 @@ said=$(there sh -c "$login_shell 2>&1" sh "$(in_kit preflight.sh) $role $project
 # file that did not stop them, such as a line that bash could not run.
 [[ -z $said ]] || echo "start: the checks before the start said: $said" >&2
 
-if [[ -n $leftover ]]; then
-  hc kill "$leftover" >/dev/null
-  hc rm "$leftover" >/dev/null 2>&1 || true
-fi
-
 first_message() {
   if [[ $role == orchestrator ]]; then
     echo "You are the orchestrator of the project \`$project\`. Do the steps of \"When you start\" now."
@@ -171,6 +166,13 @@ else
 fi
 if [[ -n $space ]]; then
   run_args+=(--label "herdr.space=$space" --label "herdr.tab=tb$name")
+fi
+
+# The terminal of the old orchestrator ends last, once nothing before the new
+# one can fail any more: a start that stops must not leave the project with none.
+if [[ -n $leftover ]]; then
+  hc kill "$leftover" >/dev/null
+  hc rm "$leftover" >/dev/null 2>&1 || true
 fi
 
 # `${a[*]-}` gives an empty array as nothing, also in the bash 3.2 that macOS ships.
