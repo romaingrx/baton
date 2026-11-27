@@ -72,6 +72,13 @@ export function groupOf(status: Status | null, resolved: boolean, pull: PullStag
   return status === "done" ? "finished" : "idle";
 }
 
+/** The groups in which the next step is the person's: a pull request to read, a question to answer. */
+const YOURS: readonly Group[] = ["review", "waiting"];
+
+export function isYourMove(group: Group): boolean {
+  return YOURS.includes(group);
+}
+
 export function groupLabel(group: Group): string {
   return GROUPS.find((candidate) => candidate.id === group)?.label ?? group;
 }

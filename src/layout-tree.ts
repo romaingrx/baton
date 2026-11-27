@@ -29,7 +29,8 @@ export const THREAD_TERMINAL = "thread-terminal";
 /** The drawer under an open thread: Herdr's Files and Changes, which show the folder of the focused terminal. */
 export const THREAD_DRAWER = "thread-drawer";
 export type Drawer = "thread-files" | "thread-changes";
-const THREAD_HEAD_HEIGHT = 36;
+/** Room for the two lines of the thread's header: its name, and its state under it. */
+const THREAD_HEAD_HEIGHT = 56;
 
 export function findNode(node: LayoutNode | undefined, id: string): LayoutNode | undefined {
   if (!node || node.id === id) return node;

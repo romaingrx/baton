@@ -8,6 +8,7 @@ import { asRecord, text } from "../parse";
 import { NewProjectDialog } from "../parts/new-project";
 import { panelTabs } from "../parts/panel-tabs";
 import type { Part } from "../parts/part";
+import { projectHead } from "../parts/project-head";
 import { ProjectList } from "../parts/project-list";
 import { ProjectMenu } from "../parts/project-menu";
 import { RenameProjectDialog } from "../parts/rename-project";
@@ -54,6 +55,7 @@ const PARTS: Readonly<Record<string, Factory>> = {
     startBackground(cx);
     return new ProjectList();
   },
+  "project-head": () => projectHead,
   tabs: () => panelTabs,
   threads: (_given, cx) => new ThreadPanel(cx),
   "thread-head": () => threadHead,

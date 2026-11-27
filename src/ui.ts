@@ -53,6 +53,9 @@ export function chromeIcon(name: string): string {
   return `mods/workspace-chrome/${name}.svg`;
 }
 
+/** The four sizes of the layout's text, in px at zoom 1. */
+export const TEXT = { title: 13, label: 12, detail: 11, badge: 10.5 } as const;
+
 const MARK = 14;
 
 /** The room every mark of a row takes, so that the rows' texts line up. */
@@ -60,6 +63,30 @@ export function markBox(mark?: Element): Element {
   const box = div().size(MARK).flex_none().flex().items_center().justify_center();
   return mark ? box.child(mark) : box;
 }
+
+/** A text that takes the room its line has left, and ends in "…" when that is too little. */
+export function fitted(text: string, tone: Color): Element {
+  return div().flex_1().min_w(0).truncate().text_color(tone).child(text);
+}
+
+/** A line under the first line of a row or a header, for its smaller text. */
+export function detailLine(): Element {
+  return h_flex().h(16).min_w(0).gap(3).items_center().text_size(TEXT.detail);
+}
+
+/**
+ * A detail line in two tones: what stands out, then the rest after a dot.
+ * Either part may be missing. The rest gives way first when the line is short.
+ */
+export function toneLine(colors: Theme, strong: string | null, rest: string | null): Element {
+  const line = optional(detailLine(), strong, (el, text) =>
+    el.child(div().min_w(0).truncate().text_color(colors.foreground).child(text)),
+  );
+  return optional(line, rest, (el, text) => el.child(fitted(strong === null ? text : `· ${text}`, colors.muted)));
+}
+
+/** The glyph of a review: on the button that opens one, and on a thread that is ready for one. */
+export const REVIEW_ICON = chromeIcon("git-compare");
 
 /**
  * A session's state, in the shapes of Herdr's own agent list, so that no state
@@ -73,7 +100,7 @@ export function statusMark(colors: Theme, status: Status | null): Element {
     return markBox()
       .rounded(4)
       .bg(`${colors.blocked}26`)
-      .text_size(10.5)
+      .text_size(TEXT.badge)
       .font_bold()
       .text_color(colors.blocked)
       .child("!");
@@ -92,11 +119,26 @@ export interface IconButton {
   readonly onClick: Handler;
 }
 
-const ICON_BUTTON = { regular: { box: 24, icon: 14, corner: 6 }, small: { box: 22, icon: 13, corner: 5 } } as const;
+/** The sizes of a button with an icon: a regular one, and a small one for a row of a list. */
+export const ICON_BUTTON = {
+  regular: { box: 24, icon: 14, corner: 6 },
+  small: { box: 22, icon: 13, corner: 5 },
+} as const;
+
+/** Makes a face a button: it says what it does, and a press or a click on it goes no further. */
+function asButton(face: Element, tip: string, onClick: Handler): Element {
+  return face
+    .tooltip(tip)
+    .on_mouse_down("left", (_event, cx) => cx.stop_propagation())
+    .on_click((_event, cx) => {
+      cx.stop_propagation();
+      onClick(cx);
+    });
+}
 
 export function iconButton(colors: Theme, button: IconButton): Element {
   const size = ICON_BUTTON[button.small ? "small" : "regular"];
-  return div()
+  const face = div()
     .id(button.id)
     .size(size.box)
     .flex_none()
@@ -107,13 +149,40 @@ export function iconButton(colors: Theme, button: IconButton): Element {
     .when(button.active === true, (el) => el.bg(colors.selected))
     .text_color(button.active ? colors.foreground : colors.muted)
     .hover((style) => style.bg(colors.hover).text_color(colors.foreground))
-    .tooltip(button.tip)
-    .on_mouse_down("left", (_event, cx) => cx.stop_propagation())
-    .on_click((_event, cx) => {
-      cx.stop_propagation();
-      button.onClick(cx);
-    })
     .child(svg(button.icon).size(size.icon));
+  return asButton(face, button.tip, button.onClick);
+}
+
+export interface LabelButton {
+  readonly id: string;
+  readonly label: string;
+  readonly tip: string;
+  /** An icon before the label. */
+  readonly icon?: string;
+  /** Set for the button a person uses most: it is drawn on a fill, in the size of a label. */
+  readonly raised?: boolean;
+  readonly onClick: Handler;
+}
+
+/** A button that says what it does in a word, as high as an icon button. */
+export function labelButton(colors: Theme, button: LabelButton): Element {
+  const face = h_flex()
+    .id(button.id)
+    .h(ICON_BUTTON.regular.box)
+    .px(8)
+    .gap(5)
+    .flex_none()
+    .items_center()
+    .rounded(ICON_BUTTON.regular.corner)
+    .font_medium()
+    .text_size(button.raised ? TEXT.label : TEXT.detail)
+    .text_color(button.raised ? colors.foreground : colors.muted)
+    .when(button.raised === true, (el) => el.bg(colors.raised))
+    .hover((style) => style.bg(colors.hover).text_color(colors.foreground));
+  const iconed = optional(face, button.icon, (el, icon) =>
+    el.child(svg(icon).size(ICON_BUTTON.small.icon).flex_none()),
+  );
+  return asButton(iconed.child(button.label), button.tip, button.onClick);
 }
 
 /** What the button that puts a thread away, or brings it back, says it does. */
@@ -125,8 +194,6 @@ export interface Heading {
   readonly id: string;
   readonly label: string;
   readonly count?: number;
-  /** The color of a heading that stands out. */
-  readonly tone?: Color;
   /** Set for a heading that folds its section. */
   readonly fold?: { readonly open: boolean; readonly onToggle: Handler };
   /** A button at the right end, such as "new". */
@@ -142,9 +209,9 @@ export function heading(colors: Theme, props: Heading): Element {
     .flex_none()
     .gap(5)
     .items_center()
-    .text_size(11.5)
+    .text_size(TEXT.detail)
     .font_medium()
-    .text_color(props.tone ?? colors.dim)
+    .text_color(colors.dim)
     .child(label);
   const folding = optional(bar, props.fold, (el, fold) =>
     el
@@ -180,7 +247,7 @@ export function textButton(colors: Theme, button: TextButton): Element {
     .border_color(button.primary ? colors.solid : colors.input)
     .bg(button.primary ? colors.solid : colors.raised)
     .text_color(button.primary ? colors.solid_foreground : colors.foreground)
-    .text_size(12.5)
+    .text_size(TEXT.label)
     .font_medium()
     .child(button.label);
   if (button.disabled) return face.opacity(0.45);
