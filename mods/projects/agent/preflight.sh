@@ -24,10 +24,13 @@ baton_refuse() {
 
 # The first version number in what a program prints for `--version`, such as
 # the 0.1.22 of "hc 0.1.22". Nothing to read is a reason of its own: it must
-# not look like an old version.
+# not look like an old version. A warning on stderr is not read: a number in
+# it is no version. `command` runs the program, not a function of that name
+# in a settings file.
 baton_version_of() {
   local printed number='[0-9]+(\.[0-9]+)+'
-  printed=$("$1" --version 2>&1) || baton_refuse "cannot read the version of $1: \`$1 --version\` failed: $printed"
+  printed=$(command "$1" --version 2>/dev/null) ||
+    baton_refuse "cannot read the version of $1: \`$1 --version\` failed: $printed"
   [[ $printed =~ $number ]] || baton_refuse "cannot read the version of $1: \`$1 --version\` gave: $printed"
   echo "${BASH_REMATCH[0]}"
 }
@@ -47,7 +50,8 @@ baton_ready() {
   # The flags that start.sh and launch.sh give Claude Code. An older one would
   # end in the session's terminal with "unknown option". After each flag comes
   # a blank, so that `--append-system-prompt-file` alone does not count.
-  help=$(claude --help 2>&1) || baton_refuse "cannot read the flags of Claude Code: \`claude --help\` failed: $help"
+  help=$(command claude --help 2>&1) ||
+    baton_refuse "cannot read the flags of Claude Code: \`claude --help\` failed: $help"
   for flag in --append-system-prompt --worktree --permission-mode; do
     [[ $help == *"$flag"[[:space:]]* ]] || baton_refuse "this Claude Code has no $flag: update it"
   done

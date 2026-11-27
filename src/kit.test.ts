@@ -50,7 +50,8 @@ function claude(help: readonly string[] = HELP, code = 0): string[] {
 /**
  * A stand-in for `hc` where every machine is this one. For `--version` it
  * prints `hc 0.1.22`, or what a test wrote to `$HOME/hc-version`, and ends
- * with the code in `$HOME/hc-version-code`. It writes each other call to
+ * with the code in `$HOME/hc-version-code`. A warning on stderr holds another
+ * number, which is no version. It writes each other call to
  * `$HOME/hc-calls`. `exec` runs the program in the folder it names, with only
  * the first bytes of its input when `$HOME/cut-stream` says how many. `ls` gives
  * `$HOME/labelled.json` when the call names a label, else
@@ -62,6 +63,7 @@ function claude(help: readonly string[] = HELP, code = 0): string[] {
 const HC = [
   "#!/bin/sh",
   'if [ "$1" = --version ]; then',
+  '  echo "warning: the settings of 0.0.1 are old" >&2',
   '  cat "$HOME/hc-version" 2>/dev/null || echo "hc 0.1.22"',
   '  exit "$(cat "$HOME/hc-version-code" 2>/dev/null || echo 0)"',
   "fi",
@@ -75,6 +77,7 @@ const HC = [
   "    exit 10",
   "  fi",
   `  printf '%s${END.replaceAll("\n", "\\n")}' "$@" >>"$HOME/sends"`,
+  '  if [ -f "$HOME/send-fails" ]; then echo "typed, then the line dropped" >&2; exit 1; fi',
   "  exit 0",
   "fi",
   "command=$1",
@@ -91,7 +94,10 @@ const HC = [
   '    if [ -f "$HOME/cut-stream" ]; then head -c "$(cat "$HOME/cut-stream")" | "$@"; exit $?; fi',
   '    exec "$@"',
   "    ;;",
-  '  ls) cat "$HOME/$listed.json" 2>/dev/null || echo \'{"terminals":[]}\' ;;',
+  "  ls)",
+  '    if [ -f "$HOME/ls-fails" ]; then echo "hc: the core is away" >&2; exit 1; fi',
+  '    cat "$HOME/$listed.json" 2>/dev/null || echo \'{"terminals":[]}\'',
+  "    ;;",
   '  get) cat "$HOME/terminal.json" ;;',
   "  run)",
   '    "$@" >"$HOME/started" 2>&1',
@@ -265,16 +271,46 @@ describe("put.sh", () => {
     expectWholeKit(home);
   });
 
-  test("leaves the machine's kit as it was when only a part of the kit arrives", () => {
+  test.each([0, 512, 2048, 4096])(
+    "leaves the machine's kit as it was when only the first %d bytes of the kit arrive",
+    (bytes) => {
+      const home = machine();
+      write(join(home, KIT, "gone.sh"), "left by an older kit");
+      write(join(home, "cut-stream"), `${bytes}\n`);
+      const ran = runIn(home, [join(AGENT, "put.sh")]);
+      expect(ran.code).not.toBe(0);
+      expect(existsSync(join(home, KIT, "gone.sh"))).toBe(true);
+      expectWholeKit(home);
+      expect(readdirSync(join(home, ".local/share"))).toEqual(["baton"]);
+    },
+  );
+
+  test("counts the files that arrived: an archive that is whole but lacks one stops the copy", () => {
     const home = machine();
     write(join(home, KIT, "gone.sh"), "left by an older kit");
-    write(join(home, "cut-stream"), "4096\n");
-    const ran = runIn(home, [join(AGENT, "put.sh")]);
-    expect(ran.code).not.toBe(0);
+    // A `tar` that loses one file when it takes an archive apart.
+    program(home, "tar", [
+      "#!/bin/sh",
+      `"${Bun.which("tar")}" "$@" || exit`,
+      'case " $* " in *" -xf "*) rm -f "$2/report.sh" ;; esac',
+    ]);
+    expect(runIn(home, [join(AGENT, "put.sh")])).toEqual({
+      code: 1,
+      out: `${KIT}\n`,
+      err: "the kit did not arrive whole: the copy on this machine stays as it was\n",
+    });
     expect(existsSync(join(home, KIT, "gone.sh"))).toBe(true);
     expectWholeKit(home);
     expect(readdirSync(join(home, ".local/share"))).toEqual(["baton"]);
   });
+
+  test("takes the place of a lock that a stopped copy left", () => {
+    const home = machine();
+    mkdirSync(join(home, `${KIT}.lock`));
+    expect(runIn(home, [join(AGENT, "put.sh")]).code).toBe(0);
+    expectWholeKit(home);
+    expect(readdirSync(join(home, ".local/share"))).toEqual(["baton"]);
+  }, 30_000);
 
   test("leaves a newer kit on the machine, and says so", () => {
     const home = machine();
@@ -463,6 +499,12 @@ describe("preflight.sh", () => {
     expect(preflightAlone(home).err).toBe("claude is not on the PATH of your login shell\n");
   });
 
+  test("asks the programs themselves, not functions of those names in a settings file", () => {
+    const home = machine();
+    configure(home, "config.d/own.sh", 'claude() { echo "a wrapper"; }\nhc() { echo "hc 0.0.1"; }\n');
+    expect(preflight(home)).toEqual({ code: 0, out: "", err: "" });
+  });
+
   test.each([
     ["--append-system-prompt", "  --append-system-prompt <prompt>"],
     ["--worktree", "  -w, --worktree [name]"],
@@ -601,6 +643,8 @@ describe("tell.sh", () => {
       { address: "t3", name: "web-old", agent: "zsh", status: null },
       { address: "t4", name: "web-codex", agent: "codex", status: "idle" },
       { address: "t5", name: "web-ask", agent: "claude-code", status: "blocked" },
+      { address: "t6", name: "web-done", agent: "claude-code", status: "done" },
+      { address: "t7", name: "web-error", agent: "claude-code", status: "error" },
     ];
     write(join(home, "terminals.json"), JSON.stringify({ terminals: listed }));
     return home;
@@ -634,10 +678,43 @@ describe("tell.sh", () => {
     expect(sent(home).at(-1)).toBe(text);
   });
 
-  test("sends without a condition to a session that a dialog blocks: hc itself refuses to type there", () => {
+  test.each([
+    ["t5", "a dialog blocks: hc itself refuses to type there"],
+    ["t6", "finished its turn: hc takes no such status as a condition"],
+    ["t7", "stopped on an error"],
+  ])("sends without a condition to %s, a session that %s", (address) => {
     const home = sessions();
-    expect(kit(home, "tell.sh", "t5", "go on").code).toBe(0);
-    expect(sent(home)).toEqual(["send", "--", "t5", "go on"]);
+    expect(kit(home, "tell.sh", address, "go on").code).toBe(0);
+    expect(sent(home)).toEqual(["send", "--", address, "go on"]);
+  });
+
+  test("sends once when hc fails after it typed the message", () => {
+    const home = sessions();
+    write(join(home, "send-fails"), "");
+    expect(kit(home, "tell.sh", "t2", "go on")).toEqual({
+      code: 1,
+      out: "",
+      err: "tell: the message to t2 is not sent: typed, then the line dropped\n",
+    });
+    expect(sent(home)).toEqual(["send", "--if", "working", "--", "t2", "go on"]);
+  });
+
+  test("does not take a failed look for a session without Claude", () => {
+    const home = sessions();
+    write(join(home, "ls-fails"), "");
+    const ran = kit(home, "tell.sh", "t2", "go on");
+    expect(ran.code).toBe(1);
+    expect(ran.err).toBe("hc: the core is away\n");
+  });
+
+  test("sends no empty message", () => {
+    const home = sessions();
+    expect(kit(home, "tell.sh", "t2", "")).toEqual({
+      code: 1,
+      out: "",
+      err: "tell: the message is empty: nothing is sent\n",
+    });
+    expect(sent(home)).toEqual([]);
   });
 
   test.each([
@@ -785,18 +862,20 @@ describe("launch.sh", () => {
     expect(rest).toEqual(["--verbose", "--", "go"]);
   });
 
-  test.each([[["--permission-mode", "auto"]], [["--permission-mode=auto"]]])(
-    "starts no unattended session with %p on a machine that does not allow it",
-    (args) => {
-      const home = machine();
-      const ran = launch(home, "go", "thread", "web-fix", ...args);
-      expect(ran).toEqual({
-        code: 1,
-        out: "",
-        err: "an unattended session is not allowed on this machine. Only the person can allow it: ask them\n",
-      });
-    },
-  );
+  test.each([
+    [["--permission-mode", "auto"]],
+    [["--permission-mode=auto"]],
+    [["--permission-mode", "bypassPermissions"]],
+    [["--dangerously-skip-permissions"]],
+  ])("starts no session with %p on a machine that allows no unattended one", (args) => {
+    const home = machine();
+    const ran = launch(home, "go", "thread", "web-fix", ...args);
+    expect(ran).toEqual({
+      code: 1,
+      out: "",
+      err: "an unattended session is not allowed on this machine. Only the person can allow it: ask them\n",
+    });
+  });
 
   test("starts an unattended session where the person allowed it", () => {
     const home = machine();
@@ -912,6 +991,17 @@ describe("start.sh", () => {
     terminals(home, [leftover], [leftover]);
     expect(start(home, "orchestrator", "web", "--auto").code).toBe(1);
     expect(hcCalls(home)).not.toContain("kill t1");
+  });
+
+  test("leaves that terminal alone when the first message of the new session cannot be written", () => {
+    const home = emptyMachine();
+    const leftover = { address: "t1", name: "web", agent: "zsh", created_ms: 0 };
+    terminals(home, [leftover], [leftover]);
+    // A file where the folder of the first messages must be.
+    write(join(home, ".claude"), "");
+    expect(start(home, "orchestrator", "web").code).not.toBe(0);
+    expect(hcCalls(home)).not.toContain("kill t1");
+    expect(existsSync(join(home, "started"))).toBe(false);
   });
 
   test("gives the machine's checks the role and the project of the session", () => {
