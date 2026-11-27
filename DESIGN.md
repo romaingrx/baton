@@ -121,7 +121,11 @@ one machine, so it can run while the person's computer is off.
     number of the copy's process, and the shell itself makes it in one step:
     the `mkdir` of the Rust coreutils 0.2 to 0.8 lets two callers at once
     both make one folder. A copy takes the place of a lock whose process is
-    gone, or that one process holds for ten seconds.
+    gone, or that one process holds for ten seconds. It removes a lock only
+    while it holds the claim, a second file of the same kind: two copies that
+    saw the same holder would else each remove a lock, the second one that of
+    a third copy. A copy that waits has no limit of its own: `hc exec` ends
+    it after its 60 seconds.
   - A kit there with a higher version stays: an older mod on another computer
     does not take scripts away from the sessions of the newer one.
   - Each file then takes its place in one step: a session that starts
