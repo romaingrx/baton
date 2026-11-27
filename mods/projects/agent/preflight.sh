@@ -25,4 +25,7 @@ if ((10#$min_free_gib > 0)) && command -v free >/dev/null; then
   fi
 fi
 
-prestart
+# `${a[@]+"${a[@]}"}` gives an empty list as nothing, also in the bash 3.2 that macOS ships.
+for check in ${prestart[@]+"${prestart[@]}"}; do
+  "$check"
+done

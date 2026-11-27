@@ -129,40 +129,45 @@ The copy of the mod in the sidebar runs the commands. Keep the sidebar on show.
 
 ## Configure
 
-The defaults assume nothing about your machine. To change them, write
-`~/.config/baton/config.sh` on the machine where the sessions run.
-The scripts of the kit read it as a bash file, after their defaults in
-`mods/projects/agent/settings.sh`.
+The defaults assume nothing about your machine. To change them, write a file
+in `~/.config/baton/config.d` on the machine where the sessions run, such as
+`config.d/own.sh`. The scripts of the kit read each `*.sh` file there as a bash
+file, in the order of the names, after their defaults in
+`mods/projects/agent/settings.sh`. So each concern can have a file of its own.
 
 | Setting | Default | What it does |
 |---|---|---|
 | `min_free_gib` | `0` | No session starts when less memory is free. `0` is no limit. The scripts read the memory with `free`, so a machine without `free` has no limit. |
 | `memory` | `$HOME/.claude/projects-memory` | The folder that holds one memory folder for each project. |
-| `prestart` | does nothing | A function that runs before a session starts. If it fails, the session does not start, and `start.sh` gives what the function printed as the reason. It has 60 seconds. |
-| `run_claude` | `exec claude "$@"` | A function that starts Claude with the arguments of a session. Keep the `exec`: then Herdr shows the status of Claude. |
+| `prestart` | empty list | The checks that run before a session starts. Each is the name of a function of your file, or of a program. If one fails, the session does not start, and `start.sh` gives what the check printed as the reason. The checks have 60 seconds. |
+| `claude_args` | empty list | More arguments for `claude`. |
 
-An example:
+A file adds to a list with `+=`, so that two files do not replace the entries
+of each other. An example:
 
 ```sh
 min_free_gib=4
 
-prestart() {
+signed_in() {
   gh auth status >/dev/null 2>&1 || {
     echo "sign in to GitHub first: gh auth login" >&2
     return 1
   }
 }
+prestart+=(signed_in)
 
-run_claude() { exec claude --model opus "$@"; }
+claude_args+=(--model opus)
 ```
 
-`prestart` and Claude run in your login shell on the machine of the session, so
+The checks and Claude run in your login shell on the machine of the session, so
 they have your `PATH`. The login shell must be sh, bash, zsh or fish.
 
-To add your own rules to a role, write `orchestrator.md` or `thread.md` in
-`~/.config/baton`. A session gets that file after the instructions of
-its role. Examples: how many threads can work at one time, or which skill a
-thread uses for a stack of pull requests.
+To add your own rules to a role, write a file in
+`~/.config/baton/orchestrator.d` or `~/.config/baton/thread.d`, such as
+`thread.d/own.md`. A session gets each `*.md` file of its role after the
+instructions of that role, in the order of the names. Examples: how many
+threads can work at one time, or which skill a thread uses for a stack of pull
+requests.
 
 ## What can break with a new Herdr
 

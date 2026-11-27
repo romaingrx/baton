@@ -113,7 +113,7 @@ describe("the kit's folder", () => {
 describe("the person's settings", () => {
   test("count whatever their last command returns", () => {
     const home = machine();
-    configure(home, "config.sh", "memory=$HOME/notes\nfalse\n");
+    configure(home, "config.d/own.sh", "memory=$HOME/notes\nfalse\n");
     expect(kit(home, "memory.sh", "file", "web")).toEqual({
       code: 0,
       out: `${join(home, "notes/web/MEMORY.md")}\n`,
@@ -123,10 +123,10 @@ describe("the person's settings", () => {
 
   test("stop a script when bash cannot read them, with the file that is wrong", () => {
     const home = machine();
-    configure(home, "config.sh", "if then\n");
+    configure(home, "config.d/own.sh", "if then\n");
     const ran = kit(home, "memory.sh", "file", "web");
     expect(ran.code).not.toBe(0);
-    expect(ran.err).toContain(".config/baton/config.sh");
+    expect(ran.err).toContain(".config/baton/config.d/own.sh");
     expect(ran.out).toBe("");
   });
 });
@@ -186,7 +186,7 @@ describe("the mod's move of a memory", () => {
 
   test("moves the memory in the folder the person set", () => {
     const home = emptyMachine();
-    configure(home, "config.sh", "memory=$HOME/notes\n");
+    configure(home, "config.d/own.sh", "memory=$HOME/notes\n");
     write(join(home, "notes/web/MEMORY.md"), "kept");
     expect(rename(home).code).toBe(0);
     expect(readFileSync(join(home, "notes/site/MEMORY.md"), "utf8")).toBe("kept");
@@ -200,13 +200,20 @@ describe("preflight.sh", () => {
 
   test("stops a start with what the person's check says", () => {
     const home = machine();
-    configure(home, "config.sh", 'prestart() { echo "sign in first" >&2; return 1; }\n');
+    configure(home, "config.d/own.sh", 'signed_in() { echo "sign in first" >&2; return 1; }\nprestart+=(signed_in)\n');
     expect(kit(home, "preflight.sh")).toEqual({ code: 1, out: "", err: "sign in first\n" });
+  });
+
+  test("runs the check of each settings file", () => {
+    const home = machine();
+    configure(home, "config.d/a.sh", 'first() { echo "first ran"; }\nprestart+=(first)\n');
+    configure(home, "config.d/b.sh", 'second() { echo "second ran"; }\nprestart+=(second)\n');
+    expect(kit(home, "preflight.sh")).toEqual({ code: 0, out: "first ran\nsecond ran\n", err: "" });
   });
 
   test("refuses a memory limit that is no number", () => {
     const home = machine();
-    configure(home, "config.sh", "min_free_gib=lots\n");
+    configure(home, "config.d/own.sh", "min_free_gib=lots\n");
     const checked = kit(home, "preflight.sh");
     expect(checked.code).toBe(1);
     expect(checked.err).toContain("min_free_gib takes a whole number: lots");
@@ -219,7 +226,7 @@ describe("preflight.sh", () => {
   ])("with 3 GiB free, a limit of %s ends with code %d", (limit, code) => {
     const home = machine();
     freeMemory(home, 3);
-    configure(home, "config.sh", `min_free_gib=${limit}\n`);
+    configure(home, "config.d/own.sh", `min_free_gib=${limit}\n`);
     const checked = kit(home, "preflight.sh");
     expect(checked.code).toBe(code);
     expect(checked.err).toBe(code === 0 ? "" : "only 3 GiB of memory is free: close idle sessions first\n");
@@ -250,26 +257,31 @@ describe("launch.sh", () => {
     expect(instructions).not.toContain("<kit>");
   });
 
-  test("adds what the person wrote for the role", () => {
+  test("adds what the person wrote for the role, a file for each concern, in the order of their names", () => {
     const home = machine();
-    configure(home, "thread.md", "Run the tests with <kit>/../check.\n");
+    configure(home, "thread.d/b.md", "Then ask for a review.\n");
+    configure(home, "thread.d/a.md", "Run the tests with <kit>/../check.\n");
+    configure(home, "orchestrator.d/a.md", "Not for a thread.\n");
     const [, instructions] = launched(home, "go", "thread", "web-fix");
-    expect(instructions).toEndWith(`\n\nRun the tests with ${join(home, KIT)}/../check.`);
+    expect(instructions).toEndWith(`\n\nRun the tests with ${join(home, KIT)}/../check.\n\nThen ask for a review.`);
   });
 
-  test("starts Claude the way the person set", () => {
+  test("gives Claude the arguments that each settings file adds, also one with a space", () => {
     const home = machine();
-    configure(home, "config.sh", 'run_claude() { exec claude --settings "$HOME/own.json" "$@"; }\n');
-    expect(launched(home, "go", "thread", "web-fix").slice(0, 3)).toEqual([
+    configure(home, "config.d/a.sh", 'claude_args+=(--settings "$HOME/own file.json")\n');
+    configure(home, "config.d/b.sh", "claude_args+=(--model opus)\n");
+    expect(launched(home, "go", "thread", "web-fix").slice(0, 5)).toEqual([
       "--settings",
-      `${home}/own.json`,
+      `${home}/own file.json`,
+      "--model",
+      "opus",
       "--append-system-prompt",
     ]);
   });
 
   test("keeps its session when the person's settings use the same names", () => {
     const home = machine();
-    configure(home, "config.sh", "role=other\nname=other\n");
+    configure(home, "config.d/own.sh", "role=other\nname=other\n");
     const [, instructions, ...rest] = launched(home, "go", "thread", "web-fix");
     expect(instructions).toStartWith("# You are a thread of a project");
     expect(rest).toEqual(["--", "go"]);
@@ -303,7 +315,7 @@ describe("start.sh", () => {
 
   test("starts nothing when the person's check refuses, and says why", () => {
     const home = emptyMachine();
-    configure(home, "config.sh", 'prestart() { echo "sign in first" >&2; return 1; }\n');
+    configure(home, "config.d/own.sh", 'signed_in() { echo "sign in first" >&2; return 1; }\nprestart+=(signed_in)\n');
     expect(start(home)).toEqual({ code: 1, out: "", err: "start: sign in first\n" });
     expect(existsSync(join(home, "started"))).toBe(false);
   });

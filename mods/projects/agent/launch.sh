@@ -19,13 +19,18 @@ name=$2
 shift 2
 
 instructions=$(<"$kit/$role.md")
-# What the person added for this role on this machine comes last.
-if [[ -r $settings/$role.md ]]; then
-  instructions+=$'\n\n'$(<"$settings/$role.md")
-fi
+# What the person added for this role on this machine comes last, a file for
+# each concern, in the order of their names.
+for addition in "$settings/$role.d"/*.md; do
+  [[ -r $addition ]] || continue
+  instructions+=$'\n\n'$(<"$addition")
+done
 # The role files name the kit's folder as `<kit>`: a session reads the real path.
 # The quotes keep an `&` of the path as it is, which bash 5.2 would replace.
 instructions=${instructions//<kit>/"$kit"}
 
+# `exec` keeps Claude the terminal's program, so that Herdr shows its status.
 # `--` ends the options: a first message can start with a dash.
-run_claude --append-system-prompt "$instructions" "$@" -- "$(<"$HOME/.claude/briefs/$name.md")"
+# `${a[@]+"${a[@]}"}` gives an empty list as nothing, also in the bash 3.2 that macOS ships.
+exec claude ${claude_args[@]+"${claude_args[@]}"} \
+  --append-system-prompt "$instructions" "$@" -- "$(<"$HOME/.claude/briefs/$name.md")"

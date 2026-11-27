@@ -54,7 +54,9 @@ copy_layout() {
   if [[ ! -e $layout && ! -L $layout ]]; then
     mkdir -p "$app/layouts"
     cp "$source" "$layout"
+    local name=${layout##*/}
     echo "copied the layout to $layout"
+    echo "To show it: herdr-app do layout.switch '{\"name\":\"${name%.json}\"}'"
   fi
 }
 
@@ -70,13 +72,4 @@ for mod in "$repo"/mods/*/; do
 done
 for layout in "$repo"/layouts/*.json; do
   copy_layout "$layout"
-done
-
-for program in hc jq git gh claude; do
-  command -v "$program" >/dev/null || echo "install: $program is not on the PATH. The mods need it." >&2
-done
-
-for layout in "$repo"/layouts/*.json; do
-  name=${layout##*/}
-  echo "To show the layout: herdr-app do layout.switch '{\"name\":\"${name%.json}\"}'"
 done
