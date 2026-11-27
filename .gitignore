@@ -1,0 +1,5 @@
+node_modules
+/types
+
+# The type file that Herdr writes into each mod folder.
+/mods/*/gpui-kit.d.ts
