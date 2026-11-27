@@ -50,7 +50,8 @@ function claude(help: readonly string[] = HELP, code = 0): string[] {
 /**
  * A stand-in for `hc` where every machine is this one. For `--version` it
  * prints `hc 0.1.22`, or what a test wrote to `$HOME/hc-version`, and ends
- * with the code in `$HOME/hc-version-code`. It writes each other call to
+ * with the code in `$HOME/hc-version-code`. A warning on stderr holds another
+ * number, which is no version. It writes each other call to
  * `$HOME/hc-calls`. `exec` runs the program in the folder it names, with only
  * the first bytes of its input when `$HOME/cut-stream` says how many. `ls` gives
  * `$HOME/labelled.json` when the call names a label, else
@@ -62,6 +63,7 @@ function claude(help: readonly string[] = HELP, code = 0): string[] {
 const HC = [
   "#!/bin/sh",
   'if [ "$1" = --version ]; then',
+  '  echo "warning: the settings of 0.0.1 are old" >&2',
   '  cat "$HOME/hc-version" 2>/dev/null || echo "hc 0.1.22"',
   '  exit "$(cat "$HOME/hc-version-code" 2>/dev/null || echo 0)"',
   "fi",
@@ -495,6 +497,12 @@ describe("preflight.sh", () => {
     rmSync(join(home, "bin/claude"));
     configure(home, "config.d/own.sh", "claude() { :; }\n");
     expect(preflightAlone(home).err).toBe("claude is not on the PATH of your login shell\n");
+  });
+
+  test("asks the programs themselves, not functions of those names in a settings file", () => {
+    const home = machine();
+    configure(home, "config.d/own.sh", 'claude() { echo "a wrapper"; }\nhc() { echo "hc 0.0.1"; }\n');
+    expect(preflight(home)).toEqual({ code: 0, out: "", err: "" });
   });
 
   test.each([
