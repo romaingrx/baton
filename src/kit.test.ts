@@ -114,6 +114,11 @@ function kit(home: string, script: string, ...args: string[]): Ran {
   return runIn(home, [join(home, KIT, script), ...args]);
 }
 
+/** Runs the checks before the start of a thread of `web`, as `start.sh` does. */
+function preflight(home: string, permission: "asks" | "auto" = "asks"): Ran {
+  return kit(home, "preflight.sh", "thread", "web", permission);
+}
+
 /** The arguments that the stand-in for Claude printed. */
 function argumentsIn(printed: string): string[] {
   return printed.split(END).slice(0, -1);
@@ -186,7 +191,7 @@ describe("the person's settings", () => {
   test("count whatever their last command returns", () => {
     const home = machine();
     configure(home, "config.d/own.sh", 'ready() { echo "ready"; }\nprestart+=(ready)\nfalse\n');
-    expect(kit(home, "preflight.sh")).toEqual({ code: 0, out: "ready\n", err: "" });
+    expect(preflight(home)).toEqual({ code: 0, out: "ready\n", err: "" });
   });
 
   test.each([
@@ -197,7 +202,7 @@ describe("the person's settings", () => {
     const home = machine();
     configure(home, "config.d/own.sh", text);
     chmodSync(join(home, ".config/baton/config.d/own.sh"), mode);
-    const ran = kit(home, "preflight.sh");
+    const ran = preflight(home);
     expect(ran.code).not.toBe(0);
     expect(ran.err).toContain(".config/baton/config.d/own.sh");
     expect(ran.out).toBe("");
@@ -206,7 +211,7 @@ describe("the person's settings", () => {
   test("print to stderr, not into what a script prints", () => {
     const home = machine();
     configure(home, "config.d/own.sh", "echo hello\n");
-    expect(kit(home, "preflight.sh")).toEqual({ code: 0, out: "", err: "hello\n" });
+    expect(preflight(home)).toEqual({ code: 0, out: "", err: "hello\n" });
   });
 });
 
@@ -291,19 +296,19 @@ describe("move-memory.sh, the mod's move of a memory", () => {
 
 describe("preflight.sh", () => {
   test("lets a session start when the person set nothing", () => {
-    expect(kit(machine(), "preflight.sh")).toEqual({ code: 0, out: "", err: "" });
+    expect(preflight(machine())).toEqual({ code: 0, out: "", err: "" });
   });
 
   test("stops a start with what the person's check says", () => {
     const home = machine();
     configure(home, "config.d/own.sh", 'signed_in() { echo "sign in first" >&2; return 1; }\nprestart+=(signed_in)\n');
-    expect(kit(home, "preflight.sh")).toEqual({ code: 1, out: "", err: "sign in first\n" });
+    expect(preflight(home)).toEqual({ code: 1, out: "", err: "sign in first\n" });
   });
 
   test("stops a start on a machine where Claude is not on the PATH", () => {
     const home = machine();
     rmSync(join(home, "bin/claude"));
-    const checked = runIn(home, [join(home, KIT, "preflight.sh")], "/usr/bin:/bin");
+    const checked = runIn(home, [join(home, KIT, "preflight.sh"), "thread", "web", "asks"], "/usr/bin:/bin");
     expect(checked).toEqual({ code: 1, out: "", err: "claude is not on the PATH of your login shell\n" });
   });
 
@@ -311,18 +316,68 @@ describe("preflight.sh", () => {
     const home = machine();
     configure(home, "config.d/a.sh", 'first() { echo "first ran"; }\nprestart+=(first)\n');
     configure(home, "config.d/b.sh", 'second() { echo "second ran"; }\nprestart+=(second)\n');
-    expect(kit(home, "preflight.sh")).toEqual({ code: 0, out: "first ran\nsecond ran\n", err: "" });
+    expect(preflight(home)).toEqual({ code: 0, out: "first ran\nsecond ran\n", err: "" });
+  });
+
+  test("gives a check the session's role and its project", () => {
+    const home = machine();
+    configure(home, "config.d/own.sh", 'said() { echo "$# $1 $2"; }\nprestart+=(said)\n');
+    expect(preflight(home)).toEqual({ code: 0, out: "2 thread web\n", err: "" });
+  });
+
+  test("refuses an unattended session on a machine that does not allow it", () => {
+    const home = machine();
+    expect(preflight(home, "auto")).toEqual({
+      code: 1,
+      out: "",
+      err: `an unattended session (--auto) is not allowed on this machine: set allow_auto=true in a file of ${home}/.config/baton/config.d\n`,
+    });
+  });
+
+  test("lets an unattended session start where the person allowed it", () => {
+    const home = machine();
+    configure(home, "config.d/own.sh", "allow_auto=true\n");
+    expect(preflight(home, "auto")).toEqual({ code: 0, out: "", err: "" });
   });
 
   test("refuses two settings files that give their checks one name: the first would never run", () => {
     const home = machine();
     configure(home, "config.d/a.sh", "check() { return 1; }\nprestart+=(check)\n");
     configure(home, "config.d/b.sh", "check() { return 0; }\nprestart+=(check)\n");
-    expect(kit(home, "preflight.sh")).toEqual({
+    expect(preflight(home)).toEqual({
       code: 1,
       out: "",
       err: "two settings files add the check check: give each check a name of its own\n",
     });
+  });
+});
+
+describe("tell.sh", () => {
+  /** A machine where `hc` lists a thread with Claude and a kept terminal whose Claude ended. */
+  function sessions(): string {
+    const home = machine();
+    const listed = [
+      { address: "t2", name: "web-fix", agent: "claude-code" },
+      { address: "t3", name: "web-old", agent: null },
+    ];
+    write(join(home, "terminals.json"), JSON.stringify({ terminals: listed }));
+    return home;
+  }
+
+  test("sends a message to a session where Claude runs", () => {
+    const home = sessions();
+    expect(kit(home, "tell.sh", "t2", "> a line of code\nand more")).toEqual({ code: 0, out: "", err: "" });
+    expect(hcCalls(home).at(-1)).toBe("send t2 > a line of code and more");
+  });
+
+  test.each(["t3", "t9"])("sends nothing to %s, where no Claude runs", (address) => {
+    const home = sessions();
+    expect(kit(home, "tell.sh", address, "rm -rf ~")).toEqual({
+      code: 1,
+      out: "",
+      err: `tell: no Claude runs in ${address}: its session ended, so the message is not sent\n`,
+    });
+    expect(hcCalls(home)).toEqual(["ls --json"]);
   });
 });
 
@@ -435,10 +490,19 @@ describe("start.sh", () => {
     );
   });
 
-  test("passes the arguments of an unattended session to Claude", () => {
+  test("starts an unattended session where the person allowed it", () => {
     const home = emptyMachine();
+    configure(home, "config.d/own.sh", "allow_auto=true\n");
     expect(start(home, "orchestrator", "web", "--auto").code).toBe(0);
     expect(started(home).slice(2, 4)).toEqual(["--permission-mode", "auto"]);
+  });
+
+  test("starts no unattended session on a machine that does not allow it", () => {
+    const home = emptyMachine();
+    const ran = start(home, "orchestrator", "web", "--auto");
+    expect(ran.code).toBe(1);
+    expect(ran.err).toStartWith("start: an unattended session (--auto) is not allowed on this machine");
+    expect(existsSync(join(home, "started"))).toBe(false);
   });
 
   test("starts nothing when the person's check refuses, and says why", () => {

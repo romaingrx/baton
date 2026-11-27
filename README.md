@@ -127,23 +127,28 @@ run, such as `config.d/own.sh`. The scripts of the kit read each `*.sh` file
 there as a bash file, in the order of the names. So each concern can have a
 file of its own.
 
-| List | What it does |
+| Setting | What it does |
 |---|---|
-| `prestart` | The checks that run before a session starts. Each is the name of a function of your file, or of a program. If one fails, the session does not start, and `start.sh` gives what the check printed as the reason. The checks have 60 seconds. |
-| `claude_args` | More arguments for `claude`. |
+| `prestart` | A list: the checks that run before a session starts. Each is the name of a function of your file, or of a program. A check gets the role of the session (`orchestrator` or `thread`) and its project. If one fails, the session does not start, and `start.sh` gives what the check printed as the reason. The checks have 60 seconds. |
+| `claude_args` | A list: more arguments for `claude`. |
+| `allow_auto` | `true` lets a session start unattended on this machine (`start.sh --auto`, which is `--permission-mode auto`). The default is `false`: an orchestrator cannot choose it alone. |
 
 A file adds to a list with `+=`, so that two files do not replace the entries
 of each other. The files share their function names: give each check a name of
-its own. A file must not `exit`. An example:
+its own. A file must not `exit`. An example, with a limit of three threads at
+work:
 
 ```sh
-signed_in() {
-  gh auth status >/dev/null 2>&1 || {
-    echo "sign in to GitHub first: gh auth login" >&2
+few_threads() {
+  [[ $1 == thread ]] || return 0
+  local working
+  working=$(hc ls --json --label role=thread | jq '[.terminals[] | select(.status == "working")] | length')
+  ((working < 3)) || {
+    echo "three threads work already: wait until one ends" >&2
     return 1
   }
 }
-prestart+=(signed_in)
+prestart+=(few_threads)
 
 claude_args+=(--model opus)
 ```

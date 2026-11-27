@@ -14,7 +14,8 @@ usage: start.sh orchestrator <project> [--cwd <dir>] [--on <machine>] [--auto]
   --cwd <dir>     where the session starts (default: this folder). A thread in a git repository gets its own worktree.
   --on <machine>  start the orchestrator on another machine this core knows (hc machine ls). <dir> is then a path there.
   --title <text>  a thread's name in the thread list (default: its task name).
-  --auto          start it with --permission-mode auto. Only when the user asked for an unattended session.
+  --auto          start it with --permission-mode auto. Only when the user asked for an unattended session,
+                  and only on a machine whose settings allow it (allow_auto).
 
 An orchestrator whose Claude ended is started again in place. Its threads start
 on its own machine: run `start.sh thread` there.
@@ -56,13 +57,15 @@ esac
 cwd=$PWD
 machine=
 title=$task
+# How the session asks before it acts: `asks`, or `auto` for an unattended one.
+permission=asks
 claude_args=()
 while [[ $# -gt 0 ]]; do
   case $1 in
     --cwd) cwd=${2:?--cwd needs a folder}; shift 2 ;;
     --on) machine=${2:?--on needs a machine}; shift 2 ;;
     --title) title=${2:?--title needs a text}; shift 2 ;;
-    --auto) claude_args+=(--permission-mode auto); shift ;;
+    --auto) claude_args+=(--permission-mode auto); permission=auto; shift ;;
     *) usage ;;
   esac
 done
@@ -119,7 +122,8 @@ in_kit() {
 }
 
 # The machine's own checks, with the settings of the person there (settings.sh).
-said=$(there sh -c "$login_shell 2>&1" sh "$(in_kit preflight.sh)" </dev/null) ||
+# They get what the session is: its role, its project, and how it asks.
+said=$(there sh -c "$login_shell 2>&1" sh "$(in_kit preflight.sh) $role $project $permission" </dev/null) ||
   fail "${said:-the checks before a start failed}${machine:+ (on $machine)}"
 # Checks that pass say nothing. What they said is then a fault in a settings
 # file that did not stop them, such as a line that bash could not run.

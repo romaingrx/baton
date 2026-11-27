@@ -9,6 +9,8 @@ const MOD = "projects";
 const LABELS = ["project", "role", "task", "title", "state", "report", "report-turn", "handled", "resolved", "pulls"];
 /** The launcher checks the machine, copies its scripts there and starts Claude: give it time on a slow line. */
 const START_TIMEOUT = 180_000;
+/** Herdr holds a message for up to a minute while the person types in that terminal. */
+const SEND_TIMEOUT = 120_000;
 
 /** Tells the person of a failure, with a notice. A step that worked says nothing. */
 export function reportFailure(title: string, outcome: Outcome): void {
@@ -71,9 +73,13 @@ export function openReview(thread: string): void {
   openOverlay({ mod: MOD, kind: "dialog", modal: true, width: 0.92, height: 0.9, props: { part: "review", thread } });
 }
 
-/** Types a message into a thread's terminal and sends it. */
+/**
+ * Types a message into a thread's terminal and sends it. The kit does it: it
+ * refuses a terminal whose Claude ended, where the message would run as
+ * commands of a shell.
+ */
 export function sendToThread(thread: string, message: string): Promise<Outcome> {
-  return core(["send", thread, message]);
+  return runProgram(kitScript("tell.sh"), [thread, message], { timeout: SEND_TIMEOUT, name: "tell.sh" });
 }
 
 /** Starts the project's orchestrator in a space of its own. `machine` is null for this computer. */

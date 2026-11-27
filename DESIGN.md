@@ -132,6 +132,15 @@ one machine, so it can run while the person's computer is off.
 - `launch.sh` gives Claude the role file, then each file of the person's
   `~/.config/baton/<role>.d`. It replaces `<kit>` in all of them with the real
   path of the kit, so no role file holds that path.
+- `tell.sh` writes a message to a session, for the orchestrator and for the
+  mod. It refuses a terminal where no Claude runs: a kept terminal is a shell
+  after its Claude ended, and a message typed there would run as commands.
+- Three guards keep a session from an approval that is not the person's.
+  `hc` puts a message from another terminal inside `<hc from="…">` tags, and
+  `thread.md` names them. `preflight.sh` starts an unattended session only
+  where the machine's settings allow it (`allow_auto`). And a check of the
+  machine gets the session's role and project, so that a rule such as a limit
+  of threads is a check, not a sentence a session can read past.
 
 ## Code
 
