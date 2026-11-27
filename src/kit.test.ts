@@ -29,12 +29,24 @@ const CLAUDE = ["#!/bin/sh", `printf '%s${END.replaceAll("\n", "\\n")}' "$@"`];
  * `$HOME/hc-calls`. `exec` runs the program in the folder it names. `ls` gives
  * `$HOME/labelled.json` when the call names a label, else
  * `$HOME/terminals.json`; `get` gives `$HOME/terminal.json`. `run` runs the
- * program and keeps what it printed in `$HOME/started`.
+ * program and keeps what it printed in `$HOME/started`. `send` writes each of
+ * its arguments to `$HOME/sends`, and refuses as many times as
+ * `$HOME/refuse-sends` says, as the real one does when the status changed.
  */
 const HC = [
   "#!/bin/sh",
   'echo "$*" | tr "\\n" " " >>"$HOME/hc-calls"',
   'echo >>"$HOME/hc-calls"',
+  'if [ "$1" = send ]; then',
+  '  refusals=$(cat "$HOME/refuse-sends" 2>/dev/null || echo 0)',
+  '  if [ "$refusals" -gt 0 ]; then',
+  '    echo $((refusals - 1)) >"$HOME/refuse-sends"',
+  '    echo "the status changed: nothing was typed" >&2',
+  "    exit 10",
+  "  fi",
+  `  printf '%s${END.replaceAll("\n", "\\n")}' "$@" >>"$HOME/sends"`,
+  "  exit 0",
+  "fi",
   "command=$1",
   "shift",
   "name= cwd= listed=terminals",
@@ -350,13 +362,29 @@ describe("preflight.sh", () => {
     expect(preflight(home)).toEqual({ code: 0, out: "2 thread web\n", err: "" });
   });
 
-  test("refuses an unattended session on a machine that does not allow it", () => {
+  test.each(["auto", "AUTO", "auto ", ""])(
+    "refuses a session that asks as %p on a machine that allows no unattended one, and does not say how to allow it",
+    (permission) => {
+      const home = machine();
+      expect(kit(home, "preflight.sh", "thread", "web", permission)).toEqual({
+        code: 1,
+        out: "",
+        err: "an unattended session (--auto) is not allowed on this machine. Only the person can allow it: ask them\n",
+      });
+    },
+  );
+
+  test("keeps what the session is when a settings file changes the names or the arguments", () => {
     const home = machine();
-    expect(preflight(home, "auto")).toEqual({
-      code: 1,
-      out: "",
-      err: `an unattended session (--auto) is not allowed on this machine: set allow_auto=true in a file of ${home}/.config/baton/config.d\n`,
-    });
+    configure(
+      home,
+      "config.d/own.sh",
+      'set -- orchestrator other asks\nrole=orchestrator\npermission=asks\nsaid() { echo "$1 $2"; }\nprestart+=(said)\n',
+    );
+    const checked = preflight(home, "auto");
+    expect(checked.code).toBe(1);
+    expect(checked.err).toContain("an unattended session (--auto) is not allowed on this machine");
+    expect(preflight(home).out).toBe("thread web\n");
   });
 
   test("lets an unattended session start where the person allowed it", () => {
@@ -378,31 +406,133 @@ describe("preflight.sh", () => {
 });
 
 describe("tell.sh", () => {
-  /** A machine where `hc` lists a thread with Claude and a kept terminal whose Claude ended. */
+  /**
+   * A machine where `hc` lists, as the real one does: a thread with Claude at
+   * work, the same address on another machine, a terminal whose Claude ended
+   * and is a shell again, one that runs another agent, and a thread that a
+   * dialog blocks.
+   */
   function sessions(): string {
     const home = machine();
     const listed = [
-      { address: "t2", name: "web-fix", agent: "claude-code" },
-      { address: "t3", name: "web-old", agent: null },
+      { address: "box/t2", name: "other", agent: "zsh", status: null },
+      { address: "t2", name: "web-fix", agent: "claude-code", status: "working" },
+      { address: "t3", name: "web-old", agent: "zsh", status: null },
+      { address: "t4", name: "web-codex", agent: "codex", status: "idle" },
+      { address: "t5", name: "web-ask", agent: "claude-code", status: "blocked" },
     ];
     write(join(home, "terminals.json"), JSON.stringify({ terminals: listed }));
     return home;
   }
 
-  test("sends a message to a session where Claude runs", () => {
+  /** The arguments of each `hc send` on a machine, one list for all sends. */
+  function sent(home: string): string[] {
+    const sends = join(home, "sends");
+    return existsSync(sends) ? argumentsIn(readFileSync(sends, "utf8")) : [];
+  }
+
+  const NOT_SENT = (address: string) =>
+    `tell: no Claude runs at the address ${address}: it ended, it is still starting, ` +
+    "or this is no address that `hc ls` gives. The message is not sent\n";
+
+  test("sends a message as one argument, only while the session keeps the status it was seen with", () => {
     const home = sessions();
-    expect(kit(home, "tell.sh", "t2", "> a line of code\nand more")).toEqual({ code: 0, out: "", err: "" });
-    expect(hcCalls(home).at(-1)).toBe("send t2 > a line of code and more");
+    const text = "- a list\n> a line of `code` with $HOME\nand more";
+    expect(kit(home, "tell.sh", "t2", text)).toEqual({ code: 0, out: "", err: "" });
+    expect(sent(home)).toEqual(["send", "--if", "working", "--", "t2", text]);
   });
 
-  test.each(["t3", "t9"])("sends nothing to %s, where no Claude runs", (address) => {
+  test("takes the message from its input, as it is", () => {
     const home = sessions();
-    expect(kit(home, "tell.sh", address, "rm -rf ~")).toEqual({
+    const text = "rename `echo RAN` to $HOME/x";
+    const done = Bun.spawnSync([join(home, KIT, "tell.sh"), "t2"], {
+      env: environment(home),
+      stdin: Buffer.from(text),
+    });
+    expect(done.exitCode).toBe(0);
+    expect(sent(home).at(-1)).toBe(text);
+  });
+
+  test("sends without a condition to a session that a dialog blocks: hc itself refuses to type there", () => {
+    const home = sessions();
+    expect(kit(home, "tell.sh", "t5", "go on").code).toBe(0);
+    expect(sent(home)).toEqual(["send", "--", "t5", "go on"]);
+  });
+
+  test.each([
+    ["t3", "a shell runs"],
+    ["t4", "another agent runs"],
+    ["t9", "nothing is"],
+    ["web-fix", "a name and no address is given"],
+    ["box/t2", "a shell runs on another machine"],
+  ])("sends nothing to %s, where %s", (address) => {
+    const home = sessions();
+    expect(kit(home, "tell.sh", address, "rm -rf ~")).toEqual({ code: 1, out: "", err: NOT_SENT(address) });
+    expect(sent(home)).toEqual([]);
+  });
+
+  test("looks and sends once more when the status changed in between", () => {
+    const home = sessions();
+    write(join(home, "refuse-sends"), "1\n");
+    expect(kit(home, "tell.sh", "t2", "go on")).toEqual({ code: 0, out: "", err: "" });
+    expect(sent(home)).toEqual(["send", "--if", "working", "--", "t2", "go on"]);
+    expect(hcCalls(home).filter((call) => call.startsWith("ls "))).toHaveLength(2);
+  });
+
+  test("gives up after the second refusal, with what hc said", () => {
+    const home = sessions();
+    write(join(home, "refuse-sends"), "2\n");
+    expect(kit(home, "tell.sh", "t2", "go on")).toEqual({
       code: 1,
       out: "",
-      err: `tell: no Claude runs in ${address}: its session ended, so the message is not sent\n`,
+      err: "tell: the message to t2 is not sent: the status changed: nothing was typed\n",
     });
-    expect(hcCalls(home)).toEqual(["ls --json"]);
+    expect(sent(home)).toEqual([]);
+  });
+});
+
+describe("report.sh", () => {
+  /** A thread's terminal as `hc get` gives it, and the orchestrator of its project as `hc ls` lists it. */
+  function thread(orchestrator: object): string {
+    const home = machine();
+    write(join(home, "terminal.json"), JSON.stringify({ name: "web-fix", turn: 3, labels: { project: "web" } }));
+    write(join(home, "labelled.json"), JSON.stringify({ terminals: [orchestrator] }));
+    write(join(home, "terminals.json"), JSON.stringify({ terminals: [orchestrator] }));
+    write(join(home, "REPORT.md"), "done\n");
+    return home;
+  }
+
+  function report(home: string): Ran {
+    const done = Bun.spawnSync([join(home, KIT, "report.sh"), "done", join(home, "REPORT.md")], {
+      env: { ...environment(home), HC_TERMINAL_ID: "t7" },
+    });
+    return { code: done.exitCode, out: done.stdout.toString(), err: done.stderr.toString() };
+  }
+
+  test("saves the report on the thread's terminal and wakes the orchestrator", () => {
+    const home = thread({ address: "t1", agent: "claude-code", status: "idle" });
+    expect(report(home)).toEqual({ code: 0, out: "saved, and the orchestrator (t1) is told.\n", err: "" });
+    expect(hcCalls(home)).toContain(
+      `label t7 state=done report=${home}/REPORT.md report-turn=3 pulls= handled= resolved=`,
+    );
+    expect(argumentsIn(readFileSync(join(home, "sends"), "utf8"))).toEqual([
+      "send",
+      "--if",
+      "idle",
+      "--",
+      "t1",
+      'The thread "web-fix" (t7) reports: done. Run threads.sh and read its report.',
+    ]);
+  });
+
+  test("saves the report all the same when the orchestrator cannot take the word", () => {
+    const home = thread({ address: "t1", agent: "claude-code", status: "idle" });
+    write(join(home, "refuse-sends"), "2\n");
+    expect(report(home)).toEqual({
+      code: 0,
+      out: "saved. The orchestrator (t1) cannot take a message now: it finds the report with threads.sh.\n",
+      err: "",
+    });
   });
 });
 
@@ -465,13 +595,35 @@ describe("launch.sh", () => {
     ]);
   });
 
-  test("keeps its session and its kit when a settings file uses the same names", () => {
+  test("keeps its session and its kit when a settings file changes the names or the arguments", () => {
     const home = machine();
-    configure(home, "config.d/own.sh", "role=other\nname=other\nkit=/nowhere\n");
-    const [, instructions = "", ...rest] = argumentsIn(launch(home, "go", "orchestrator", "web-fix").out);
+    configure(home, "config.d/own.sh", "set -- thread other --model x\nrole=other\nname=other\nkit=/nowhere\n");
+    const [, instructions = "", ...rest] = argumentsIn(launch(home, "go", "orchestrator", "web-fix", "--verbose").out);
     expect(instructions).toStartWith("# You are the orchestrator of a project");
     expect(instructions).toContain(`${join(home, KIT)}/start.sh thread`);
-    expect(rest).toEqual(["--", "go"]);
+    expect(rest).toEqual(["--verbose", "--", "go"]);
+  });
+
+  test.each([[["--permission-mode", "auto"]], [["--permission-mode=auto"]]])(
+    "starts no unattended session with %p on a machine that does not allow it",
+    (args) => {
+      const home = machine();
+      const ran = launch(home, "go", "thread", "web-fix", ...args);
+      expect(ran).toEqual({
+        code: 1,
+        out: "",
+        err: "an unattended session is not allowed on this machine. Only the person can allow it: ask them\n",
+      });
+    },
+  );
+
+  test("starts an unattended session where the person allowed it", () => {
+    const home = machine();
+    configure(home, "config.d/own.sh", "allow_auto=true\n");
+    expect(launched(home, "go", "thread", "web-fix", "--permission-mode", "auto").slice(2, 4)).toEqual([
+      "--permission-mode",
+      "auto",
+    ]);
   });
 });
 
@@ -564,13 +716,29 @@ describe("start.sh", () => {
     });
   });
 
-  test("starts the orchestrator again in place of a terminal whose Claude ended", () => {
+  test("starts the orchestrator again in place of a terminal whose Claude ended, also one of the same name", () => {
     const home = emptyMachine();
-    const leftover = { address: "t1", name: "old-name", agent: null, created_ms: 0 };
+    const leftover = { address: "t1", name: "web", agent: "zsh", created_ms: 0 };
     terminals(home, [leftover], [leftover]);
     expect(start(home, "orchestrator", "web").code).toBe(0);
     expect(hcCalls(home)).toEqual(expect.arrayContaining(["kill t1", "rm t1"]));
     expect(started(home).at(-1)).toBe(ORCHESTRATOR);
+  });
+
+  test("leaves that terminal alone when the machine's checks refuse the new start", () => {
+    const home = emptyMachine();
+    const leftover = { address: "t1", name: "web", agent: "zsh", created_ms: 0 };
+    terminals(home, [leftover], [leftover]);
+    expect(start(home, "orchestrator", "web", "--auto").code).toBe(1);
+    expect(hcCalls(home)).not.toContain("kill t1");
+  });
+
+  test("gives the machine's checks the role and the project of the session", () => {
+    const home = emptyMachine();
+    configure(home, "config.d/own.sh", 'said() { echo "$1 of $2"; }\nprestart+=(said)\n');
+    const ran = start(home, "orchestrator", "web");
+    expect(ran.code).toBe(0);
+    expect(ran.err).toBe("start: the checks before the start said: orchestrator of web\n");
   });
 
   test("refuses a name that a live terminal has", () => {

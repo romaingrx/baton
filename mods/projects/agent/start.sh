@@ -93,19 +93,22 @@ here() {
 orchestrator=$(here --label "project=$project" --label role=orchestrator | jq -sc '.[0] // empty')
 lead=$(jq -r '.address // empty' <<<"$orchestrator")
 
+# The terminal of an orchestrator whose Claude ended: the new one takes its
+# place. It ends only once the machine's checks passed, further down.
+leftover=
 if [[ $role == orchestrator && -n $lead ]]; then
   [[ $(jq -r '.agent' <<<"$orchestrator") != claude-code ]] || fail "the orchestrator of $project is running already as $lead"
   # A terminal without Claude is a leftover shell, unless it is so new that Claude is still starting.
   age=$(hc get "$lead" --json | jq --argjson now "$(date +%s)" '$now - (.created_ms / 1000 | floor)')
   ((age > starting_seconds)) || fail "the orchestrator of $project is starting as $lead: wait a moment"
-  hc kill "$lead" >/dev/null
-  hc rm "$lead" >/dev/null 2>&1 || true
+  leftover=$lead
 fi
 if [[ $role == thread && -z $lead ]]; then
   fail "no orchestrator of $project runs here: start it first"
 fi
 # hc takes one live terminal of a name. Another one with this name is not ours to end.
-[[ -z $(here | jq -r --arg name "$name" 'select(.name == $name) | .address') ]] || fail "a terminal named $name runs already"
+taken=$(here | jq -r --arg name "$name" --arg leftover "$leftover" 'select(.name == $name and .address != $leftover) | .address')
+[[ -z $taken ]] || fail "a terminal named $name runs already"
 
 # Each machine keeps its copy of this folder under its home. A session finds
 # the scripts and its role there, whatever machine started it.
@@ -128,6 +131,11 @@ said=$(there sh -c "$login_shell 2>&1" sh "$(in_kit preflight.sh) $role $project
 # Checks that pass say nothing. What they said is then a fault in a settings
 # file that did not stop them, such as a line that bash could not run.
 [[ -z $said ]] || echo "start: the checks before the start said: $said" >&2
+
+if [[ -n $leftover ]]; then
+  hc kill "$leftover" >/dev/null
+  hc rm "$leftover" >/dev/null 2>&1 || true
+fi
 
 first_message() {
   if [[ $role == orchestrator ]]; then

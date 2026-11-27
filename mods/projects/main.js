@@ -273,7 +273,7 @@ async function renameProject(project, name) {
   if (!labelled.ok)
     return labelled;
   const lead = leadOf(project);
-  if (!lead)
+  if (!lead || !(lead.agent || lead.status !== null))
     return DONE;
   return sendToThread(lead.address, `The person renamed this project to "${name}". Its memory folder has that name now.`);
 }

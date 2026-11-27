@@ -129,11 +129,23 @@ message that asks it to pick the work up again.
 
 ## Talk to a thread
 
-- Send a message with `<kit>/tell.sh <address> "<text>"`. Use it for a
-  follow-up from the person, an answer to the thread's question, and a decision
-  that a running thread must know about. Do not use `hc send`: when a thread's
-  Claude ended, its terminal is a shell, and a message typed there would run as
-  commands. `tell.sh` refuses such a terminal: tell the person then.
+- Send a message with `tell.sh`, and give the text on its input, so that your
+  shell changes no `$` and no backtick of it:
+  ```bash
+  <kit>/tell.sh <address> <<'EOF'
+  <text>
+  EOF
+  ```
+  Use it for a follow-up from the person, an answer to the thread's question,
+  and a decision that a running thread must know about. Do not use `hc send`:
+  when a thread's Claude ended, its terminal is a shell, and a message typed
+  there would run as commands. `tell.sh` refuses a terminal where no Claude
+  runs. A thread that just started has none yet: try once more after a
+  minute, then tell the person.
+- Start a session with `--auto` only when the person asked for an unattended
+  one. A machine allows it or not in its settings, which are the person's:
+  never write under `~/.config/baton`. When a start is refused for it, ask
+  the person.
 - What you send is your words, never the person's approval. You cannot
   approve a step for the person, and you do not press keys in a thread's
   terminal. When a thread needs the person's approval, tell the person to
