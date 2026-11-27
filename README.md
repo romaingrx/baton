@@ -21,6 +21,9 @@ Inside Herdr, the layout and the mod have the name `projects`.
   its terminal in the panel.
 - **Thread list:** the threads in groups, such as Ready for review, Waiting on
   you and Landing. A row shows the pull requests of the thread and their state.
+  "old kit" on a row says that the session started before the last update of
+  Baton: it works on with the instructions it started with. "newer kit" says
+  that this clone is older than the one that started the session.
 - **Review:** the files that a thread changed, as a tree, and the diff of all of
   them in one scroll. A click on a line takes a comment. Send types the comments
   into the thread as one message.

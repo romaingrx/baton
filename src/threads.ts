@@ -1,10 +1,11 @@
 import type { AgentInfo, PaneInfo, SpaceInfo, Status, TabInfo } from "herdr";
-import { kitMark } from "./kit";
+import { sessionKit } from "./kit";
 import { leadOf, LOCAL, threadsOf, type Project } from "./projects";
-import { leadPull, refsOf, stackOf, type PullRef, type Pulls, type Stack } from "./pulls";
+import { leadPull, refsOf, stackLabel, stackOf, type PullRef, type Pulls, type Stack } from "./pulls";
 import { GROUPS, groupOf, isBusy, type Group } from "./status";
 import { machineOf, type Terminal } from "./terminal";
 import { stripGlyph } from "./text";
+import { age } from "./time";
 
 /** What the app reports, read once per render. */
 export interface Snapshot {
@@ -159,6 +160,12 @@ export function threadGroup(thread: Thread): Group {
   return groupOf(thread.status, thread.resolved, leadPull(thread.pulls)?.stage);
 }
 
+/** Where a thread runs, a kit that is not the mod's, its pull requests, then how long it has been in its state. */
+export function threadMeta(thread: Thread, now: number): string {
+  const since = thread.since === null ? null : age(now - thread.since);
+  return [thread.aside, thread.kit, stackLabel(thread.pulls), since].filter((part) => part !== null).join(" · ");
+}
+
 /** The threads of a project. Its orchestrator is not one of them: it is the project's own session. */
 export function projectThreads(snapshot: Snapshot, project: Project): Thread[] {
   const seated = seats(snapshot);
@@ -182,8 +189,7 @@ export function projectThreads(snapshot: Snapshot, project: Project): Thread[] {
       tab: ownTab(seat),
       note: note(member),
       aside: spread ? (member.machine ?? LOCAL) : null,
-      // Only a session that the kit started has a role: a terminal that a person put in the project has no kit.
-      kit: member.role === null ? null : kitMark(member.kit),
+      kit: sessionKit(member),
       since: changedAt(member, seat),
       checkout: checkout(seat, shared),
       refs,

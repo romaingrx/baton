@@ -12,7 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { KIT_VERSION, kitMark } from "./kit";
+import { KIT_VERSION, kitMark, LABELS } from "./kit";
 import { MAX_DECLARED } from "./pulls";
 
 const AGENT = join(import.meta.dir, "../mods/projects/agent");
@@ -26,7 +26,8 @@ const CLAUDE = ["#!/bin/sh", `printf '%s${END.replaceAll("\n", "\\n")}' "$@"`];
 
 /**
  * A stand-in for `hc` where every machine is this one. It writes each call to
- * `$HOME/hc-calls`. `exec` runs the program in the folder it names. `ls` gives
+ * `$HOME/hc-calls`. `exec` runs the program in the folder it names, with only
+ * the first bytes of its input when `$HOME/cut-stream` says how many. `ls` gives
  * `$HOME/labelled.json` when the call names a label, else
  * `$HOME/terminals.json`; `get` gives `$HOME/terminal.json`. `run` runs the
  * program and keeps what it printed in `$HOME/started`. `send` writes each of
@@ -58,6 +59,7 @@ const HC = [
   "case $command in",
   "  exec)",
   '    [ -z "$cwd" ] || cd "$cwd" || exit 1',
+  '    if [ -f "$HOME/cut-stream" ]; then head -c "$(cat "$HOME/cut-stream")" | "$@"; exit $?; fi',
   '    exec "$@"',
   "    ;;",
   '  ls) cat "$HOME/$listed.json" 2>/dev/null || echo \'{"terminals":[]}\' ;;',
@@ -163,6 +165,18 @@ describe("what the mod and the kit both hold", () => {
   test("the kit has the version that the mod goes with", () => {
     expect(readFileSync(join(AGENT, "version"), "utf8")).toBe(`${KIT_VERSION}\n`);
   });
+
+  test("the mod knows each label that the kit puts on a terminal, so that Ungroup takes it away", () => {
+    const start = readFileSync(join(AGENT, "start.sh"), "utf8");
+    const report = readFileSync(join(AGENT, "report.sh"), "utf8").match(/^hc label .*$/m)?.[0] ?? "";
+    const set = new Set([
+      ...[...start.matchAll(/--label "([a-z-]+)=/g)].map((found) => found[1]),
+      ...[...report.matchAll(/[ "]([a-z-]+)=/g)].map((found) => found[1]),
+    ]);
+    // Five from start.sh (project, role, kit, task, title) and six from report.sh.
+    expect(set.size).toBe(11);
+    expect(LABELS).toEqual(expect.arrayContaining([...set]));
+  });
 });
 
 describe("the mark of a session's kit", () => {
@@ -191,6 +205,57 @@ describe("put.sh", () => {
     expect(runIn(home, [join(AGENT, "put.sh")]).code).toBe(0);
     expect(readdirSync(join(home, KIT)).sort()).toEqual(readdirSync(AGENT).sort());
     expectWholeKit(home);
+  });
+
+  test("keeps every file of the kit on a machine whose `ls` colors what it lists", () => {
+    const home = machine();
+    const colors = { CLICOLOR: "1", CLICOLOR_FORCE: "1", TERM: "xterm-256color" };
+    const done = Bun.spawnSync([join(AGENT, "put.sh")], { env: { ...environment(home), ...colors } });
+    expect(done.exitCode).toBe(0);
+    expect(readdirSync(join(home, KIT)).sort()).toEqual(readdirSync(AGENT).sort());
+    expectWholeKit(home);
+  });
+
+  test("leaves a folder in the kit's folder alone", () => {
+    const home = machine();
+    mkdirSync(join(home, KIT, "notes"));
+    expect(runIn(home, [join(AGENT, "put.sh")]).code).toBe(0);
+    expect(existsSync(join(home, KIT, "notes"))).toBe(true);
+    expectWholeKit(home);
+  });
+
+  test("sends nothing when a file of the kit cannot be read", () => {
+    const home = machine();
+    const source = join(home, "source");
+    cpSync(AGENT, source, { recursive: true });
+    chmodSync(join(source, "report.sh"), 0o000);
+    expect(runIn(home, [join(source, "put.sh")]).code).not.toBe(0);
+    expect(hcCalls(home)).toEqual([]);
+    expectWholeKit(home);
+  });
+
+  test("leaves the machine's kit as it was when only a part of the kit arrives", () => {
+    const home = machine();
+    write(join(home, KIT, "gone.sh"), "left by an older kit");
+    write(join(home, "cut-stream"), "4096\n");
+    const ran = runIn(home, [join(AGENT, "put.sh")]);
+    expect(ran.code).not.toBe(0);
+    expect(existsSync(join(home, KIT, "gone.sh"))).toBe(true);
+    expectWholeKit(home);
+    expect(readdirSync(join(home, ".local/share"))).toEqual(["baton"]);
+  });
+
+  test("leaves a newer kit on the machine, and says so", () => {
+    const home = machine();
+    write(join(home, KIT, "version"), `${KIT_VERSION + 1}\n`);
+    write(join(home, KIT, "land.sh"), "a script of the newer kit");
+    expect(runIn(home, [join(AGENT, "put.sh")])).toEqual({
+      code: 0,
+      out: `${KIT}\n`,
+      err: "the kit on this machine is newer than this one: it stays\n",
+    });
+    expect(readFileSync(join(home, KIT, "version"), "utf8")).toBe(`${KIT_VERSION + 1}\n`);
+    expect(existsSync(join(home, KIT, "land.sh"))).toBe(true);
   });
 
   test("leaves the kit alone when it starts from the copy itself", () => {
@@ -780,6 +845,14 @@ describe("start.sh", () => {
           ` --label kit=${KIT_VERSION} --outlive-parent --label task=fix --label title=Fix it` +
           " --label herdr.space=spweb --label herdr.tab=tbweb-fix",
       );
+    });
+
+    test("gives it the version of the kit on its machine, which a newer mod put there", () => {
+      const home = machine();
+      terminals(home, [lead], [lead]);
+      write(join(home, KIT, "version"), `${KIT_VERSION + 1}\n`);
+      expect(startThread(home).code).toBe(0);
+      expect(runCall(home)).toContain(` --label kit=${KIT_VERSION + 1} `);
     });
 
     test("gives it a worktree of its own in a git repository", () => {

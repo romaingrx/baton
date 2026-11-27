@@ -1,20 +1,55 @@
+import type { Terminal } from "./terminal";
+
 /**
  * The version of the agent kit that this build of the mod goes with.
  * `agent/version` holds the same number, and a test checks that the two agree.
- * `start.sh` puts it on a session's terminal as the `kit` label. A session
- * keeps the role file it started with, so the label says which kit that was.
- * Raise both numbers when a session of an older kit would get a label, a
- * script or a rule wrong.
+ * `start.sh` puts the version of the kit on a session's machine on the
+ * session's terminal, as the `kit` label. A session keeps the role file it
+ * started with, so the label says which kit that was. Raise both numbers when
+ * a session of an older kit would get a label, a script or a rule wrong.
  */
 export const KIT_VERSION = 1;
 
 /**
- * What a thread's row says about the kit that its session started with:
- * nothing when it is the mod's own. A session without the label started
- * before the kit had a version.
+ * Every label that the kit and the mod put on a terminal: Ungroup takes them
+ * away. A test checks that it has each label that the kit's scripts set.
+ */
+export const LABELS: readonly string[] = [
+  "project",
+  "role",
+  "task",
+  "title",
+  "kit",
+  "state",
+  "report",
+  "report-turn",
+  "handled",
+  "resolved",
+  "pulls",
+];
+
+/**
+ * What a row says about the kit that its session started with: nothing when
+ * it is the mod's own. A session without the label started before the kit had
+ * a version.
  */
 export function kitMark(label: string | null): string | null {
   const version = label === null ? 0 : Number(label);
   if (version === KIT_VERSION) return null;
   return version > KIT_VERSION ? "newer kit" : "old kit";
+}
+
+/** The mark of a session's kit. A terminal that a person put in a project has no role, and no kit. */
+export function sessionKit(session: Pick<Terminal, "role" | "kit">): string | null {
+  return session.role === null ? null : kitMark(session.kit);
+}
+
+/**
+ * The machines that have a session of an older kit; null is this computer. An
+ * orchestrator starts its threads from the copy of the kit on its machine, so
+ * that copy is as old as the session until the mod puts its own kit there.
+ */
+export function staleMachines(sessions: readonly Pick<Terminal, "machine" | "role" | "kit">[]): (string | null)[] {
+  const old = sessions.filter((session) => sessionKit(session) === "old kit");
+  return [...new Set(old.map((session) => session.machine))];
 }
