@@ -103,6 +103,15 @@ repo=$(physical "$(dirname -- "${BASH_SOURCE[0]}")")
 app=${HERDR_APP_HOME:-$HOME/.config/herdr-app}
 [[ -d $app ]] || fail "no Herdr app folder at $app: start the Herdr app once, then run this again"
 
+# The oldest Herdr app that the mods are built for. `sort -V` puts the older
+# version first. Without `herdr-app` on the PATH there is no version to read.
+needs_app=0.1.18
+if command -v herdr-app >/dev/null; then
+  has_app=$(herdr-app --version | awk '{print $2}')
+  [[ $(printf '%s\n' "$needs_app" "$has_app" | sort -V | head -n 1) == "$needs_app" ]] ||
+    fail "the Herdr app $has_app is older than $needs_app, which the mods need: update Herdr"
+fi
+
 mods=("$repo"/mods/*/)
 # Run through a link to this script, it would look for the mods beside the link.
 ((${#mods[@]} > 0)) || fail "no mod in $repo/mods: run the install.sh of the clone, not a link to it"

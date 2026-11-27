@@ -31,10 +31,15 @@ Inside Herdr, the layout and the mod have the name `projects`.
 
 | Program | Used for |
 |---|---|
-| Herdr app, 0.1.18 or later | The window. `hc` comes with it. |
-| [Claude Code](https://claude.com/claude-code) (`claude`) | Each orchestrator and each thread is a Claude Code session. |
+| Herdr app, 0.1.18 or later | The window. `install.sh` refuses an older one. |
+| `hc`, 0.1.21 or later | It comes with Herdr. The sessions and the mod talk through it. |
+| [Claude Code](https://claude.com/claude-code) (`claude`) | Each orchestrator and each thread is a Claude Code session. It must have the flags `--append-system-prompt`, `--worktree` and `--permission-mode`. Baton is tested with 2.1.327. |
 | `gh`, signed in | The state of pull requests, and the discussions in a review. |
 | `git`, `jq`, `bash`, `tar` | The scripts in `mods/projects/agent`. |
+
+Before a session starts, the kit makes sure that `claude`, `gh` and `hc` are on
+the `PATH` of your login shell on that machine, that Claude Code has the three
+flags, and that `hc` is not too old. If not, the start stops and says which.
 
 The mod is tested on macOS. The scripts run with the bash 3.2 that macOS ships.
 

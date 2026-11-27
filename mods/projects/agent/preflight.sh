@@ -13,9 +13,31 @@ role=$1
 project=$2
 permission=$3
 
-# Without Claude there, the terminal of the session would only say "command not found".
-command -v claude >/dev/null || {
-  echo "claude is not on the PATH of your login shell" >&2
+# The programs of a session. Without Claude, its terminal would only say
+# "command not found". Without gh, the mod reads no pull request there and a
+# thread stops at its first one.
+for program in claude gh hc; do
+  command -v "$program" >/dev/null || {
+    echo "$program is not on the PATH of your login shell" >&2
+    exit 1
+  }
+done
+
+# The flags that start.sh and launch.sh give Claude Code. An older one would
+# end in the session's terminal with "unknown option".
+claude_help=$(claude --help 2>&1) || true
+for flag in --append-system-prompt --worktree --permission-mode; do
+  [[ $claude_help == *"$flag"* ]] || {
+    echo "this Claude Code has no $flag: update it" >&2
+    exit 1
+  }
+done
+
+# The oldest hc that Baton is tested with. `sort -V` puts the older version first.
+needs_hc=0.1.21
+has_hc=$(hc --version | awk '{print $2}')
+[[ $(printf '%s\n' "$needs_hc" "$has_hc" | sort -V | head -n 1) == "$needs_hc" ]] || {
+  echo "hc $has_hc is older than $needs_hc, the oldest that Baton is tested with: update Herdr" >&2
   exit 1
 }
 

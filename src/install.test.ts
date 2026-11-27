@@ -50,9 +50,18 @@ function setup(): Machine {
   return { home, clone, app };
 }
 
-/** Puts a `herdr-app` on the machine's `PATH` that writes each call to `checks` and ends with `code`. */
-function herdrApp(machine: Machine, code: number): void {
-  write(join(machine.home, "bin/herdr-app"), `#!/bin/sh\necho "$@" >>"$HOME/checks"\nexit ${code}\n`);
+/**
+ * Puts a `herdr-app` of a version on the machine's `PATH`. It writes each
+ * check of a mod to `checks` and ends it with `code`.
+ */
+function herdrApp(machine: Machine, code: number, version = "0.1.18"): void {
+  const lines = [
+    "#!/bin/sh",
+    `if [ "$1" = --version ]; then echo "herdr-app ${version}"; exit 0; fi`,
+    'echo "$@" >>"$HOME/checks"',
+    `exit ${code}`,
+  ];
+  write(join(machine.home, "bin/herdr-app"), `${lines.join("\n")}\n`);
   chmodSync(join(machine.home, "bin/herdr-app"), 0o755);
 }
 
@@ -115,6 +124,17 @@ describe("install.sh", () => {
     const machine = setup();
     herdrApp(machine, 1);
     expect(install(machine).code).toBe(1);
+    expect(existsSync(join(machine.app, "mods"))).toBe(false);
+  });
+
+  test("installs nothing into a Herdr app that is older than the mods need", () => {
+    const machine = setup();
+    herdrApp(machine, 0, "0.1.9");
+    expect(install(machine)).toEqual({
+      code: 1,
+      out: "",
+      err: "install: the Herdr app 0.1.9 is older than 0.1.18, which the mods need: update Herdr\n",
+    });
     expect(existsSync(join(machine.app, "mods"))).toBe(false);
   });
 
