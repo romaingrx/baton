@@ -238,16 +238,46 @@ describe("put.sh", () => {
     expectWholeKit(home);
   });
 
-  test("leaves the machine's kit as it was when only a part of the kit arrives", () => {
+  test.each([0, 512, 2048, 4096])(
+    "leaves the machine's kit as it was when only the first %d bytes of the kit arrive",
+    (bytes) => {
+      const home = machine();
+      write(join(home, KIT, "gone.sh"), "left by an older kit");
+      write(join(home, "cut-stream"), `${bytes}\n`);
+      const ran = runIn(home, [join(AGENT, "put.sh")]);
+      expect(ran.code).not.toBe(0);
+      expect(existsSync(join(home, KIT, "gone.sh"))).toBe(true);
+      expectWholeKit(home);
+      expect(readdirSync(join(home, ".local/share"))).toEqual(["baton"]);
+    },
+  );
+
+  test("counts the files that arrived: an archive that is whole but lacks one stops the copy", () => {
     const home = machine();
     write(join(home, KIT, "gone.sh"), "left by an older kit");
-    write(join(home, "cut-stream"), "4096\n");
-    const ran = runIn(home, [join(AGENT, "put.sh")]);
-    expect(ran.code).not.toBe(0);
+    // A `tar` that loses one file when it takes an archive apart.
+    program(home, "tar", [
+      "#!/bin/sh",
+      `"${Bun.which("tar")}" "$@" || exit`,
+      'case " $* " in *" -xf "*) rm -f "$2/report.sh" ;; esac',
+    ]);
+    expect(runIn(home, [join(AGENT, "put.sh")])).toEqual({
+      code: 1,
+      out: `${KIT}\n`,
+      err: "the kit did not arrive whole: the copy on this machine stays as it was\n",
+    });
     expect(existsSync(join(home, KIT, "gone.sh"))).toBe(true);
     expectWholeKit(home);
     expect(readdirSync(join(home, ".local/share"))).toEqual(["baton"]);
   });
+
+  test("takes the place of a lock that a stopped copy left", () => {
+    const home = machine();
+    mkdirSync(join(home, `${KIT}.lock`));
+    expect(runIn(home, [join(AGENT, "put.sh")]).code).toBe(0);
+    expectWholeKit(home);
+    expect(readdirSync(join(home, ".local/share"))).toEqual(["baton"]);
+  }, 30_000);
 
   test("leaves a newer kit on the machine, and says so", () => {
     const home = machine();
