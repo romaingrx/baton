@@ -132,15 +132,24 @@ one machine, so it can run while the person's computer is off.
 - `launch.sh` gives Claude the role file, then each file of the person's
   `~/.config/baton/<role>.d`. It replaces `<kit>` in all of them with the real
   path of the kit, so no role file holds that path.
-- `tell.sh` writes a message to a session, for the orchestrator and for the
-  mod. It refuses a terminal where no Claude runs: a kept terminal is a shell
-  after its Claude ended, and a message typed there would run as commands.
+- `tell.sh` writes a message to a session, for the orchestrator, for a
+  thread's report and for the mod. It refuses a terminal where no Claude runs:
+  a kept terminal is a shell after its Claude ended, and a message typed there
+  would run as commands. `hc` holds a message while the person types in that
+  terminal, and Claude can end meanwhile. So `tell.sh` sends with the status
+  it saw (`hc send --if`): `hc` then types only while the terminal still has
+  that status, and a shell has none.
 - Three guards keep a session from an approval that is not the person's.
-  `hc` puts a message from another terminal inside `<hc from="…">` tags, and
-  `thread.md` names them. `preflight.sh` starts an unattended session only
-  where the machine's settings allow it (`allow_auto`). And a check of the
-  machine gets the session's role and project, so that a rule such as a limit
-  of threads is a check, not a sentence a session can read past.
+  - `hc` puts a message from another terminal inside `<hc from="…">` tags,
+    and `thread.md` names them. A person who set `notes = false` in the
+    settings of `hc` has no tags: a thread then cannot tell the two apart.
+  - An unattended session starts only where the machine's settings allow it
+    (`allow_auto`). `preflight.sh` refuses it, and `launch.sh` too, for a
+    start that did not go through `start.sh`. The refusal does not say how to
+    allow it, and `orchestrator.md` forbids a write to the settings.
+  - A check of the machine gets the session's role and project, so that a
+    rule such as a limit of threads is a check, not a sentence a session can
+    read past.
 
 ## Code
 

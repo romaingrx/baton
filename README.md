@@ -131,7 +131,7 @@ file of its own.
 |---|---|
 | `prestart` | A list: the checks that run before a session starts. Each is the name of a function of your file, or of a program. A check gets the role of the session (`orchestrator` or `thread`) and its project. If one fails, the session does not start, and `start.sh` gives what the check printed as the reason. The checks have 60 seconds. |
 | `claude_args` | A list: more arguments for `claude`. |
-| `allow_auto` | `true` lets a session start unattended on this machine (`start.sh --auto`, which is `--permission-mode auto`). The default is `false`: an orchestrator cannot choose it alone. |
+| `allow_auto` | `true` lets a session start unattended on this machine (`start.sh --auto`, which is `--permission-mode auto`). The default is `false`: the kit starts no unattended session that you did not allow. An orchestrator that can write to your files can still write this setting: its instructions forbid it, and nothing more. |
 
 A file adds to a list with `+=`, so that two files do not replace the entries
 of each other. The files share their function names: give each check a name of
