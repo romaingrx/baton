@@ -21,6 +21,9 @@ Inside Herdr, the layout and the mod have the name `projects`.
   its terminal in the panel.
 - **Thread list:** the threads in groups, such as Ready for review, Waiting on
   you and Landing. A row shows the pull requests of the thread and their state.
+  "old kit" on a row says that the session started before the last update of
+  Baton: it works on with the instructions it started with. "newer kit" says
+  that this clone is older than the one that started the session.
 - **Review:** the files that a thread changed, as a tree, and the diff of all of
   them in one scroll. A click on a line takes a comment. Send types the comments
   into the thread as one message.
@@ -31,15 +34,28 @@ Inside Herdr, the layout and the mod have the name `projects`.
 
 | Program | Used for |
 |---|---|
-| Herdr app, 0.1.18 or later | The window. `install.sh` refuses an older one. |
+| Herdr app, 0.1.18 or later | The window. `install.sh` refuses an older one, when `herdr-app` is on the `PATH`. |
 | `hc`, 0.1.21 or later | It comes with Herdr. The sessions and the mod talk through it. |
 | [Claude Code](https://claude.com/claude-code) (`claude`) | Each orchestrator and each thread is a Claude Code session. It must have the flags `--append-system-prompt`, `--worktree` and `--permission-mode`. Baton is tested with 2.1.327. |
-| `gh`, signed in | The state of pull requests, and the discussions in a review. |
+| `gh`, signed in | A thread opens its pull requests with it. The mod reads their state and the discussions of a review with it. |
 | `git`, `jq`, `bash`, `tar` | The scripts in `mods/projects/agent`. |
 
-Before a session starts, the kit makes sure that `claude`, `gh` and `hc` are on
-the `PATH` of your login shell on that machine, that Claude Code has the three
-flags, and that `hc` is not too old. If not, the start stops and says which.
+Before a session starts, the kit looks at the machine of the session, in your
+login shell there. The start stops, and says why, when one of these is not so:
+
+- `claude`, `gh` and `hc` are programs on the `PATH`.
+- Claude Code has the three flags, and the permission mode `auto` for an
+  unattended session.
+- `hc` is 0.1.21 or later.
+
+The kit does not look at more than that:
+
+- It does not know if `gh` is signed in. Without it, the mod shows no pull
+  request and says nothing. The example under Configure has a check for it.
+- The mod runs `gh` through Herdr, not through your login shell. On another
+  machine, `gh` must also be on the `PATH` that Herdr has there.
+- It does not look at the `hc` of your own computer when a project runs on
+  another machine.
 
 The mod is tested on macOS. The scripts run with the bash 3.2 that macOS ships.
 
@@ -146,14 +162,23 @@ file of its own.
 |---|---|
 | `prestart` | A list: the checks that run before a session starts. Each is the name of a function of your file, or of a program. A check gets the role of the session (`orchestrator` or `thread`) and its project. If one fails, the session does not start, and `start.sh` gives what the check printed as the reason. The checks have 60 seconds. |
 | `claude_args` | A list: more arguments for `claude`. |
-| `allow_auto` | `true` lets a session start unattended on this machine (`start.sh --auto`, which is `--permission-mode auto`). The default is `false`: an orchestrator cannot choose it alone. |
+| `allow_auto` | `true` lets a session start unattended on this machine (`start.sh --auto`, which is `--permission-mode auto`). The default is `false`: the kit starts no unattended session that you did not allow. An orchestrator that can write to your files can still write this setting: its instructions forbid it, and nothing more. |
 
 A file adds to a list with `+=`, so that two files do not replace the entries
 of each other. The files share their function names: give each check a name of
-its own. A file must not `exit`. An example, with a limit of three threads at
+its own, and none that starts with `baton_`. A file must not `exit`. An
+example, with a check that `gh` is signed in and a limit of three threads at
 work:
 
 ```sh
+signed_in() {
+  gh auth status >/dev/null 2>&1 || {
+    echo "sign in to GitHub first: gh auth login" >&2
+    return 1
+  }
+}
+prestart+=(signed_in)
+
 few_threads() {
   [[ $1 == thread ]] || return 0
   local working

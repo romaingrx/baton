@@ -112,19 +112,35 @@ one machine, so it can run while the person's computer is off.
   `~/.local/share/baton` on the machine of the session with `put.sh`, runs
   `preflight.sh` there, and starts a terminal that runs `launch.sh` there. Both
   run in the person's login shell on that machine.
-- `put.sh` alone holds the folder of the kit, and prints it. It copies the
-  files to a folder of their own first, and each one then takes its place in
-  one step: a session that starts meanwhile never finds a file half written.
-  It removes a file that the kit no longer has. Started from the copy itself,
-  as for a thread, it copies nothing.
+- `put.sh` alone holds the folder of the kit, and prints it. Started from the
+  copy itself, as for a thread, it copies nothing. For a copy:
+  - It packs the kit first. When a file cannot be read, it sends nothing.
+  - The machine takes the files into a folder of their own. When not all of
+    them arrived, its kit stays as it was.
+  - A kit there with a higher version stays: an older mod on another computer
+    does not take scripts away from the sessions of the newer one.
+  - Each file then takes its place in one step: a session that starts
+    meanwhile never finds a file half written.
+  - A file that the kit no longer has is removed last. A folder is never
+    removed.
 - The kit has a version, the number in `agent/version`. A session keeps the
   role file it started with, but runs the scripts that the folder holds now.
-  So `start.sh` puts the version on the session's terminal as the `kit` label,
-  and the mod writes "old kit" or "newer kit" on the row of a thread whose
-  label is not the mod's own `KIT_VERSION` (`src/kit.ts`). A test keeps the two
-  numbers equal. Raise both when a session of an older kit would get a label,
-  a script or a rule wrong. A session with an old kit works on: start it again
-  to give it the new role file.
+  - `start.sh` puts the version of the kit on the session's machine on the
+    session's terminal, as the `kit` label.
+  - The mod writes "old kit" or "newer kit" where the label is not its own
+    `KIT_VERSION` (`src/kit.ts`): on the row of a thread, and beside the
+    machine of a project for its orchestrator. A terminal that a person put
+    in a project has no role, and gets no mark. A test keeps the two numbers
+    equal.
+  - An orchestrator starts its threads from the copy of the kit on its
+    machine. So the mod puts its own kit on each machine that has a session
+    with an old kit, once for each load of the mod: the next thread there
+    gets the new kit.
+  - A session with an old kit works on. A thread keeps its role file until it
+    ends. An orchestrator gets the new one when it is started again: end its
+    Claude, then start the project of the same name from the mod.
+  - Raise both numbers when a session of an older kit would get a label, a
+    script or a rule wrong.
 - For a rename the mod runs `move-memory.sh`, which puts the kit on the
   machine, then runs `memory.sh` there. A machine can hold an older kit, or
   none.
@@ -141,15 +157,24 @@ one machine, so it can run while the person's computer is off.
 - `launch.sh` gives Claude the role file, then each file of the person's
   `~/.config/baton/<role>.d`. It replaces `<kit>` in all of them with the real
   path of the kit, so no role file holds that path.
-- `tell.sh` writes a message to a session, for the orchestrator and for the
-  mod. It refuses a terminal where no Claude runs: a kept terminal is a shell
-  after its Claude ended, and a message typed there would run as commands.
+- `tell.sh` writes a message to a session, for the orchestrator, for a
+  thread's report and for the mod. It refuses a terminal where no Claude runs:
+  a kept terminal is a shell after its Claude ended, and a message typed there
+  would run as commands. `hc` holds a message while the person types in that
+  terminal, and Claude can end meanwhile. So `tell.sh` sends with the status
+  it saw (`hc send --if`): `hc` then types only while the terminal still has
+  that status, and a shell has none.
 - Three guards keep a session from an approval that is not the person's.
-  `hc` puts a message from another terminal inside `<hc from="…">` tags, and
-  `thread.md` names them. `preflight.sh` starts an unattended session only
-  where the machine's settings allow it (`allow_auto`). And a check of the
-  machine gets the session's role and project, so that a rule such as a limit
-  of threads is a check, not a sentence a session can read past.
+  - `hc` puts a message from another terminal inside `<hc from="…">` tags,
+    and `thread.md` names them. A person who set `notes = false` in the
+    settings of `hc` has no tags: a thread then cannot tell the two apart.
+  - An unattended session starts only where the machine's settings allow it
+    (`allow_auto`). `preflight.sh` refuses it, and `launch.sh` too, for a
+    start that did not go through `start.sh`. The refusal does not say how to
+    allow it, and `orchestrator.md` forbids a write to the settings.
+  - A check of the machine gets the session's role and project, so that a
+    rule such as a limit of threads is a check, not a sentence a session can
+    read past.
 
 ## Code
 
@@ -173,4 +198,9 @@ one machine, so it can run while the person's computer is off.
   split it by what it does.
 - The scripts of the kit run with the bash 3.2 that macOS ships. Their tests
   are in `src/kit.test.ts`: they run each script in a temporary home with
-  stand-ins for `claude` and `hc`.
+  stand-ins for `claude`, `gh` and `hc`.
+- `preflight.sh` and `install.sh` read a version as the first number in what
+  `--version` prints. When there is none, they stop and say that they cannot
+  read it: an output in another form must not look like an old version.
+- The functions of `preflight.sh` have names that start with `baton_`. A
+  settings file shares its names with the script that reads it.

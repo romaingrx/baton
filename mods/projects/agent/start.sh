@@ -93,23 +93,31 @@ here() {
 orchestrator=$(here --label "project=$project" --label role=orchestrator | jq -sc '.[0] // empty')
 lead=$(jq -r '.address // empty' <<<"$orchestrator")
 
+# The terminal of an orchestrator whose Claude ended: the new one takes its
+# place. It ends only once the machine's checks passed, further down.
+leftover=
 if [[ $role == orchestrator && -n $lead ]]; then
   [[ $(jq -r '.agent' <<<"$orchestrator") != claude-code ]] || fail "the orchestrator of $project is running already as $lead"
   # A terminal without Claude is a leftover shell, unless it is so new that Claude is still starting.
   age=$(hc get "$lead" --json | jq --argjson now "$(date +%s)" '$now - (.created_ms / 1000 | floor)')
   ((age > starting_seconds)) || fail "the orchestrator of $project is starting as $lead: wait a moment"
-  hc kill "$lead" >/dev/null
-  hc rm "$lead" >/dev/null 2>&1 || true
+  leftover=$lead
 fi
 if [[ $role == thread && -z $lead ]]; then
   fail "no orchestrator of $project runs here: start it first"
 fi
 # hc takes one live terminal of a name. Another one with this name is not ours to end.
-[[ -z $(here | jq -r --arg name "$name" 'select(.name == $name) | .address') ]] || fail "a terminal named $name runs already"
+taken=$(here | jq -r --arg name "$name" --arg leftover "$leftover" 'select(.name == $name and .address != $leftover) | .address')
+[[ -z $taken ]] || fail "a terminal named $name runs already"
 
 # Each machine keeps its copy of this folder under its home. A session finds
 # the scripts and its role there, whatever machine started it.
 installed=$("$kit/put.sh" ${machine:+"$machine"})
+# The session gets its role file from the kit on its machine, which can be
+# newer than this one: its version is the one the session carries.
+# shellcheck disable=SC2016
+kit_version=$(there sh -c 'cat "$HOME/$1/version"' sh "$installed" </dev/null 2>/dev/null) ||
+  fail "the kit${machine:+ on $machine} has no version: it did not arrive whole"
 
 # A script of the kit runs in the person's login shell on that machine, which
 # has their PATH. The line the shell gets is one command of plain words, which
@@ -129,6 +137,11 @@ said=$(there sh -c "$login_shell 2>&1" sh "$(in_kit preflight.sh) $role $project
 # file that did not stop them, such as a line that bash could not run.
 [[ -z $said ]] || echo "start: the checks before the start said: $said" >&2
 
+if [[ -n $leftover ]]; then
+  hc kill "$leftover" >/dev/null
+  hc rm "$leftover" >/dev/null 2>&1 || true
+fi
+
 first_message() {
   if [[ $role == orchestrator ]]; then
     echo "You are the orchestrator of the project \`$project\`. Do the steps of \"When you start\" now."
@@ -142,7 +155,7 @@ first_message | there sh -c 'mkdir -p "$HOME/.claude/briefs" && cat > "$HOME/.cl
 # The `kit` label says which kit the session started with: it keeps that role
 # file for as long as it runs, and the mod marks one that is not its own.
 run_args=(run --json --bg --keep --name "$name" --cwd "$cwd" --label "project=$project" --label "role=$role"
-  --label "kit=$(<"$kit/version")")
+  --label "kit=$kit_version")
 if [[ $role == thread ]]; then
   # A thread outlives a restart of its orchestrator. Its tab is in its orchestrator's space, so
   # Herdr's own rename and close work on it.

@@ -1,10 +1,8 @@
 import { div, svg, type Context, type Element } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import type { Entry } from "./entries";
-import { stackLabel } from "./pulls";
 import { groupLabel } from "./status";
-import { threadGroup, type Thread } from "./threads";
-import { age } from "./time";
+import { threadGroup, threadMeta, type Thread } from "./threads";
 import { chromeIcon, iconButton, markBox, optional, resolveTip, statusMark, type Handler, type Theme } from "./ui";
 
 /** Opens the row's menu on a right click. */
@@ -81,12 +79,6 @@ export interface ThreadActions {
 function threadMark(colors: Theme, thread: Thread): Element {
   if (thread.agent) return statusMark(colors, thread.status ?? "idle");
   return markBox(svg(chromeIcon("terminal")).size(11).text_color(colors.dim));
-}
-
-/** Where it runs, a kit that is not the mod's, its pull requests, then how long it has been in its state. */
-function threadMeta(thread: Thread, now: number): string {
-  const since = thread.since === null ? null : age(now - thread.since);
-  return [thread.aside, thread.kit, stackLabel(thread.pulls), since].filter((part) => part !== null).join(" · ");
 }
 
 /** Whose move it is, in words, with where the thread runs and for how long: for a place that shows one thread. */

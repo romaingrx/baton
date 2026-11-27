@@ -1,24 +1,11 @@
 import { appHome, notify, openOverlay, window } from "herdr";
 import { core, runCommand, runProgram } from "./host";
+import { LABELS } from "./kit";
 import { leadOf, type Project } from "./projects";
 import { all, DONE, settle, type Outcome } from "./result";
 import type { OwnTab, Thread } from "./threads";
 
 const MOD = "projects";
-/** Every label this setup puts on a terminal. */
-const LABELS = [
-  "project",
-  "role",
-  "task",
-  "title",
-  "kit",
-  "state",
-  "report",
-  "report-turn",
-  "handled",
-  "resolved",
-  "pulls",
-];
 /** The launcher checks the machine, copies its scripts there and starts Claude: give it time on a slow line. */
 const START_TIMEOUT = 180_000;
 /** Herdr holds a message for up to a minute while the person types in that terminal. */
@@ -105,6 +92,11 @@ function kitScript(name: string): string {
   return `${appHome()}/mods/${MOD}/agent/${name}`;
 }
 
+/** Puts the mod's own kit on a machine, in place of an older one there. `machine` is null for this computer. */
+export function putKit(machine: string | null): Promise<Outcome> {
+  return runProgram(kitScript("put.sh"), machine ? [machine] : [], { timeout: START_TIMEOUT, name: "put.sh" });
+}
+
 /**
  * Moves a project's memory folder on one machine to the folder of its new name.
  * The kit does it: it puts itself on that machine first, which takes the time
@@ -123,7 +115,8 @@ export async function renameProject(project: Project, name: string): Promise<Out
   const labelled = await all(project.members.map((member) => label(member.address, [`project=${name}`])));
   if (!labelled.ok) return labelled;
   const lead = leadOf(project);
-  if (!lead) return DONE;
+  // An orchestrator whose Claude ended takes no word, and needs none: a new one reads its name from its label.
+  if (!lead || !(lead.agent || lead.status !== null)) return DONE;
   return sendToThread(
     lead.address,
     `The person renamed this project to "${name}". Its memory folder has that name now.`,

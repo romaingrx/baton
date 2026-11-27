@@ -74,5 +74,12 @@ if [[ -z $orchestrator ]]; then
   echo "saved. No orchestrator of $project is running: it reads the report when it starts."
   exit 0
 fi
-hc send "$orchestrator" "The thread \"$title\" ($HC_TERMINAL_ID) reports: $state. Run threads.sh and read its report." >/dev/null
-echo "saved, and the orchestrator ($orchestrator) is told."
+# tell.sh types the word only while Claude runs there. The report is saved all
+# the same: an orchestrator that cannot take the word now reads it later.
+kit=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+word="The thread \"$title\" ($HC_TERMINAL_ID) reports: $state. Run threads.sh and read its report."
+if "$kit/tell.sh" "$orchestrator" "$word" 2>/dev/null; then
+  echo "saved, and the orchestrator ($orchestrator) is told."
+else
+  echo "saved. The orchestrator ($orchestrator) cannot take a message now: it finds the report with threads.sh."
+fi
