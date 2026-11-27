@@ -13,9 +13,8 @@ EOF
   exit 2
 }
 
-kit=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-# shellcheck source-path=SCRIPTDIR source=settings.sh
-. "$kit/settings.sh"
+# The folder that holds one memory folder for each project.
+memory=$HOME/.claude/projects-memory
 
 # A project's name is the name of one folder in the memory folder, and no path.
 for project in "${@:2}"; do

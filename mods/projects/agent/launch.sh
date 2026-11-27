@@ -2,12 +2,8 @@
 # Starts Claude as a session of a project, in the terminal that start.sh made
 # for it. The session gets the instructions of its role as an appended system
 # prompt, and the file that start.sh wrote as its first message.
+# start.sh alone runs it: launch.sh <orchestrator|thread> <name> [claude arguments]
 set -euo pipefail
-
-[[ $# -ge 2 ]] || {
-  echo "usage: launch.sh <orchestrator|thread> <name> [claude arguments]" >&2
-  exit 2
-}
 
 kit=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 # The settings come before the session's role and name, so that a settings

@@ -103,8 +103,6 @@ one machine, so it can run while the person's computer is off.
   folder stays.
 - **Commands:** the copy of the mod in the sidebar runs the `projects.*`
   commands, and watches the waits, so they need the sidebar on show.
-- **Keys:** `keys.json` binds `cmd-1` to `cmd-9` to `projects.select-1` to
-  `projects.select-9`, in place of the tab keys that the layout has no use for.
 
 ## The agent kit
 
@@ -116,10 +114,9 @@ one machine, so it can run while the person's computer is off.
   run in the person's login shell on that machine.
 - The mod runs `put.sh` too before it runs a script of the kit on a machine,
   such as `memory.sh` for a rename. A machine can hold an older kit, or none.
-- `settings.sh` holds the defaults, then reads each file of the person's
-  `~/.config/baton/config.d` on that machine. `preflight.sh`, `launch.sh` and
-  `memory.sh` read it. `start.sh` does not: the settings belong to the machine
-  of the session.
+- `settings.sh` reads each file of the person's `~/.config/baton/config.d` on
+  that machine (the README has the lists). `preflight.sh` and `launch.sh` read
+  it. `start.sh` does not: the settings belong to the machine of the session.
 - The settings are drop-in files so that each concern of a machine owns one: a
   new concern is a new file, and no file is edited for it. For the same reason
   `prestart` and `claude_args` are lists that a file adds to.
@@ -131,9 +128,8 @@ one machine, so it can run while the person's computer is off.
 
 ## Code
 
-- The mods share one source tree. The entry of the mod `<name>` is
-  `src/mods/<name>.ts`, and `scripts/bundle.sh` builds `mods/<name>/main.js`
-  from it. `install.sh` links each folder of `mods` and copies each file of
+- The mods share one source tree (the README has the entry and the bundle of a
+  mod). `install.sh` links each folder of `mods` and copies each file of
   `layouts`. So a second mod is a new entry and a new folder.
 - Keep the code in small modules: data logic with no Herdr import and with
   tests, view functions that take a props object, and one `View` class that

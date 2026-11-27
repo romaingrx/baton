@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
+  chmodSync,
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -26,19 +28,32 @@ function write(path: string, text: string): void {
   writeFileSync(path, text);
 }
 
-/** A clone with two mods and one layout, and the folder of an app that started once. */
-function setup(): { clone: string; app: string } {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "install-")));
-  folders.push(root);
-  const clone = join(root, "clone");
+interface Machine {
+  readonly home: string;
+  /** A clone with two mods and one layout. */
+  readonly clone: string;
+  /** The folder of an app that started once. */
+  readonly app: string;
+}
+
+function setup(): Machine {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "install-")));
+  folders.push(home);
+  const clone = join(home, "clone");
   mkdirSync(clone);
   cpSync(INSTALL, join(clone, "install.sh"));
   write(join(clone, "mods/projects/main.js"), "projects");
   write(join(clone, "mods/review/main.js"), "review");
   write(join(clone, "layouts/projects.json"), '{"shipped":true}');
-  const app = join(root, "app");
-  mkdirSync(app);
-  return { clone, app };
+  const app = join(home, ".config/herdr-app");
+  mkdirSync(app, { recursive: true });
+  return { home, clone, app };
+}
+
+/** Puts a `herdr-app` on the machine's `PATH` that writes each call to `checks` and ends with `code`. */
+function herdrApp(machine: Machine, code: number): void {
+  write(join(machine.home, "bin/herdr-app"), `#!/bin/sh\necho "$@" >>"$HOME/checks"\nexit ${code}\n`);
+  chmodSync(join(machine.home, "bin/herdr-app"), 0o755);
 }
 
 interface Ran {
@@ -47,16 +62,19 @@ interface Ran {
   readonly err: string;
 }
 
-/** Runs the clone's install script. The `PATH` has no `herdr-app`, so no mod is checked. */
-function install(clone: string, ...args: string[]): Ran {
-  const done = Bun.spawnSync([join(clone, "install.sh"), ...args], { env: { PATH: "/usr/bin:/bin" } });
+/** Runs the clone's install script on the machine. */
+function install(machine: Machine, ...options: string[]): Ran {
+  const done = Bun.spawnSync([join(machine.clone, "install.sh"), ...options], {
+    env: { HOME: machine.home, PATH: `${machine.home}/bin:/usr/bin:/bin` },
+  });
   return { code: done.exitCode, out: done.stdout.toString(), err: done.stderr.toString() };
 }
 
 describe("install.sh", () => {
   test("links each mod and copies each layout into an app that has none", () => {
-    const { clone, app } = setup();
-    const ran = install(clone, app);
+    const machine = setup();
+    const { clone, app } = machine;
+    const ran = install(machine);
     expect(ran.code).toBe(0);
     expect(ran.err).toBe("");
     expect(readlinkSync(join(app, "mods/projects"))).toBe(join(clone, "mods/projects"));
@@ -65,21 +83,45 @@ describe("install.sh", () => {
     expect(ran.out).toContain(`To show it: herdr-app do layout.switch '{"name":"projects"}'`);
   });
 
-  test("on a second run, reloads the mods and leaves the app's layout as it is", () => {
-    const { clone, app } = setup();
-    install(clone, app);
+  test("changes nothing on a second run: no mod is loaded again, and the app's layout stays", () => {
+    const machine = setup();
+    const { app } = machine;
+    install(machine);
+    herdrApp(machine, 0);
     write(join(app, "layouts/projects.json"), '{"mine":true}');
-    expect(install(clone, app)).toEqual({
+    const linked = lstatSync(join(app, "mods/projects")).mtimeMs;
+    expect(install(machine)).toEqual({ code: 0, out: "", err: "" });
+    expect(lstatSync(join(app, "mods/projects")).mtimeMs).toBe(linked);
+    expect(readFileSync(join(app, "layouts/projects.json"), "utf8")).toBe('{"mine":true}');
+    expect(existsSync(join(machine.home, "checks"))).toBe(false);
+  });
+
+  test("loads each mod again with --reload, and has Herdr check it", () => {
+    const machine = setup();
+    const { app } = machine;
+    install(machine);
+    herdrApp(machine, 0);
+    expect(install(machine, "--reload")).toEqual({
       code: 0,
       out: `reloaded ${app}/mods/projects\nreloaded ${app}/mods/review\n`,
       err: "",
     });
-    expect(readFileSync(join(app, "layouts/projects.json"), "utf8")).toBe('{"mine":true}');
+    expect(readFileSync(join(machine.home, "checks"), "utf8")).toBe(
+      `check ${app}/mods/projects\ncheck ${app}/mods/review\n`,
+    );
   });
 
-  test("refuses an app folder that is not there", () => {
-    const { clone, app } = setup();
-    const ran = install(clone, join(app, "missing"));
+  test("copies the layout also when a mod fails Herdr's check", () => {
+    const machine = setup();
+    herdrApp(machine, 1);
+    expect(install(machine).code).toBe(1);
+    expect(existsSync(join(machine.app, "layouts/projects.json"))).toBe(true);
+  });
+
+  test("refuses when the app has no folder yet", () => {
+    const machine = setup();
+    rmSync(machine.app, { recursive: true });
+    const ran = install(machine);
     expect(ran.code).toBe(1);
     expect(ran.err).toContain("no Herdr app folder");
   });
@@ -89,47 +131,52 @@ describe("install.sh", () => {
     ["a folder that lost its files", (target: string) => mkdirSync(target, { recursive: true })],
     ["nothing", () => {}],
   ])("stops at a mod's link that leads to %s, and points it here with --relink", (_, make) => {
-    const { clone, app } = setup();
-    const target = join(dirname(app), "elsewhere/projects");
+    const machine = setup();
+    const { clone, app } = machine;
+    const target = join(machine.home, "elsewhere/projects");
     make(target);
     mkdirSync(join(app, "mods"));
     symlinkSync(target, join(app, "mods/projects"));
 
-    const refused = install(clone, app);
+    const refused = install(machine);
     expect(refused.code).toBe(1);
     expect(refused.err).toBe(
       `install: ${app}/mods/projects is a link to another folder: run this with --relink to point it to this clone\n`,
     );
     expect(readlinkSync(join(app, "mods/projects"))).toBe(target);
 
-    expect(install(clone, "--relink", app).code).toBe(0);
+    expect(install(machine, "--relink").code).toBe(0);
     expect(readlinkSync(join(app, "mods/projects"))).toBe(join(clone, "mods/projects"));
     expect(readlinkSync(join(app, "mods/review"))).toBe(join(clone, "mods/review"));
   });
 
   test("never replaces a mod that is a folder of its own, also with --relink", () => {
-    const { clone, app } = setup();
-    write(join(app, "mods/projects/main.js"), "mine");
-    const ran = install(clone, "--relink", app);
+    const machine = setup();
+    write(join(machine.app, "mods/projects/main.js"), "mine");
+    const ran = install(machine, "--relink");
     expect(ran.code).toBe(1);
     expect(ran.err).toContain("is a folder of its own: move it away");
-    expect(readFileSync(join(app, "mods/projects/main.js"), "utf8")).toBe("mine");
+    expect(readFileSync(join(machine.app, "mods/projects/main.js"), "utf8")).toBe("mine");
   });
 
   test("leaves a layout that is a link to nothing alone", () => {
-    const { clone, app } = setup();
-    const target = join(dirname(app), "nowhere.json");
-    mkdirSync(join(app, "layouts"));
-    symlinkSync(target, join(app, "layouts/projects.json"));
-    expect(install(clone, app).code).toBe(0);
+    const machine = setup();
+    const target = join(machine.home, "nowhere.json");
+    mkdirSync(join(machine.app, "layouts"));
+    symlinkSync(target, join(machine.app, "layouts/projects.json"));
+    expect(install(machine).code).toBe(0);
     expect(existsSync(target)).toBe(false);
   });
 
   test("says how to build a mod that has no bundle", () => {
-    const { clone, app } = setup();
-    rmSync(join(clone, "mods/review/main.js"));
-    const ran = install(clone, app);
+    const machine = setup();
+    rmSync(join(machine.clone, "mods/review/main.js"));
+    const ran = install(machine);
     expect(ran.code).toBe(1);
     expect(ran.err).toContain("mods/review/main.js is missing: build it with `bun install && bun run bundle`");
+  });
+
+  test("refuses an option it does not know", () => {
+    expect(install(setup(), "/some/folder").code).toBe(2);
   });
 });

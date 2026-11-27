@@ -11,7 +11,7 @@
     "test": "bun test",
     "bundle": "./scripts/bundle.sh",
     "build": "bun run typecheck && bun run lint && bun run format:check && bun run test && bun run bundle",
-    "reload": "./install.sh"
+    "reload": "./install.sh --reload"
   },
   "devDependencies": {
     "oxfmt": "^0.80.0",

@@ -1,18 +1,19 @@
 #!/usr/bin/env bash
 # Install the layouts and the mods of this repository into the Herdr app's
-# folder. A mod is a link to this clone, so `git pull` here updates it. Run this
-# again after a pull: Herdr sees a change behind a linked mod folder only when
-# the link itself changes.
+# folder. A mod is a link to this clone, so `git pull` here updates it. What is
+# in place already is left as it is: a second run changes nothing.
 set -euo pipefail
 shopt -s nullglob
 
 usage() {
   cat >&2 <<'EOF'
-usage: install.sh [--relink] [<herdr-app-folder>]
-  --relink            point a mod's link that leads to another folder to this clone.
-                      Without it, such a link stops the install. A folder that is no
-                      link is never replaced.
-  <herdr-app-folder>  where the Herdr app keeps its files (default: ~/.config/herdr-app).
+usage: install.sh [--relink] [--reload]
+  --relink  point a mod's link that leads to another folder to this clone.
+            Without it, such a link stops the install. A folder that is no
+            link is never replaced.
+  --reload  make Herdr load each mod again, after a `git pull` or a build.
+            Herdr sees a change behind a linked mod folder only when the link
+            itself changes.
 EOF
   exit 2
 }
@@ -32,7 +33,8 @@ leads_here() {
   [[ -d $1 && $(physical "$1") == "$2" ]]
 }
 
-# Links a mod of this clone into the app, or reloads the one that is linked already.
+# Links a mod of this clone into the app. One that is linked already is left
+# alone, or loaded again with --reload.
 link_mod() {
   local source=$1
   local mod=$app/mods/${source##*/}
@@ -40,6 +42,7 @@ link_mod() {
     fail "$source/main.js is missing: build it with \`bun install && bun run bundle\`"
   if [[ -L $mod ]]; then
     if leads_here "$mod" "$source"; then
+      [[ $reload == true ]] || return 0
       touch -h "$mod"
       echo "reloaded $mod"
     else
@@ -58,9 +61,7 @@ link_mod() {
     ln -s "$source" "$mod"
     echo "linked $mod to $source"
   fi
-  if command -v herdr-app >/dev/null; then
-    herdr-app check "$mod"
-  fi
+  checked+=("$mod")
 }
 
 # The app owns its copy of a layout: a mod can rewrite it as it runs. So a
@@ -78,20 +79,31 @@ copy_layout() {
 }
 
 relink=false
-if [[ ${1:-} == --relink ]]; then
-  relink=true
-  shift
-fi
-[[ $# -le 1 ]] || usage
-[[ ${1:-} != -* ]] || usage
+reload=false
+for option in "$@"; do
+  case $option in
+    --relink) relink=true ;;
+    --reload) reload=true ;;
+    *) usage ;;
+  esac
+done
 
 repo=$(physical "$(dirname -- "${BASH_SOURCE[0]}")")
-app=${1:-$HOME/.config/herdr-app}
+app=$HOME/.config/herdr-app
 [[ -d $app ]] || fail "no Herdr app folder at $app: start the Herdr app once, then run this again"
 
+# The mods that this run linked or loaded again. Herdr checks them last, so
+# that a mod that fails its check does not stop the copy of a layout.
+checked=()
 for mod in "$repo"/mods/*/; do
   link_mod "${mod%/}"
 done
 for layout in "$repo"/layouts/*.json; do
   copy_layout "$layout"
 done
+if command -v herdr-app >/dev/null; then
+  # `${a[@]+"${a[@]}"}` gives an empty list as nothing, also in the bash 3.2 that macOS ships.
+  for mod in ${checked[@]+"${checked[@]}"}; do
+    herdr-app check "$mod"
+  done
+fi

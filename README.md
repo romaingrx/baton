@@ -68,8 +68,10 @@ running while your computer is off.
 Without the script, copy `mods/projects` to `~/.config/herdr-app/mods/projects`
 and `layouts/projects.json` to `~/.config/herdr-app/layouts/projects.json`.
 
-**Update:** run `git pull`, then `./install.sh` again. Herdr sees a change
-behind a linked folder only when the link changes, and the script touches the
+A second run of the script changes nothing that is in place.
+
+**Update:** run `git pull`, then `./install.sh --reload`. Herdr sees a change
+behind a linked folder only when the link changes, and `--reload` touches the
 link.
 
 **Move the clone:** run `./install.sh --relink` in its new folder. Without
@@ -111,47 +113,28 @@ The copy of the mod in the sidebar runs the commands. Keep the sidebar on show.
 
 ## How it works
 
-- **A project** is every live terminal with the same `project` label.
-- **Start:** `agent/start.sh` starts a session with `hc run`. The session gets
-  the instructions of its role, `agent/orchestrator.md` or `agent/thread.md`, as
-  an appended system prompt. A thread in a git repository gets its own worktree.
-- **Kit:** `start.sh` copies the `agent` folder to
-  `~/.local/share/baton` on the machine of the session. The sessions
-  run the scripts from there.
-- **Reports:** a thread writes a report to a file and runs `report.sh`. The
-  script sets the `state`, `report` and `pulls` labels on the thread's terminal.
-  Then a short `hc send` wakes the orchestrator. The labels and the file hold
-  the state, so a new orchestrator can take the place of an old one.
-- **Memory:** `~/.claude/projects-memory/<project>/MEMORY.md` on the machine of
-  the project. Only the orchestrator writes it. `agent/memory.sh` gives its
-  path.
-- **Pull requests:** every two minutes, while the window is on show, the mod
-  reads each pull request of each open thread with `gh pr view`.
-- **Layout:** `mods/projects/layout.json` is the tree that the mod ships.
-  `~/.config/herdr-app/layouts/projects.json` is the copy that the app shows.
-  The mod writes that copy each time a thread opens in the panel.
+A project is every live terminal with the same `project` label. The labels of
+a terminal and the report file of a thread hold all the state, so a new
+orchestrator can take the place of an old one. `DESIGN.md` says how the layout,
+the projects and the kit work.
 
 ## Configure
 
-The defaults assume nothing about your machine. To change them, write a file
-in `~/.config/baton/config.d` on the machine where the sessions run, such as
-`config.d/own.sh`. The scripts of the kit read each `*.sh` file there as a bash
-file, in the order of the names, after their defaults in
-`mods/projects/agent/settings.sh`. So each concern can have a file of its own.
+The kit assumes nothing about your machine. To change how a session starts,
+write a file in `~/.config/baton/config.d` on the machine where the sessions
+run, such as `config.d/own.sh`. The scripts of the kit read each `*.sh` file
+there as a bash file, in the order of the names. So each concern can have a
+file of its own.
 
-| Setting | Default | What it does |
-|---|---|---|
-| `min_free_gib` | `0` | No session starts when less memory is free. `0` is no limit. The scripts read the memory with `free`, so a machine without `free` has no limit. |
-| `memory` | `$HOME/.claude/projects-memory` | The folder that holds one memory folder for each project. |
-| `prestart` | empty list | The checks that run before a session starts. Each is the name of a function of your file, or of a program. If one fails, the session does not start, and `start.sh` gives what the check printed as the reason. The checks have 60 seconds. |
-| `claude_args` | empty list | More arguments for `claude`. |
+| List | What it does |
+|---|---|
+| `prestart` | The checks that run before a session starts. Each is the name of a function of your file, or of a program. If one fails, the session does not start, and `start.sh` gives what the check printed as the reason. The checks have 60 seconds. |
+| `claude_args` | More arguments for `claude`. |
 
 A file adds to a list with `+=`, so that two files do not replace the entries
 of each other. An example:
 
 ```sh
-min_free_gib=4
-
 signed_in() {
   gh auth status >/dev/null 2>&1 || {
     echo "sign in to GitHub first: gh auth login" >&2
@@ -201,7 +184,7 @@ from it.
 ```sh
 bun install
 bun run build     # type check, lint, format check, tests, bundle
-bun run reload    # install.sh: link this clone, or reload it when it is the linked one
+bun run reload    # install.sh --reload: make Herdr load the mods again
 ```
 
 - The type check reads `herdr.d.ts` and `gpui-kit.d.ts` from

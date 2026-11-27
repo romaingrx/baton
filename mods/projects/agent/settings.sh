@@ -1,15 +1,8 @@
 # shellcheck shell=bash
 # What a person can change about the sessions on this machine. The scripts of
-# the kit read this file. The values here are the defaults; the person's own
-# files come last and win.
+# the kit read this file. The lists here are empty; the person's own files add
+# to them.
 # shellcheck disable=SC2034  # the scripts that read this file use the values
-
-# start.sh starts no session when less memory than this is free. 0 is no limit.
-# Read with `free`, so a machine without it has no limit.
-min_free_gib=0
-
-# The folder that holds one memory folder for each project.
-memory=$HOME/.claude/projects-memory
 
 # The checks that run before a session starts: each is the name of a function
 # of a settings file, or of a program. When one fails, the session does not
@@ -20,7 +13,7 @@ prestart=()
 claude_args=()
 
 # Each concern of a machine has a file of its own in config.d. The files are
-# read in the order of their names, and a file adds to the lists above.
+# read in the order of their names.
 settings=$HOME/.config/baton
 for settings_file in "$settings"/config.d/*.sh; do
   # Without a file, the pattern itself is what the loop gets.

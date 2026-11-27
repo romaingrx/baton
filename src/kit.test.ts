@@ -3,6 +3,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rm
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { KIT, MOVE_MEMORY } from "./kit";
+import { MAX_DECLARED } from "./pulls";
 
 const AGENT = join(import.meta.dir, "../mods/projects/agent");
 /** What ends each argument that the stand-in for Claude prints. */
@@ -73,15 +74,6 @@ function configure(home: string, file: string, text: string): void {
   write(join(home, ".config/baton", file), text);
 }
 
-/** Makes `free` say that `gib` GiB of memory are available. */
-function freeMemory(home: string, gib: number): void {
-  program(home, "free", [
-    "#!/bin/sh",
-    "echo 'total used free shared buff/cache available'",
-    `echo 'Mem: 16 8 2 0 6 ${gib}'`,
-  ]);
-}
-
 interface Ran {
   readonly code: number;
   readonly out: string;
@@ -104,27 +96,27 @@ function argumentsIn(printed: string): string[] {
   return printed.split(END).slice(0, -1);
 }
 
-describe("the kit's folder", () => {
-  test("is where start.sh puts it", () => {
+describe("what the mod and the kit both hold", () => {
+  test("the kit's folder is where start.sh puts it", () => {
     expect(readFileSync(join(AGENT, "start.sh"), "utf8")).toContain(`\ninstalled=${KIT}\n`);
+  });
+
+  test("report.sh takes as many pull requests as the mod reads", () => {
+    expect(readFileSync(join(AGENT, "report.sh"), "utf8")).toContain(`\nmax_pulls=${MAX_DECLARED}\n`);
   });
 });
 
 describe("the person's settings", () => {
   test("count whatever their last command returns", () => {
     const home = machine();
-    configure(home, "config.d/own.sh", "memory=$HOME/notes\nfalse\n");
-    expect(kit(home, "memory.sh", "file", "web")).toEqual({
-      code: 0,
-      out: `${join(home, "notes/web/MEMORY.md")}\n`,
-      err: "",
-    });
+    configure(home, "config.d/own.sh", 'ready() { echo "ready"; }\nprestart+=(ready)\nfalse\n');
+    expect(kit(home, "preflight.sh")).toEqual({ code: 0, out: "ready\n", err: "" });
   });
 
   test("stop a script when bash cannot read them, with the file that is wrong", () => {
     const home = machine();
     configure(home, "config.d/own.sh", "if then\n");
-    const ran = kit(home, "memory.sh", "file", "web");
+    const ran = kit(home, "preflight.sh");
     expect(ran.code).not.toBe(0);
     expect(ran.err).toContain(".config/baton/config.d/own.sh");
     expect(ran.out).toBe("");
@@ -190,14 +182,6 @@ describe("the mod's move of a memory", () => {
     expect(rename(home)).toEqual({ code: 0, out: "", err: "" });
     expect(readFileSync(join(home, ".claude/projects-memory/site/MEMORY.md"), "utf8")).toBe("kept");
   });
-
-  test("moves the memory in the folder the person set", () => {
-    const home = emptyMachine();
-    configure(home, "config.d/own.sh", "memory=$HOME/notes\n");
-    write(join(home, "notes/web/MEMORY.md"), "kept");
-    expect(rename(home).code).toBe(0);
-    expect(readFileSync(join(home, "notes/site/MEMORY.md"), "utf8")).toBe("kept");
-  });
 });
 
 describe("preflight.sh", () => {
@@ -223,27 +207,6 @@ describe("preflight.sh", () => {
     configure(home, "config.d/a.sh", 'first() { echo "first ran"; }\nprestart+=(first)\n');
     configure(home, "config.d/b.sh", 'second() { echo "second ran"; }\nprestart+=(second)\n');
     expect(kit(home, "preflight.sh")).toEqual({ code: 0, out: "first ran\nsecond ran\n", err: "" });
-  });
-
-  test("refuses a memory limit that is no number", () => {
-    const home = machine();
-    configure(home, "config.d/own.sh", "min_free_gib=lots\n");
-    const checked = kit(home, "preflight.sh");
-    expect(checked.code).toBe(1);
-    expect(checked.err).toContain("min_free_gib takes a whole number: lots");
-  });
-
-  test.each([
-    ["3", 0],
-    ["4", 1],
-    ["08", 1],
-  ])("with 3 GiB free, a limit of %s ends with code %d", (limit, code) => {
-    const home = machine();
-    freeMemory(home, 3);
-    configure(home, "config.d/own.sh", `min_free_gib=${limit}\n`);
-    const checked = kit(home, "preflight.sh");
-    expect(checked.code).toBe(code);
-    expect(checked.err).toBe(code === 0 ? "" : "only 3 GiB of memory is free: close idle sessions first\n");
   });
 });
 
