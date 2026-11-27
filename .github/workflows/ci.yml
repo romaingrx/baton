@@ -35,4 +35,4 @@ jobs:
         with:
           bun-version: 1.4.4
       - run: bun install --frozen-lockfile
-      - run: PATH="/bin:$PATH" bun test src/kit.test.ts src/install.test.ts src/update.test.ts
+      - run: PATH="/bin:$PATH" bun run test src/kit.test.ts src/install.test.ts src/update.test.ts
