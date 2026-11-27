@@ -30,8 +30,11 @@ files=("$kit"/*)
 # - The files come to a folder of their own first. When not all of them
 #   arrived, the copy on the machine stays as it was.
 # - One copy at a time looks at the kit there and changes it: two copies of
-#   two versions at once would leave a mix of both. A copy takes less than a
-#   second, so a lock that stays for ten was left by a copy that was stopped.
+#   two versions at once would leave a mix of both. The lock is a file that
+#   the shell itself makes, with the number of the copy's process in it: the
+#   `mkdir` of some systems lets two callers at once both make one folder.
+# - A copy takes less than a second. So a lock whose process is gone, or that
+#   one process holds for ten seconds, was left by a copy that was stopped.
 # - A kit there that is newer stays: an older mod on another computer must not
 #   take scripts away from the sessions of the newer one.
 # - Each file then takes its place in one step: a script that runs meanwhile
@@ -43,8 +46,15 @@ kit=$HOME/$1
 count=$2
 new=$kit.new.$$
 lock=$kit.lock
-held=
-trap "rm -rf \"$new\"; [ -z \"\$held\" ] || rmdir \"$lock\"" EXIT
+holder() {
+  pid=
+  { read -r pid <"$lock"; } 2>/dev/null || :
+}
+unlock() {
+  holder
+  [ "$pid" != "$$" ] || rm -f "$lock"
+}
+trap "rm -rf \"$new\"; unlock" EXIT
 trap "exit 1" HUP INT TERM
 mkdir -p "$new" "$kit"
 tar -C "$new" -xf -
@@ -54,15 +64,24 @@ if [ $# -ne "$count" ] || [ ! -e "$1" ]; then
   exit 1
 fi
 tries=0
-until mkdir "$lock" 2>/dev/null; do
+seen=
+until (set -C && echo "$$" >"$lock") 2>/dev/null; do
+  holder
+  [ "$pid" = "$seen" ] || tries=0
+  seen=$pid
   tries=$((tries + 1))
-  if [ "$tries" -ge 100 ]; then
-    rmdir "$lock" 2>/dev/null || true
+  case $pid in
+    "" | *[!0-9]*) gone= ;;
+    *) if kill -0 "$pid" 2>/dev/null; then gone=; else gone=yes; fi ;;
+  esac
+  if [ -n "$gone" ] || [ "$tries" -ge 100 ]; then
+    holder
+    [ "$pid" != "$seen" ] || rm -rf "$lock"
     tries=0
+  else
+    sleep 0.1
   fi
-  sleep 0.1
 done
-held=yes
 version() {
   number=$(cat "$1/version" 2>/dev/null) || number=0
   case $number in "" | *[!0-9]*) number=0 ;; esac
