@@ -96,9 +96,9 @@ describe("install.sh", () => {
     expect(existsSync(join(machine.home, "checks"))).toBe(false);
   });
 
-  test("loads each mod again with --reload, and has Herdr check it", () => {
+  test("loads each mod again with --reload, once Herdr checked it in the clone", () => {
     const machine = setup();
-    const { app } = machine;
+    const { clone, app } = machine;
     install(machine);
     herdrApp(machine, 0);
     expect(install(machine, "--reload")).toEqual({
@@ -107,15 +107,38 @@ describe("install.sh", () => {
       err: "",
     });
     expect(readFileSync(join(machine.home, "checks"), "utf8")).toBe(
-      `check ${app}/mods/projects\ncheck ${app}/mods/review\n`,
+      `check ${clone}/mods/projects\ncheck ${clone}/mods/review\n`,
     );
   });
 
-  test("copies the layout also when a mod fails Herdr's check", () => {
+  test("gives the app no mod that fails Herdr's check", () => {
     const machine = setup();
     herdrApp(machine, 1);
     expect(install(machine).code).toBe(1);
-    expect(existsSync(join(machine.app, "layouts/projects.json"))).toBe(true);
+    expect(existsSync(join(machine.app, "mods"))).toBe(false);
+  });
+
+  test("installs into the folder that HERDR_APP_HOME names", () => {
+    const machine = setup();
+    const app = join(machine.home, "elsewhere");
+    mkdirSync(app);
+    const done = Bun.spawnSync([join(machine.clone, "install.sh")], {
+      env: { HOME: machine.home, PATH: "/usr/bin:/bin", HERDR_APP_HOME: app },
+    });
+    expect(done.exitCode).toBe(0);
+    expect(readlinkSync(join(app, "mods/projects"))).toBe(join(machine.clone, "mods/projects"));
+    expect(existsSync(join(machine.app, "mods"))).toBe(false);
+  });
+
+  test("refuses to run through a link to the script, where it would find no mod", () => {
+    const machine = setup();
+    mkdirSync(join(machine.home, "links"));
+    symlinkSync(join(machine.clone, "install.sh"), join(machine.home, "links/install.sh"));
+    const done = Bun.spawnSync([join(machine.home, "links/install.sh")], {
+      env: { HOME: machine.home, PATH: "/usr/bin:/bin" },
+    });
+    expect(done.exitCode).toBe(1);
+    expect(done.stderr.toString()).toContain("run the install.sh of the clone, not a link to it");
   });
 
   test("refuses when the app has no folder yet", () => {

@@ -1,6 +1,5 @@
 import { appHome, notify, openOverlay, window } from "herdr";
 import { core, runCommand, runProgram } from "./host";
-import { KIT, MOVE_MEMORY } from "./kit";
 import { leadOf, type Project } from "./projects";
 import { all, DONE, settle, type Outcome } from "./result";
 import type { OwnTab, Thread } from "./threads";
@@ -90,14 +89,12 @@ function kitScript(name: string): string {
 
 /**
  * Moves a project's memory folder on one machine to the folder of its new name.
- * The kit goes there first: a machine can hold an older kit, or none, and the
- * kit alone knows where the memory is.
+ * The kit does it: it puts itself on that machine first, which takes the time
+ * of a start on a slow line.
  */
-async function moveMemory(on: string | null, from: string, to: string): Promise<Outcome> {
-  const put = await runProgram(kitScript("put.sh"), [KIT, ...(on ? [on] : [])], { name: "put.sh" });
-  if (!put.ok) return put;
-  const args = ["-c", MOVE_MEMORY, "sh", KIT, from, to];
-  return runProgram("sh", args, { on, name: "the move of the memory folder" });
+function moveMemory(on: string | null, from: string, to: string): Promise<Outcome> {
+  const args = [from, to, ...(on ? [on] : [])];
+  return runProgram(kitScript("move-memory.sh"), args, { timeout: START_TIMEOUT, name: "the move of the memory" });
 }
 
 /** Gives the project another name: its sessions' label, its memory folder, and a word to its orchestrator. */

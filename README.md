@@ -115,8 +115,9 @@ The copy of the mod in the sidebar runs the commands. Keep the sidebar on show.
 
 A project is every live terminal with the same `project` label. The labels of
 a terminal and the report file of a thread hold all the state, so a new
-orchestrator can take the place of an old one. `DESIGN.md` says how the layout,
-the projects and the kit work.
+orchestrator can take the place of an old one. The labels of a terminal are
+the only record of a thread's state and pull requests: when the terminal ends,
+they are gone. `DESIGN.md` says how the layout, the projects and the kit work.
 
 ## Configure
 
@@ -132,7 +133,8 @@ file of its own.
 | `claude_args` | More arguments for `claude`. |
 
 A file adds to a list with `+=`, so that two files do not replace the entries
-of each other. An example:
+of each other. The files share their function names: give each check a name of
+its own. A file must not `exit`. An example:
 
 ```sh
 signed_in() {

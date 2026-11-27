@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "herdr-projects-mod",
+      "name": "baton",
       "devDependencies": {
         "oxfmt": "^0.80.0",
         "oxlint": "^1.95.0",

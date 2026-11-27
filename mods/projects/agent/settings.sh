@@ -14,17 +14,21 @@ claude_args=()
 
 # Each concern of a machine has a file of its own in config.d. The files are
 # read in the order of their names.
-settings=$HOME/.config/baton
+readonly settings=$HOME/.config/baton
+# A file that ends the script, with `exit` or with a line that bash cannot
+# read, would leave a session without its checks and without a word.
+trap 'echo "the settings file $settings_file stopped the script: it must not exit" >&2; exit 1' EXIT
 for settings_file in "$settings"/config.d/*.sh; do
   # Without a file, the pattern itself is what the loop gets.
-  [[ -r $settings_file ]] || continue
-  # A file that bash cannot read stops the script, with the line that is wrong.
+  [[ -e $settings_file ]] || continue
   bash -n "$settings_file"
   # A file sets values: what one of its commands returns says nothing. With
-  # `|| :` after it, the bash 3.2 of macOS still ends the script.
+  # `|| :` after it, the bash 3.2 of macOS still ends the script. What a file
+  # prints is no output of the script that reads it.
   set +e
   # shellcheck source=/dev/null
-  . "$settings_file"
+  . "$settings_file" >&2
   set -e
 done
+trap - EXIT
 unset settings_file

@@ -6,6 +6,8 @@
 set -euo pipefail
 
 kit=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+# A settings file cannot give the kit's folder another value.
+readonly kit
 # The settings come before the session's role and name, so that a settings
 # file that sets `role` or `name` does not replace them.
 # shellcheck source-path=SCRIPTDIR source=settings.sh
@@ -19,15 +21,19 @@ instructions=$(<"$kit/$role.md")
 # What the person added for this role on this machine comes last, a file for
 # each concern, in the order of their names.
 for addition in "$settings/$role.d"/*.md; do
-  [[ -r $addition ]] || continue
+  # Without a file, the pattern itself is what the loop gets.
+  [[ -e $addition ]] || continue
   instructions+=$'\n\n'$(<"$addition")
 done
 # The role files name the kit's folder as `<kit>`: a session reads the real path.
 # The quotes keep an `&` of the path as it is, which bash 5.2 would replace.
 instructions=${instructions//<kit>/"$kit"}
 
+# On a line of its own, a first message that is missing stops the script. As
+# an argument of `exec`, it would start Claude with no message.
+brief=$(<"$HOME/.claude/briefs/$name.md")
+
 # `exec` keeps Claude the terminal's program, so that Herdr shows its status.
 # `--` ends the options: a first message can start with a dash.
 # `${a[@]+"${a[@]}"}` gives an empty list as nothing, also in the bash 3.2 that macOS ships.
-exec claude ${claude_args[@]+"${claude_args[@]}"} \
-  --append-system-prompt "$instructions" "$@" -- "$(<"$HOME/.claude/briefs/$name.md")"
+exec claude ${claude_args[@]+"${claude_args[@]}"} --append-system-prompt "$instructions" "$@" -- "$brief"

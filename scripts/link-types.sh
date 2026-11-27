@@ -3,7 +3,7 @@
 # own folder and replaces them on an update, so they are linked, not copied.
 set -euo pipefail
 
-app=$HOME/.config/herdr-app
+app=${HERDR_APP_HOME:-$HOME/.config/herdr-app}
 types=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)/types
 
 mkdir -p "$types"

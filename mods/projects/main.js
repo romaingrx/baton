@@ -78,10 +78,6 @@ function runCommand(name, args) {
   return attemptSync(() => run(name, args));
 }
 
-// src/kit.ts
-var KIT = ".local/share/baton";
-var MOVE_MEMORY = 'exec "$HOME/$1/memory.sh" move "$2" "$3"';
-
 // src/status.ts
 var GROUPS = [
   { id: "review", label: "Ready for review" },
@@ -252,12 +248,9 @@ function startProject(name, machine, cwd) {
 function kitScript(name) {
   return `${appHome()}/mods/${MOD}/agent/${name}`;
 }
-async function moveMemory(on, from, to) {
-  const put = await runProgram(kitScript("put.sh"), [KIT, ...on ? [on] : []], { name: "put.sh" });
-  if (!put.ok)
-    return put;
-  const args = ["-c", MOVE_MEMORY, "sh", KIT, from, to];
-  return runProgram("sh", args, { on, name: "the move of the memory folder" });
+function moveMemory(on, from, to) {
+  const args = [from, to, ...on ? [on] : []];
+  return runProgram(kitScript("move-memory.sh"), args, { timeout: START_TIMEOUT, name: "the move of the memory" });
 }
 async function renameProject(project, name) {
   const moved = await all(project.machines.map((on) => moveMemory(on, project.name, name)));

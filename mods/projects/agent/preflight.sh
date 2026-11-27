@@ -15,6 +15,14 @@ command -v claude >/dev/null || {
 }
 
 # `${a[@]+"${a[@]}"}` gives an empty list as nothing, also in the bash 3.2 that macOS ships.
+ran=" "
 for check in ${prestart[@]+"${prestart[@]}"}; do
+  # The settings files share their function names: a second file that defines
+  # a check of the same name replaces the first, which then never runs.
+  [[ $ran != *" $check "* ]] || {
+    echo "two settings files add the check $check: give each check a name of its own" >&2
+    exit 1
+  }
+  ran+="$check "
   "$check"
 done

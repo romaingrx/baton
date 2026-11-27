@@ -28,9 +28,6 @@ fail() {
 }
 
 kit=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-# Where each machine keeps its copy of this folder, under its home. A session
-# finds the scripts and its role there, whatever machine started it.
-installed=.local/share/baton
 # How long Claude may take to come up in a new terminal.
 starting_seconds=60
 slug='^[a-z0-9][a-z0-9-]*$'
@@ -107,7 +104,9 @@ fi
 # hc takes one live terminal of a name. Another one with this name is not ours to end.
 [[ -z $(here | jq -r --arg name "$name" 'select(.name == $name) | .address') ]] || fail "a terminal named $name runs already"
 
-"$kit/put.sh" "$installed" ${machine:+"$machine"}
+# Each machine keeps its copy of this folder under its home. A session finds
+# the scripts and its role there, whatever machine started it.
+installed=$("$kit/put.sh" ${machine:+"$machine"})
 
 # A script of the kit runs in the person's login shell on that machine, which
 # has their PATH. The line the shell gets is one command of plain words, which
@@ -120,8 +119,11 @@ in_kit() {
 }
 
 # The machine's own checks, with the settings of the person there (settings.sh).
-refusal=$(there sh -c "$login_shell 2>&1" sh "$(in_kit preflight.sh)" </dev/null) ||
-  fail "${refusal:-the checks before a start failed}${machine:+ (on $machine)}"
+said=$(there sh -c "$login_shell 2>&1" sh "$(in_kit preflight.sh)" </dev/null) ||
+  fail "${said:-the checks before a start failed}${machine:+ (on $machine)}"
+# Checks that pass say nothing. What they said is then a fault in a settings
+# file that did not stop them, such as a line that bash could not run.
+[[ -z $said ]] || echo "start: the checks before the start said: $said" >&2
 
 first_message() {
   if [[ $role == orchestrator ]]; then

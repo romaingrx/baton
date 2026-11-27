@@ -33,6 +33,14 @@ leads_here() {
   [[ -d $1 && $(physical "$1") == "$2" ]]
 }
 
+# Has Herdr load a mod of this clone once, before the app gets it. A mod that
+# fails stops the install, and the app keeps what it has.
+check_mod() {
+  if command -v herdr-app >/dev/null; then
+    herdr-app check "$1"
+  fi
+}
+
 # Links a mod of this clone into the app. One that is linked already is left
 # alone, or loaded again with --reload.
 link_mod() {
@@ -43,11 +51,13 @@ link_mod() {
   if [[ -L $mod ]]; then
     if leads_here "$mod" "$source"; then
       [[ $reload == true ]] || return 0
+      check_mod "$source"
       touch -h "$mod"
       echo "reloaded $mod"
     else
       [[ $relink == true ]] ||
         fail "$mod is a link to another folder: run this with --relink to point it to this clone"
+      check_mod "$source"
       ln -sfn "$source" "$mod"
       echo "linked $mod to $source, in place of the link that was there"
     fi
@@ -57,11 +67,11 @@ link_mod() {
     fi
     fail "$mod is a folder of its own: move it away, then run this again"
   else
+    check_mod "$source"
     mkdir -p "$app/mods"
     ln -s "$source" "$mod"
     echo "linked $mod to $source"
   fi
-  checked+=("$mod")
 }
 
 # The app owns its copy of a layout: a mod can rewrite it as it runs. So a
@@ -89,21 +99,16 @@ for option in "$@"; do
 done
 
 repo=$(physical "$(dirname -- "${BASH_SOURCE[0]}")")
-app=$HOME/.config/herdr-app
+# HERDR_APP_HOME is where the app keeps its files when it is not the usual folder.
+app=${HERDR_APP_HOME:-$HOME/.config/herdr-app}
 [[ -d $app ]] || fail "no Herdr app folder at $app: start the Herdr app once, then run this again"
 
-# The mods that this run linked or loaded again. Herdr checks them last, so
-# that a mod that fails its check does not stop the copy of a layout.
-checked=()
-for mod in "$repo"/mods/*/; do
+mods=("$repo"/mods/*/)
+# Run through a link to this script, it would look for the mods beside the link.
+((${#mods[@]} > 0)) || fail "no mod in $repo/mods: run the install.sh of the clone, not a link to it"
+for mod in "${mods[@]}"; do
   link_mod "${mod%/}"
 done
 for layout in "$repo"/layouts/*.json; do
   copy_layout "$layout"
 done
-if command -v herdr-app >/dev/null; then
-  # `${a[@]+"${a[@]}"}` gives an empty list as nothing, also in the bash 3.2 that macOS ships.
-  for mod in ${checked[@]+"${checked[@]}"}; do
-    herdr-app check "$mod"
-  done
-fi

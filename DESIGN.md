@@ -112,19 +112,26 @@ one machine, so it can run while the person's computer is off.
   `~/.local/share/baton` on the machine of the session with `put.sh`, runs
   `preflight.sh` there, and starts a terminal that runs `launch.sh` there. Both
   run in the person's login shell on that machine.
-- The mod runs `put.sh` too before it runs a script of the kit on a machine,
-  such as `memory.sh` for a rename. A machine can hold an older kit, or none.
+- `put.sh` alone holds the folder of the kit, and prints it. It copies the
+  files to a folder of their own first, and each one then takes its place in
+  one step: a session that starts meanwhile never finds a file half written.
+  Started from the copy itself, as for a thread, it copies nothing.
+- For a rename the mod runs `move-memory.sh`, which puts the kit on the
+  machine, then runs `memory.sh` there. A machine can hold an older kit, or
+  none.
 - `settings.sh` reads each file of the person's `~/.config/baton/config.d` on
   that machine (the README has the lists). `preflight.sh` and `launch.sh` read
   it. `start.sh` does not: the settings belong to the machine of the session.
 - The settings are drop-in files so that each concern of a machine owns one: a
   new concern is a new file, and no file is edited for it. For the same reason
   `prestart` and `claude_args` are lists that a file adds to.
+- A settings file that ends the script, that bash cannot read or that the
+  person may not read stops the script with the file's name. What a file
+  prints goes to stderr, and `start.sh` passes it on when the checks pass all
+  the same.
 - `launch.sh` gives Claude the role file, then each file of the person's
   `~/.config/baton/<role>.d`. It replaces `<kit>` in all of them with the real
   path of the kit, so no role file holds that path.
-- `src/kit.ts` holds the path of the kit for the mod. A test checks that
-  `start.sh` holds the same one.
 
 ## Code
 
