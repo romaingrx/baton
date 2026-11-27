@@ -339,18 +339,17 @@ describe("put.sh", () => {
 
   test("keeps the kit whole when many copies come at once", async () => {
     const home = machine();
-    const copies = Array.from({ length: 12 }, () =>
-      Bun.spawn([join(AGENT, "put.sh")], { env: environment(home), stdout: "ignore", stderr: "pipe" }),
-    );
-    const readers = Array.from({ length: 12 }, () =>
-      Bun.spawn([join(home, KIT, "memory.sh"), "file", "web"], {
-        env: environment(home),
-        stdout: "ignore",
-        stderr: "pipe",
-      }),
-    );
-    const codes = await Promise.all([...copies, ...readers].map((run) => run.exited));
-    expect(codes).toEqual(codes.map(() => 0));
+    /** Starts a program on the machine, and gives how it ended with what it wrote to stderr. */
+    const ended = async (what: string, command: string[]) => {
+      const run = Bun.spawn(command, { env: environment(home), stdout: "ignore", stderr: "pipe" });
+      const [code, err] = await Promise.all([run.exited, new Response(run.stderr).text()]);
+      return { what, code, err };
+    };
+    const runs = await Promise.all([
+      ...Array.from({ length: 12 }, () => ended("a copy", [join(AGENT, "put.sh")])),
+      ...Array.from({ length: 12 }, () => ended("a reader", [join(home, KIT, "memory.sh"), "file", "web"])),
+    ]);
+    expect(runs.filter((run) => run.code !== 0 || run.err !== "")).toEqual([]);
     expectWholeKit(home);
     expect(readdirSync(join(home, ".local/share"))).toEqual(["baton"]);
   });
