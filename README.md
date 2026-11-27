@@ -72,6 +72,10 @@ and `layouts/projects.json` to `~/.config/herdr-app/layouts/projects.json`.
 behind a linked folder only when the link changes, and the script touches the
 link.
 
+**Move the clone:** run `./install.sh --relink` in its new folder. Without
+`--relink`, a link that leads to another folder stops the install. The script
+never replaces a mod that is a folder and no link.
+
 **Remove:** switch to another layout. Then remove
 `~/.config/herdr-app/mods/projects` and
 `~/.config/herdr-app/layouts/projects.json`. These stay on each machine that
@@ -98,7 +102,7 @@ The command palette has these commands:
 |---|---|
 | `projects.new` | Starts a project. |
 | `projects.next`, `projects.prev` | Shows the next or the previous project. |
-| `projects.next-waiting` | Shows the next session that waits for you. |
+| `projects.next-waiting` | Shows the next session that waits for you. Does nothing when no session waits. |
 | `projects.threads` | Shows the thread list. |
 | `projects.review` | Opens the review of the open thread. |
 | `projects.select-1` to `projects.select-9` | Shows the project at that place in the list. |

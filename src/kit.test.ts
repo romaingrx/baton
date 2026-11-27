@@ -88,9 +88,9 @@ interface Ran {
   readonly err: string;
 }
 
-function runIn(home: string, command: string[]): Ran {
-  const { PATH = "" } = process.env;
-  const done = Bun.spawnSync(command, { env: { HOME: home, PATH: `${home}/bin:${PATH}`, SHELL: "/bin/sh" } });
+/** Runs a command on a machine. Its programs come first on the `PATH`, then those of `path`. */
+function runIn(home: string, command: string[], path = process.env.PATH ?? ""): Ran {
+  const done = Bun.spawnSync(command, { env: { HOME: home, PATH: `${home}/bin:${path}`, SHELL: "/bin/sh" } });
   return { code: done.exitCode, out: done.stdout.toString(), err: done.stderr.toString() };
 }
 
@@ -168,6 +168,13 @@ describe("memory.sh", () => {
   test("leaves a project without a memory alone", () => {
     expect(kit(machine(), "memory.sh", "move", "web", "site")).toEqual({ code: 0, out: "", err: "" });
   });
+
+  test.each(["../web", ".web", "a/b", ""])("refuses the name %p, which is no name of one folder", (name) => {
+    const home = machine();
+    const ran = kit(home, "memory.sh", "file", name);
+    expect(ran).toEqual({ code: 1, out: "", err: `a project's name is no path: ${name}\n` });
+    expect(existsSync(join(home, ".claude"))).toBe(false);
+  });
 });
 
 describe("the mod's move of a memory", () => {
@@ -202,6 +209,13 @@ describe("preflight.sh", () => {
     const home = machine();
     configure(home, "config.d/own.sh", 'signed_in() { echo "sign in first" >&2; return 1; }\nprestart+=(signed_in)\n');
     expect(kit(home, "preflight.sh")).toEqual({ code: 1, out: "", err: "sign in first\n" });
+  });
+
+  test("stops a start on a machine where Claude is not on the PATH", () => {
+    const home = machine();
+    rmSync(join(home, "bin/claude"));
+    const checked = runIn(home, [join(home, KIT, "preflight.sh")], "/usr/bin:/bin");
+    expect(checked).toEqual({ code: 1, out: "", err: "claude is not on the PATH of your login shell\n" });
   });
 
   test("runs the check of each settings file", () => {

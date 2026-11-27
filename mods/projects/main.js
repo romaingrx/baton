@@ -287,7 +287,7 @@ function openLink(url) {
 }
 
 // src/navigation.ts
-import { notify as notify2, run as run3, setShared as setShared2 } from "herdr";
+import { run as run3, setShared as setShared2 } from "herdr";
 
 // src/panel.ts
 import { appHome as appHome2, layout, run as run2, setShared, shared } from "herdr";
@@ -871,10 +871,8 @@ function openNextWait() {
   const scene = readScene();
   const wait = nextWait(waits(scene.snapshot, scene.projects), scene.snapshot.focused);
   const project = scene.projects.find((candidate) => candidate.name === wait?.project);
-  if (!wait || !project) {
-    notify2({ title: "No session waits on you", level: "info" });
+  if (!wait || !project)
     return;
-  }
   const thread = threadAt(scene.snapshot, [project], wait.terminal);
   if (!thread) {
     openProject(scene, project);

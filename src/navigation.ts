@@ -1,4 +1,4 @@
-import { notify, run, setShared } from "herdr";
+import { run, setShared } from "herdr";
 import { reportFailure } from "./actions";
 import { selectPanel, showThreadInPanel } from "./panel";
 import { moveProject, type Project } from "./projects";
@@ -90,16 +90,14 @@ export function stepProject(step: 1 | -1): void {
 
 /**
  * Goes to the session that waits on the person next: its project's
- * orchestrator in the middle, and the thread that waits in the panel.
+ * orchestrator in the middle, and the thread that waits in the panel. When no
+ * session waits, nothing moves and nothing is said.
  */
 export function openNextWait(): void {
   const scene = readScene();
   const wait = nextWait(waits(scene.snapshot, scene.projects), scene.snapshot.focused);
   const project = scene.projects.find((candidate) => candidate.name === wait?.project);
-  if (!wait || !project) {
-    notify({ title: "No session waits on you", level: "info" });
-    return;
-  }
+  if (!wait || !project) return;
   const thread = threadAt(scene.snapshot, [project], wait.terminal);
   if (!thread) {
     // The orchestrator itself waits.

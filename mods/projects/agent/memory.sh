@@ -17,6 +17,14 @@ kit=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source-path=SCRIPTDIR source=settings.sh
 . "$kit/settings.sh"
 
+# A project's name is the name of one folder in the memory folder, and no path.
+for project in "${@:2}"; do
+  [[ -n $project && $project != */* && $project != .* ]] || {
+    echo "a project's name is no path: $project" >&2
+    exit 1
+  }
+done
+
 case ${1:-} in
   file)
     [[ $# -eq 2 ]] || usage

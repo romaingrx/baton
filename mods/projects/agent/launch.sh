@@ -10,7 +10,8 @@ set -euo pipefail
 }
 
 kit=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-# The settings come first: a name the person's file sets cannot replace one of this script.
+# The settings come before the session's role and name, so that a settings
+# file that sets `role` or `name` does not replace them.
 # shellcheck source-path=SCRIPTDIR source=settings.sh
 . "$kit/settings.sh"
 
