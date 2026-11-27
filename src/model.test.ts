@@ -3,7 +3,7 @@ import type { AgentInfo, PaneInfo, Program, SpaceInfo, TabInfo } from "herdr";
 import { projectEntry } from "./entries";
 import installed from "../layouts/projects.json";
 import shipped from "../mods/projects/layout.json";
-import { KIT_VERSION } from "./kit";
+import { KIT_VERSION, staleMachines } from "./kit";
 import { findNode, HOST_NESTING_LIMIT, nesting, withThread, type LayoutNode } from "./layout-tree";
 import {
   isProjectName,
@@ -47,6 +47,7 @@ import {
   projectThreads,
   threadAt,
   threadGroup,
+  threadMeta,
   type Snapshot,
   type Thread,
 } from "./threads";
@@ -65,6 +66,7 @@ const CLAUDE: Program = {
   agent: true,
 };
 
+/** A terminal with nothing set but its address. One with a role started with the mod's own kit, unless told. */
 function terminal(overrides: Partial<Terminal> & Pick<Terminal, "address">): Terminal {
   return {
     machine: machineOf(overrides.address),
@@ -80,7 +82,7 @@ function terminal(overrides: Partial<Terminal> & Pick<Terminal, "address">): Ter
     reported: null,
     resolved: false,
     declared: [],
-    kit: null,
+    kit: String(KIT_VERSION),
     ...overrides,
   };
 }
@@ -215,11 +217,13 @@ describe("parseTerminal", () => {
         title: "Fix the tax rule",
         state: "needs-you",
         "report-turn": "3",
+        kit: "7",
       },
       report: { msg: "Running tests" },
       program: { agent: true },
     });
     expect(parsed).toMatchObject({
+      kit: "7",
       address: "box/t7",
       machine: "box",
       status: "working",
@@ -317,6 +321,16 @@ describe("projects", () => {
     expect(entry(empty)).toMatchObject({ aside: "local", detail: "orchestrator waits" });
     const idle = only([terminal({ address: "t1", project: "p", role: "orchestrator" })]);
     expect(entry(idle).detail).toBe("No thread");
+  });
+
+  test("a project says when its orchestrator started with a kit that is not the mod's", () => {
+    const entry = (kit: string | null, offline = false) => {
+      const project = only([terminal({ address: "box/t1", project: "p", role: "orchestrator", kit })]);
+      return projectEntry(project, { selected: false, offline, groups: [] }).aside;
+    };
+    expect(entry(String(KIT_VERSION))).toBe("box");
+    expect(entry(null)).toBe("box · old kit");
+    expect(entry(String(KIT_VERSION + 1), true)).toBe("box · offline · newer kit");
   });
 });
 
@@ -438,13 +452,35 @@ describe("the kit of a thread's session", () => {
   const kits = (sessions: Terminal[]) => projectThreads(snapshot({}), only(sessions)).map((thread) => thread.kit);
 
   test("is marked when it is not the mod's own, for a session that the kit started", () => {
-    const current = terminal({ address: "t1", project: "p", role: "thread", kit: String(KIT_VERSION) });
-    const older = terminal({ address: "t2", project: "p", role: "thread" });
+    const current = terminal({ address: "t1", project: "p", role: "thread" });
+    const older = terminal({ address: "t2", project: "p", role: "thread", kit: null });
     expect(kits([current, older])).toEqual([null, "old kit"]);
   });
 
   test("is not marked for a terminal that a person put in the project", () => {
-    expect(kits([terminal({ address: "t1", project: "p" })])).toEqual([null]);
+    expect(kits([terminal({ address: "t1", project: "p", kit: null })])).toEqual([null]);
+  });
+
+  test("shows on the thread's row, between where it runs and its age", () => {
+    const sessions = [
+      terminal({ address: "box/t1", project: "p", role: "thread", kit: null, since: 0 }),
+      terminal({ address: "t2", project: "p", role: "thread" }),
+    ];
+    const [older] = projectThreads(snapshot({}), only(sessions));
+    if (!older) throw new Error("no thread");
+    expect(threadMeta(older, 120_000)).toBe("box · old kit · 2m");
+  });
+
+  test("names the machines whose copy of the kit the mod brings up to date", () => {
+    const sessions = [
+      terminal({ address: "box/t1", role: "orchestrator", kit: null }),
+      terminal({ address: "box/t2", role: "thread", kit: "0" }),
+      terminal({ address: "t3", role: "thread", kit: null }),
+      terminal({ address: "vps/t4", role: "thread" }),
+      terminal({ address: "vps/t5", kit: null }),
+      terminal({ address: "new/t6", role: "thread", kit: String(KIT_VERSION + 1) }),
+    ];
+    expect(staleMachines(sessions)).toEqual(["box", null]);
   });
 });
 

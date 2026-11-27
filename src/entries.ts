@@ -1,4 +1,5 @@
 import type { Status } from "herdr";
+import { sessionKit } from "./kit";
 import { leadOf, LOCAL, type Project } from "./projects";
 import { attention, groupOf, mostUrgent, type Group } from "./status";
 
@@ -6,7 +7,7 @@ import { attention, groupOf, mostUrgent, type Group } from "./status";
 export interface Entry {
   readonly id: string;
   readonly name: string;
-  /** Where the project runs. */
+  /** Where the project runs, and a kit of its orchestrator that is not the mod's. */
   readonly aside: string;
   /** Who in it waits on the person and who works, else how many threads it has. */
   readonly detail: string;
@@ -21,7 +22,10 @@ function count(amount: number, noun: string): string {
 function place(project: Project, offline: boolean): string {
   const [machine] = project.machines;
   const where = project.machines.length > 1 ? count(project.machines.length, "machine") : (machine ?? LOCAL);
-  return offline ? `${where} · offline` : where;
+  // The orchestrator is the session that lives longest, and the one that starts the threads.
+  const lead = leadOf(project);
+  const kit = lead ? sessionKit(lead) : null;
+  return [where, offline ? "offline" : null, kit].filter((part) => part !== null).join(" · ");
 }
 
 function detail(project: Project, groups: readonly Group[]): string {

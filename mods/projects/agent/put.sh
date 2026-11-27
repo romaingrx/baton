@@ -19,20 +19,47 @@ if [[ -z $machine && $kit -ef $HOME/$installed ]]; then
   exit 0
 fi
 
-# The files come to a folder of their own first, and each one then takes its
-# place in one step: a script that runs meanwhile never finds a file half
-# written or gone. A file that this kit no longer has is removed last, so that
-# the copy holds one version of the kit and no more.
+# The whole kit goes into one archive first: when a file of it cannot be read,
+# nothing is sent, and the machine keeps the kit it has.
+archive=$(mktemp)
+trap 'rm -f "$archive"' EXIT
+COPYFILE_DISABLE=1 tar --no-xattrs -C "$kit" -cf "$archive" .
+files=("$kit"/*)
+
+# What the machine does with the archive, in its plain `sh`:
+# - The files come to a folder of their own first. When not all of them
+#   arrived, the copy on the machine stays as it was.
+# - A kit there that is newer stays: an older mod on another computer must not
+#   take scripts away from the sessions of the newer one.
+# - Each file then takes its place in one step: a script that runs meanwhile
+#   never finds a file half written.
+# - A file that this kit no longer has is removed last, and a folder never.
 # shellcheck disable=SC2016
 receive='set -e
-new=$HOME/$1.new.$$
+kit=$HOME/$1
+count=$2
+new=$kit.new.$$
 trap "rm -rf \"$new\"" EXIT
-mkdir -p "$new" "$HOME/$1"
+mkdir -p "$new" "$kit"
 tar -C "$new" -xf -
-names=" $(ls "$new" | tr "\n" " ")"
-for file in "$new"/*; do mv -f "$file" "$HOME/$1/"; done
-for file in "$HOME/$1"/*; do
-  case $names in *" ${file##*/} "*) ;; *) rm -f "$file" ;; esac
-done'
-COPYFILE_DISABLE=1 tar --no-xattrs -C "$kit" -cf - . |
-  hc exec ${machine:+--on "$machine"} --stdin -- sh -c "$receive" sh "$installed" >&2
+set -- "$new"/*
+if [ $# -ne "$count" ] || [ ! -e "$1" ]; then
+  echo "the kit did not arrive whole: the copy on this machine stays as it was" >&2
+  exit 1
+fi
+version() {
+  number=$(cat "$1/version" 2>/dev/null) || number=0
+  case $number in "" | *[!0-9]*) number=0 ;; esac
+  echo "$number"
+}
+if [ "$(version "$kit")" -gt "$(version "$new")" ]; then
+  echo "the kit on this machine is newer than this one: it stays" >&2
+  exit 0
+fi
+set --
+for file in "$kit"/*; do
+  [ -e "$new/${file##*/}" ] || [ -d "$file" ] || [ ! -e "$file" ] || set -- "$@" "$file"
+done
+for file in "$new"/*; do mv -f "$file" "$kit/"; done
+[ $# -eq 0 ] || rm -f "$@"'
+hc exec ${machine:+--on "$machine"} --stdin -- sh -c "$receive" sh "$installed" "${#files[@]}" <"$archive" >&2

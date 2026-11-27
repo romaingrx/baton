@@ -5,17 +5,32 @@
 # start.sh alone runs it: launch.sh <orchestrator|thread> <name> [claude arguments]
 set -euo pipefail
 
+# What the session is, and where the kit is. A settings file that sets the
+# same names, or that changes the arguments of the script that reads it,
+# cannot give the session another role, name, argument or kit.
 kit=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-# A settings file cannot give the kit's folder another value.
-readonly kit
-# The settings come before the session's role and name, so that a settings
-# file that sets `role` or `name` does not replace them.
-# shellcheck source-path=SCRIPTDIR source=settings.sh
-. "$kit/settings.sh"
-
 role=$1
 name=$2
 shift 2
+session_args=("$@")
+readonly kit role name session_args
+
+# shellcheck source-path=SCRIPTDIR source=settings.sh
+. "$kit/settings.sh"
+
+# preflight.sh refuses an unattended session where the machine does not allow
+# one. A start that did not go through it gets the same answer here.
+# `${a[@]+"${a[@]}"}` gives an empty list as nothing, also in the bash 3.2 that macOS ships.
+previous=
+for argument in ${session_args[@]+"${session_args[@]}"}; do
+  if [[ $argument == --permission-mode=auto || $previous == --permission-mode && $argument == auto ]]; then
+    [[ $allow_auto == true ]] || {
+      echo "an unattended session is not allowed on this machine. Only the person can allow it: ask them" >&2
+      exit 1
+    }
+  fi
+  previous=$argument
+done
 
 instructions=$(<"$kit/$role.md")
 # What the person added for this role on this machine comes last, a file for
@@ -35,5 +50,5 @@ brief=$(<"$HOME/.claude/briefs/$name.md")
 
 # `exec` keeps Claude the terminal's program, so that Herdr shows its status.
 # `--` ends the options: a first message can start with a dash.
-# `${a[@]+"${a[@]}"}` gives an empty list as nothing, also in the bash 3.2 that macOS ships.
-exec claude ${claude_args[@]+"${claude_args[@]}"} --append-system-prompt "$instructions" "$@" -- "$brief"
+exec claude ${claude_args[@]+"${claude_args[@]}"} --append-system-prompt "$instructions" \
+  ${session_args[@]+"${session_args[@]}"} -- "$brief"

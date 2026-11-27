@@ -78,6 +78,35 @@ function runCommand(name, args) {
   return attemptSync(() => run(name, args));
 }
 
+// src/kit.ts
+var KIT_VERSION = 1;
+var LABELS = [
+  "project",
+  "role",
+  "task",
+  "title",
+  "kit",
+  "state",
+  "report",
+  "report-turn",
+  "handled",
+  "resolved",
+  "pulls"
+];
+function kitMark(label) {
+  const version = label === null ? 0 : Number(label);
+  if (version === KIT_VERSION)
+    return null;
+  return version > KIT_VERSION ? "newer kit" : "old kit";
+}
+function sessionKit(session) {
+  return session.role === null ? null : kitMark(session.kit);
+}
+function staleMachines(sessions) {
+  const old = sessions.filter((session) => sessionKit(session) === "old kit");
+  return [...new Set(old.map((session) => session.machine))];
+}
+
 // src/status.ts
 var GROUPS = [
   { id: "review", label: "Ready for review" },
@@ -196,19 +225,6 @@ function moveProject(names, moved, target) {
 
 // src/actions.ts
 var MOD = "projects";
-var LABELS = [
-  "project",
-  "role",
-  "task",
-  "title",
-  "kit",
-  "state",
-  "report",
-  "report-turn",
-  "handled",
-  "resolved",
-  "pulls"
-];
 var START_TIMEOUT = 180000;
 var SEND_TIMEOUT = 120000;
 function reportFailure(title, outcome) {
@@ -261,6 +277,9 @@ function startProject(name, machine, cwd) {
 function kitScript(name) {
   return `${appHome()}/mods/${MOD}/agent/${name}`;
 }
+function putKit(machine) {
+  return runProgram(kitScript("put.sh"), machine ? [machine] : [], { timeout: START_TIMEOUT, name: "put.sh" });
+}
 function moveMemory(on, from, to) {
   const args = [from, to, ...on ? [on] : []];
   return runProgram(kitScript("move-memory.sh"), args, { timeout: START_TIMEOUT, name: "the move of the memory" });
@@ -273,7 +292,7 @@ async function renameProject(project, name) {
   if (!labelled.ok)
     return labelled;
   const lead = leadOf(project);
-  if (!lead)
+  if (!lead || !(lead.agent || lead.status !== null))
     return DONE;
   return sendToThread(lead.address, `The person renamed this project to "${name}". Its memory folder has that name now.`);
 }
@@ -654,18 +673,21 @@ function readScene() {
   return buildScene(readSnapshot(), parseOrder(shared2(ORDER)));
 }
 
-// src/kit.ts
-var KIT_VERSION = 1;
-function kitMark(label) {
-  const version = label === null ? 0 : Number(label);
-  if (version === KIT_VERSION)
-    return null;
-  return version > KIT_VERSION ? "newer kit" : "old kit";
-}
-
 // src/text.ts
 function stripGlyph(text) {
   return text.replace(/^[^\p{L}\p{N}\p{Ps}\p{Pi}]+/u, "").trim();
+}
+
+// src/time.ts
+var MINUTE = 60000;
+function age(elapsed) {
+  const minutes = Math.floor(elapsed / MINUTE);
+  if (minutes < 1)
+    return "now";
+  if (minutes < 60)
+    return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  return hours < 24 ? `${hours}h` : `${Math.floor(hours / 24)}d`;
 }
 
 // src/threads.ts
@@ -740,6 +762,10 @@ function checkout(seat, shared) {
 function threadGroup(thread) {
   return groupOf(thread.status, thread.resolved, leadPull(thread.pulls)?.stage);
 }
+function threadMeta(thread, now) {
+  const since = thread.since === null ? null : age(now - thread.since);
+  return [thread.aside, thread.kit, stackLabel(thread.pulls), since].filter((part) => part !== null).join(" · ");
+}
 function projectThreads(snapshot, project) {
   const seated = seats(snapshot);
   const shared = sharedFolders(snapshot);
@@ -761,7 +787,7 @@ function projectThreads(snapshot, project) {
       tab: ownTab(seat),
       note: note(member),
       aside: spread ? member.machine ?? LOCAL : null,
-      kit: member.role === null ? null : kitMark(member.kit),
+      kit: sessionKit(member),
       since: changedAt(member, seat),
       checkout: checkout(seat, shared),
       refs,
@@ -997,12 +1023,26 @@ function watchPulls(cx) {
   look();
   cx.timer.every(PULLS_EVERY, look);
 }
+function watchKits(cx) {
+  const asked = new Set;
+  const look = () => {
+    for (const machine of staleMachines(readScene().snapshot.terminals)) {
+      if (asked.has(machine))
+        continue;
+      asked.add(machine);
+      reportFailureOf(`Could not update the kit on ${machine ?? "this computer"}`, () => putKit(machine));
+    }
+  };
+  look();
+  cx.timer.every(LOOK_EVERY, look);
+}
 function startBackground(cx) {
   if (checking())
     return;
   cx.spawn(runCommands);
   watchWaits(cx);
   watchPulls(cx);
+  watchKits(cx);
 }
 
 // src/parts/new-project.ts
@@ -1282,7 +1322,9 @@ function count(amount, noun) {
 function place2(project, offline) {
   const [machine] = project.machines;
   const where = project.machines.length > 1 ? count(project.machines.length, "machine") : machine ?? LOCAL;
-  return offline ? `${where} · offline` : where;
+  const lead = leadOf(project);
+  const kit = lead ? sessionKit(lead) : null;
+  return [where, offline ? "offline" : null, kit].filter((part) => part !== null).join(" · ");
 }
 function detail(project, groups) {
   const lead = leadOf(project);
@@ -1313,20 +1355,6 @@ function projectEntry(project, { selected, offline, groups }) {
 // src/rows.ts
 import { div as div4, svg as svg2 } from "gpui-kit";
 import { h_flex as h_flex5, v_flex as v_flex2 } from "gpui-base";
-
-// src/time.ts
-var MINUTE = 60000;
-function age(elapsed) {
-  const minutes = Math.floor(elapsed / MINUTE);
-  if (minutes < 1)
-    return "now";
-  if (minutes < 60)
-    return `${minutes}m`;
-  const hours = Math.floor(minutes / 60);
-  return hours < 24 ? `${hours}h` : `${Math.floor(hours / 24)}d`;
-}
-
-// src/rows.ts
 function withMenu(row, onMenu) {
   return row.on_mouse_down("right", (_event, cx) => {
     cx.stop_propagation();
@@ -1342,10 +1370,6 @@ function threadMark(colors, thread) {
   if (thread.agent)
     return statusMark(colors, thread.status ?? "idle");
   return markBox(svg2(chromeIcon("terminal")).size(11).text_color(colors.dim));
-}
-function threadMeta(thread, now) {
-  const since = thread.since === null ? null : age(now - thread.since);
-  return [thread.aside, thread.kit, stackLabel(thread.pulls), since].filter((part) => part !== null).join(" · ");
 }
 function threadState(thread, now) {
   return [groupLabel(threadGroup(thread)), threadMeta(thread, now)].filter(Boolean).join(" · ");

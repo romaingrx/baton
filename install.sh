@@ -103,11 +103,19 @@ repo=$(physical "$(dirname -- "${BASH_SOURCE[0]}")")
 app=${HERDR_APP_HOME:-$HOME/.config/herdr-app}
 [[ -d $app ]] || fail "no Herdr app folder at $app: start the Herdr app once, then run this again"
 
-# The oldest Herdr app that the mods are built for. `sort -V` puts the older
-# version first. Without `herdr-app` on the PATH there is no version to read.
+# The oldest Herdr app that the mods are built for. Without `herdr-app` on the
+# PATH there is no version to read, and the install goes on. The version is
+# the first number in what `herdr-app --version` prints, such as the 0.1.18 of
+# "herdr-app 0.1.18". Nothing to read is a reason of its own: it must not look
+# like an old version. `sort -V` puts the older version first.
 needs_app=0.1.18
 if command -v herdr-app >/dev/null; then
-  has_app=$(herdr-app --version | awk '{print $2}')
+  printed=$(herdr-app --version 2>&1) ||
+    fail "cannot read the version of the Herdr app: \`herdr-app --version\` failed: $printed"
+  number='[0-9]+(\.[0-9]+)+'
+  [[ $printed =~ $number ]] ||
+    fail "cannot read the version of the Herdr app: \`herdr-app --version\` gave: $printed"
+  has_app=${BASH_REMATCH[0]}
   [[ $(printf '%s\n' "$needs_app" "$has_app" | sort -V | head -n 1) == "$needs_app" ]] ||
     fail "the Herdr app $has_app is older than $needs_app, which the mods need: update Herdr"
 fi

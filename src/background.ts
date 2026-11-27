@@ -1,6 +1,7 @@
 import type { AsyncContext } from "gpui-kit";
 import { checking, nextCommand, setBadge, window } from "herdr";
-import { openNewProjectDialog, openReview, reportFailure } from "./actions";
+import { openNewProjectDialog, openReview, putKit, reportFailure, reportFailureOf } from "./actions";
+import { staleMachines } from "./kit";
 import { openNextWait, selectProject, showThreadList, stepProject } from "./navigation";
 import { readPanel } from "./panel";
 import { refreshPulls } from "./pull-reader";
@@ -76,6 +77,25 @@ function watchPulls(cx: AsyncContext): void {
 }
 
 /**
+ * Puts the mod's kit on each machine that has a session of an older kit, once
+ * for each load of the mod. An orchestrator starts its threads from the copy
+ * of the kit on its machine: without this, an old orchestrator would give
+ * every new thread the old kit.
+ */
+function watchKits(cx: AsyncContext): void {
+  const asked = new Set<string | null>();
+  const look = (): void => {
+    for (const machine of staleMachines(readScene().snapshot.terminals)) {
+      if (asked.has(machine)) continue;
+      asked.add(machine);
+      reportFailureOf(`Could not update the kit on ${machine ?? "this computer"}`, () => putKit(machine));
+    }
+  };
+  look();
+  cx.timer.every(LOOK_EVERY, look);
+}
+
+/**
  * What one copy of the mod does beside drawing. The project list's copy does
  * it: the sidebar is always there. `herdr-app check` loads the mod without an
  * app to act on.
@@ -85,4 +105,5 @@ export function startBackground(cx: AsyncContext): void {
   cx.spawn(runCommands);
   watchWaits(cx);
   watchPulls(cx);
+  watchKits(cx);
 }
