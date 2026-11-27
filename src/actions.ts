@@ -1,5 +1,6 @@
 import { appHome, notify, openOverlay, window } from "herdr";
 import { core, runCommand, runProgram } from "./host";
+import { KIT, MOVE_MEMORY } from "./kit";
 import { leadOf, type Project } from "./projects";
 import { all, DONE, settle, type Outcome } from "./result";
 import type { OwnTab, Thread } from "./threads";
@@ -7,14 +8,8 @@ import type { OwnTab, Thread } from "./threads";
 const MOD = "projects";
 /** Every label this setup puts on a terminal. */
 const LABELS = ["project", "role", "task", "title", "state", "report", "report-turn", "handled", "resolved", "pulls"];
-const MEMORY = ".claude/projects-memory";
 /** The launcher checks the machine, copies its scripts there and starts Claude: give it time on a slow line. */
 const START_TIMEOUT = 180_000;
-/** Moves a project's memory folder `$2` to `$3` under `$HOME/$1`. It fails when `$3` is there already. */
-const MOVE_MEMORY = `cd "$HOME/$1" 2>/dev/null || exit 0
-[ -d "$2" ] || exit 0
-if [ -e "$3" ]; then echo "a memory folder named $3 exists already: remove it or pick another name" >&2; exit 1; fi
-mv -- "$2" "$3"`;
 
 /** Tells the person of a failure, with a notice. A step that worked says nothing. */
 export function reportFailure(title: string, outcome: Outcome): void {
@@ -90,7 +85,7 @@ export function startProject(name: string, machine: string | null, cwd: string):
 
 /** Moves a project's memory folder on one machine to the folder of its new name. */
 function moveMemory(on: string | null, from: string, to: string): Promise<Outcome> {
-  const args = ["-c", MOVE_MEMORY, "sh", MEMORY, from, to];
+  const args = ["-c", MOVE_MEMORY, "sh", KIT, from, to];
   return runProgram("sh", args, { on, name: "the move of the memory folder" });
 }
 

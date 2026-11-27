@@ -31,8 +31,6 @@ kit=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 # Where each machine keeps its copy of this folder, under its home. A session
 # finds the scripts and its role there, whatever machine started it.
 installed=.local/share/herdr-projects
-# What one heavy command may take on a shared machine: do not start a session with less left.
-min_free_gib=8
 # How long Claude may take to come up in a new terminal.
 starting_seconds=60
 slug='^[a-z0-9][a-z0-9-]*$'
@@ -110,17 +108,13 @@ fi
 [[ -z $(here | jq -r --arg name "$name" 'select(.name == $name) | .address') ]] || fail "a terminal named $name runs already"
 
 # shellcheck disable=SC2016
-free_gib=$(there sh -c 'command -v free >/dev/null && free -g | awk "/^Mem:/{print \$7}"' </dev/null || true)
-if [[ $free_gib =~ ^[0-9]+$ ]] && ((free_gib < min_free_gib)); then
-  fail "only $free_gib GiB of memory is free${machine:+ on $machine}: close idle sessions first"
-fi
-# shellcheck disable=SC2016
-there sh -c 'f=$HOME/.claude/gateway-settings.json; [ ! -f "$f" ] || sh -c "$(jq -r .apiKeyHelper "$f")" >/dev/null 2>&1' </dev/null ||
-  fail "the Claude gateway token helper fails${machine:+ on $machine}: sign in there first"
-
-# shellcheck disable=SC2016
 COPYFILE_DISABLE=1 tar --no-xattrs -C "$kit" -cf - . |
   there sh -c 'mkdir -p "$HOME/$1" && tar -C "$HOME/$1" -xf -' sh "$installed"
+
+# The machine's own checks, with the settings of the person there (settings.sh).
+# shellcheck disable=SC2016
+refusal=$(there sh -c '"$HOME/$1/preflight.sh" 2>&1' sh "$installed" </dev/null) ||
+  fail "${refusal:-the checks before a start failed}${machine:+ (on $machine)}"
 
 first_message() {
   if [[ $role == orchestrator ]]; then
@@ -150,17 +144,11 @@ if [[ -n $space ]]; then
   run_args+=(--label "herdr.space=$space" --label "herdr.tab=tb$name")
 fi
 
-# A login zsh has the user's Claude setup. `exec` keeps Claude the terminal's
-# program, so Herdr shows its status.
+# The person's login shell on that machine has their PATH, where Claude is. The
+# line it gets is one command of plain words, which sh, bash, zsh and fish read
+# alike. Each `exec` keeps Claude the terminal's program, so Herdr shows its status.
+# `${a[*]-}` gives an empty array as nothing, also in the bash 3.2 that macOS ships.
+launch="exec \"\$HOME/$installed/launch.sh\" $role $name ${claude_args[*]-}"
 # shellcheck disable=SC2016
-launch='role=$1 name=$2 kit=$HOME/$3
-shift 3
-set -- --append-system-prompt-file "$kit/$role.md" "$@"
-gateway=$HOME/.claude/gateway-settings.json
-if [[ -f $gateway ]]; then set -- --settings "$gateway" "$@"; fi
-# `--` ends the options: a first message can start with a dash.
-exec claude "$@" -- "$(<"$HOME/.claude/briefs/$name.md")"'
-
-# `${a[@]+"${a[@]}"}` passes an empty array as nothing, also in the bash 3.2 that macOS ships.
-hc "${run_args[@]}" ${machine:+--on "$machine"} -- zsh -lc "$launch" zsh "$role" "$name" "$installed" ${claude_args[@]+"${claude_args[@]}"} |
+hc "${run_args[@]}" ${machine:+--on "$machine"} -- sh -c 'exec "${SHELL:-sh}" -lc "$1"' sh "$launch" |
   jq -r '"started \(.name) as terminal \(.address)"'

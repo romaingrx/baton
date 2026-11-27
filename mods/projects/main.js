@@ -78,6 +78,11 @@ function runCommand(name, args) {
   return attemptSync(() => run(name, args));
 }
 
+// src/kit.ts
+var KIT = ".local/share/herdr-projects";
+var MOVE_MEMORY = `[ -x "$HOME/$1/memory.sh" ] || exit 0
+exec "$HOME/$1/memory.sh" move "$2" "$3"`;
+
 // src/status.ts
 var GROUPS = [
   { id: "review", label: "Ready for review" },
@@ -197,12 +202,7 @@ function moveProject(names, moved, target) {
 // src/actions.ts
 var MOD = "projects";
 var LABELS = ["project", "role", "task", "title", "state", "report", "report-turn", "handled", "resolved", "pulls"];
-var MEMORY = ".claude/projects-memory";
 var START_TIMEOUT = 180000;
-var MOVE_MEMORY = `cd "$HOME/$1" 2>/dev/null || exit 0
-[ -d "$2" ] || exit 0
-if [ -e "$3" ]; then echo "a memory folder named $3 exists already: remove it or pick another name" >&2; exit 1; fi
-mv -- "$2" "$3"`;
 function reportFailure(title, outcome) {
   if (!outcome.ok)
     notify({ title, body: outcome.error, level: "error" });
@@ -251,7 +251,7 @@ function startProject(name, machine, cwd) {
   return runProgram(`${appHome()}/mods/${MOD}/agent/start.sh`, args, { timeout: START_TIMEOUT, name: "start.sh" });
 }
 function moveMemory(on, from, to) {
-  const args = ["-c", MOVE_MEMORY, "sh", MEMORY, from, to];
+  const args = ["-c", MOVE_MEMORY, "sh", KIT, from, to];
   return runProgram("sh", args, { on, name: "the move of the memory folder" });
 }
 async function renameProject(project, name) {

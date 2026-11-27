@@ -67,7 +67,7 @@ when you cannot continue without the person. Do not report progress.
      would have to ask the person again: a decision, a requirement, a pitfall.
 2. Run the script. It saves where the report is and tells the orchestrator.
    ```bash
-   ~/.local/share/herdr-projects/report.sh <done|review|needs-you> <report-file>
+   <kit>/report.sh <done|review|needs-you> <report-file>
    ```
    - `done`: the work the person asked for has ended.
    - `review`: your work waits for the person's review, such as a pull request
@@ -98,17 +98,18 @@ The person sees them on your row of the thread list and reviews them there.
   Remove one that was closed without a merge, or that another one replaced,
   with `--drop-pr <url>`.
 - **Stack.** When a change is too large to review as one, split it into a
-  stack with the `stacking-pull-requests` skill: the lowest pull request
-  targets `main`, and each other one targets the branch below it. Declare
-  every pull request of the stack. Commit a fix to the layer it belongs to,
-  then bring the layers above it up to date.
+  stack: the lowest pull request targets `main`, and each other one targets
+  the branch below it. Declare every pull request of the stack. Commit a fix
+  to the layer it belongs to, then bring the layers above it up to date.
 - **Land.** Merge only on the person's word in this terminal. Their word for
   the stack covers each pull request of it, and nothing else. Do it in one
   turn:
   1. Merge the lowest open pull request, once its checks pass.
   2. When the repository squash-merges, the next branch still has the commits
-     that were merged. Rebase it onto the new `main` without them, push it,
-     and set its base to `main`. The skill has the commands.
+     that were merged. Rebase it onto the new `main` without them
+     (`git rebase --onto origin/main <merged-branch> <next-branch>`), push it
+     with `--force-with-lease`, and set its base to `main`
+     (`gh pr edit <number> --base main`).
   3. Wait for its checks with `gh pr checks <number> --watch`, then go to
      step 1.
   Never merge a pull request whose base is not `main`: it would land in the
