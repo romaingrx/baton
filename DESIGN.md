@@ -117,6 +117,11 @@ one machine, so it can run while the person's computer is off.
   - It packs the kit first. When a file cannot be read, it sends nothing.
   - The machine takes the files into a folder of their own. When not all of
     them arrived, its kit stays as it was.
+  - One copy at a time changes the kit there. The lock is a file with the
+    number of the copy's process, and the shell itself makes it in one step:
+    the `mkdir` of the Rust coreutils 0.2 to 0.8 lets two callers at once
+    both make one folder. A copy takes the place of a lock whose process is
+    gone, or that one process holds for ten seconds.
   - A kit there with a higher version stays: an older mod on another computer
     does not take scripts away from the sessions of the newer one.
   - Each file then takes its place in one step: a session that starts
