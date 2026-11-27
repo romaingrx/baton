@@ -16,9 +16,11 @@ fail() {
 }
 
 repo=$(cd -P -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-# Run through a link to this script, it would move the repository that holds the link.
+# Run through a link to this script, or as a copy inside another repository,
+# it would move that repository. `-ef` says that two paths are one folder,
+# also when they differ in the case of a letter, as macOS lets them.
 top=$(git -C "$repo" rev-parse --show-toplevel 2>/dev/null) || top=
-[[ -f $repo/install.sh && -d $repo/mods && $top == "$repo" ]] ||
+[[ -f $repo/install.sh && -d $repo/mods && $top -ef $repo ]] ||
   fail "run the update.sh of a clone of Baton, not a link to it"
 
 # A checkout would carry a change along, or stop halfway on it. A file that
@@ -50,7 +52,8 @@ fi
 
 if ! "$repo/install.sh" --reload; then
   # The app must not get, at its next start, a release that the installer refused.
-  [[ -z $release ]] || git -C "$repo" checkout --quiet "$previous"
+  [[ -z $release ]] || git -C "$repo" checkout --quiet "$previous" ||
+    fail "the install failed, and the clone could not go back to $previous: it is at $release"
   fail "the install failed: this clone is where it was before"
 fi
 [[ -z $release ]] || echo "Baton is at $release"

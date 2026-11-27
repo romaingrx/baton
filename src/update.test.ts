@@ -224,4 +224,22 @@ describe("update.sh", () => {
     expect(ran).toEqual({ code: 1, out: "", err: "update: run the update.sh of a clone of Baton, not a link to it\n" });
     expect(git(machine, other, "symbolic-ref", "--short", "HEAD")).toBe("main");
   });
+
+  test("refuses to run as a copy of Baton inside another repository, which it would move", () => {
+    const machine = setup(["v0.1.0"]);
+    const other = join(machine.home, "other");
+    expect(run(machine.home, ["git", "clone", "--quiet", machine.origin, other]).code).toBe(0);
+    const copy = join(other, "vendor/baton");
+    cpSync(machine.clone, copy, { recursive: true, filter: (path) => !path.endsWith(".git") });
+    const ran = run(machine.home, [join(copy, "update.sh")]);
+    expect(ran).toEqual({ code: 1, out: "", err: "update: run the update.sh of a clone of Baton, not a link to it\n" });
+    expect(git(machine, other, "symbolic-ref", "--short", "HEAD")).toBe("main");
+  });
+
+  test("takes a clone whose path is typed in another case, where the disk lets it", () => {
+    const machine = setup(["v0.1.0"]);
+    const typed = machine.clone.replace(/clone$/, "CLONE");
+    if (!existsSync(typed)) return;
+    expect(run(machine.home, [join(typed, "update.sh")]).out).toEndWith("Baton is at v0.1.0\n");
+  });
 });
