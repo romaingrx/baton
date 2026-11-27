@@ -44,6 +44,7 @@ const HC = [
   "    exit 10",
   "  fi",
   `  printf '%s${END.replaceAll("\n", "\\n")}' "$@" >>"$HOME/sends"`,
+  '  if [ -f "$HOME/send-fails" ]; then echo "typed, then the line dropped" >&2; exit 1; fi',
   "  exit 0",
   "fi",
   "command=$1",
@@ -59,7 +60,10 @@ const HC = [
   '    [ -z "$cwd" ] || cd "$cwd" || exit 1',
   '    exec "$@"',
   "    ;;",
-  '  ls) cat "$HOME/$listed.json" 2>/dev/null || echo \'{"terminals":[]}\' ;;',
+  "  ls)",
+  '    if [ -f "$HOME/ls-fails" ]; then echo "hc: the core is away" >&2; exit 1; fi',
+  '    cat "$HOME/$listed.json" 2>/dev/null || echo \'{"terminals":[]}\'',
+  "    ;;",
   '  get) cat "$HOME/terminal.json" ;;',
   "  run)",
   '    "$@" >"$HOME/started" 2>&1',
@@ -395,6 +399,8 @@ describe("tell.sh", () => {
       { address: "t3", name: "web-old", agent: "zsh", status: null },
       { address: "t4", name: "web-codex", agent: "codex", status: "idle" },
       { address: "t5", name: "web-ask", agent: "claude-code", status: "blocked" },
+      { address: "t6", name: "web-done", agent: "claude-code", status: "done" },
+      { address: "t7", name: "web-error", agent: "claude-code", status: "error" },
     ];
     write(join(home, "terminals.json"), JSON.stringify({ terminals: listed }));
     return home;
@@ -428,10 +434,43 @@ describe("tell.sh", () => {
     expect(sent(home).at(-1)).toBe(text);
   });
 
-  test("sends without a condition to a session that a dialog blocks: hc itself refuses to type there", () => {
+  test.each([
+    ["t5", "a dialog blocks: hc itself refuses to type there"],
+    ["t6", "finished its turn: hc takes no such status as a condition"],
+    ["t7", "stopped on an error"],
+  ])("sends without a condition to %s, a session that %s", (address) => {
     const home = sessions();
-    expect(kit(home, "tell.sh", "t5", "go on").code).toBe(0);
-    expect(sent(home)).toEqual(["send", "--", "t5", "go on"]);
+    expect(kit(home, "tell.sh", address, "go on").code).toBe(0);
+    expect(sent(home)).toEqual(["send", "--", address, "go on"]);
+  });
+
+  test("sends once when hc fails after it typed the message", () => {
+    const home = sessions();
+    write(join(home, "send-fails"), "");
+    expect(kit(home, "tell.sh", "t2", "go on")).toEqual({
+      code: 1,
+      out: "",
+      err: "tell: the message to t2 is not sent: typed, then the line dropped\n",
+    });
+    expect(sent(home)).toEqual(["send", "--if", "working", "--", "t2", "go on"]);
+  });
+
+  test("does not take a failed look for a session without Claude", () => {
+    const home = sessions();
+    write(join(home, "ls-fails"), "");
+    const ran = kit(home, "tell.sh", "t2", "go on");
+    expect(ran.code).toBe(1);
+    expect(ran.err).toBe("hc: the core is away\n");
+  });
+
+  test("sends no empty message", () => {
+    const home = sessions();
+    expect(kit(home, "tell.sh", "t2", "")).toEqual({
+      code: 1,
+      out: "",
+      err: "tell: the message is empty: nothing is sent\n",
+    });
+    expect(sent(home)).toEqual([]);
   });
 
   test.each([
@@ -579,18 +618,20 @@ describe("launch.sh", () => {
     expect(rest).toEqual(["--verbose", "--", "go"]);
   });
 
-  test.each([[["--permission-mode", "auto"]], [["--permission-mode=auto"]]])(
-    "starts no unattended session with %p on a machine that does not allow it",
-    (args) => {
-      const home = machine();
-      const ran = launch(home, "go", "thread", "web-fix", ...args);
-      expect(ran).toEqual({
-        code: 1,
-        out: "",
-        err: "an unattended session is not allowed on this machine. Only the person can allow it: ask them\n",
-      });
-    },
-  );
+  test.each([
+    [["--permission-mode", "auto"]],
+    [["--permission-mode=auto"]],
+    [["--permission-mode", "bypassPermissions"]],
+    [["--dangerously-skip-permissions"]],
+  ])("starts no session with %p on a machine that allows no unattended one", (args) => {
+    const home = machine();
+    const ran = launch(home, "go", "thread", "web-fix", ...args);
+    expect(ran).toEqual({
+      code: 1,
+      out: "",
+      err: "an unattended session is not allowed on this machine. Only the person can allow it: ask them\n",
+    });
+  });
 
   test("starts an unattended session where the person allowed it", () => {
     const home = machine();
@@ -706,6 +747,17 @@ describe("start.sh", () => {
     terminals(home, [leftover], [leftover]);
     expect(start(home, "orchestrator", "web", "--auto").code).toBe(1);
     expect(hcCalls(home)).not.toContain("kill t1");
+  });
+
+  test("leaves that terminal alone when the first message of the new session cannot be written", () => {
+    const home = emptyMachine();
+    const leftover = { address: "t1", name: "web", agent: "zsh", created_ms: 0 };
+    terminals(home, [leftover], [leftover]);
+    // A file where the folder of the first messages must be.
+    write(join(home, ".claude"), "");
+    expect(start(home, "orchestrator", "web").code).not.toBe(0);
+    expect(hcCalls(home)).not.toContain("kill t1");
+    expect(existsSync(join(home, "started"))).toBe(false);
   });
 
   test("gives the machine's checks the role and the project of the session", () => {

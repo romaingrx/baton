@@ -19,17 +19,17 @@ readonly kit role name session_args
 . "$kit/settings.sh"
 
 # preflight.sh refuses an unattended session where the machine does not allow
-# one. A start that did not go through it gets the same answer here.
+# one. A start that did not go through it gets the same answer here, for each
+# argument that changes how Claude asks before it acts. The person's own
+# arguments, in a settings file, are not looked at: they are the person's.
 # `${a[@]+"${a[@]}"}` gives an empty list as nothing, also in the bash 3.2 that macOS ships.
-previous=
 for argument in ${session_args[@]+"${session_args[@]}"}; do
-  if [[ $argument == --permission-mode=auto || $previous == --permission-mode && $argument == auto ]]; then
+  if [[ $argument == --permission-mode* || $argument == --dangerously-skip-permissions ]]; then
     [[ $allow_auto == true ]] || {
       echo "an unattended session is not allowed on this machine. Only the person can allow it: ask them" >&2
       exit 1
     }
   fi
-  previous=$argument
 done
 
 instructions=$(<"$kit/$role.md")

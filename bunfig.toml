@@ -1,0 +1,4 @@
+[test]
+# The tests of the scripts start real programs. On a machine at work, one start
+# can take longer than bun's 5 seconds.
+timeout = 60000
