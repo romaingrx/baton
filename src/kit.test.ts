@@ -271,13 +271,24 @@ describe("put.sh", () => {
     expect(readdirSync(join(home, ".local/share"))).toEqual(["baton"]);
   });
 
-  test("takes the place of a lock that a stopped copy left", () => {
+  test.each([
+    [
+      "at once, of the lock of a copy that is gone",
+      (lock: string) => write(lock, `${Bun.spawnSync(["true"]).pid}\n`),
+      0,
+    ],
+    ["after 99 waits, of a lock that a live process holds", (lock: string) => write(lock, `${process.pid}\n`), 99],
+    ["after 99 waits, of a lock that names no process", (lock: string) => mkdirSync(lock), 99],
+  ])("takes the place, %s", (_, hold, waits) => {
     const home = machine();
-    mkdirSync(join(home, `${KIT}.lock`));
-    expect(runIn(home, [join(AGENT, "put.sh")]).code).toBe(0);
+    program(home, "sleep", ["#!/bin/sh", 'echo "$*" >>"$HOME/waits"']);
+    hold(join(home, `${KIT}.lock`));
+    expect(runIn(home, [join(AGENT, "put.sh")])).toEqual({ code: 0, out: `${KIT}\n`, err: "" });
+    const waited = existsSync(join(home, "waits")) ? readFileSync(join(home, "waits"), "utf8") : "";
+    expect(waited).toBe("0.1\n".repeat(waits));
     expectWholeKit(home);
     expect(readdirSync(join(home, ".local/share"))).toEqual(["baton"]);
-  }, 30_000);
+  });
 
   test("leaves a newer kit on the machine, and says so", () => {
     const home = machine();
@@ -304,8 +315,13 @@ describe("put.sh", () => {
     expect(hcCalls(home)[0]).toStartWith("exec --on box --stdin -- sh -c ");
   });
 
-  test("keeps the kit whole when many copies come at once", async () => {
+  test.each([
+    ["", []],
+    // The mkdir of the Rust coreutils 0.2 to 0.8 says so of a folder that another caller made a moment before.
+    [", where mkdir says that it made a folder that exists", ["#!/bin/sh", 'exec /bin/mkdir -p "$@"']],
+  ])("keeps the kit whole when many copies come at once%s", async (_, mkdir) => {
     const home = machine();
+    if (mkdir.length > 0) program(home, "mkdir", mkdir);
     /** Starts a program on the machine, and gives how it ended with what it wrote to stderr. */
     const ended = async (what: string, command: string[]) => {
       const run = Bun.spawn(command, { env: environment(home), stdout: "ignore", stderr: "pipe" });
