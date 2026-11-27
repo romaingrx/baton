@@ -22,6 +22,6 @@ jobs:
       - run: bun run format:check
       - run: bun run test
       - run: bun run bundle
-      - name: Make sure that the committed bundle is the one the source builds
-        run: git diff --exit-code mods/projects/main.js
+      - name: Make sure that each committed bundle is the one the source builds
+        run: git diff --exit-code -- 'mods/*/main.js'
       - run: shellcheck -x install.sh scripts/*.sh mods/projects/agent/*.sh

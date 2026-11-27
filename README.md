@@ -1,10 +1,17 @@
-# Projects for Herdr
+# Baton
 
-A layout and a mod for the [Herdr](https://herdr.dev) app. A project is one
-goal or one repository. Each project has an orchestrator: a Claude Code session
-that you talk to. The orchestrator gives each task to a thread: a second Claude
-Code session with its own git worktree. The layout shows the projects, the
-threads of the open project, and the review of a thread's branch.
+A Claude Code Projects-style interface for [Herdr](https://herdr.dev):
+projects, an orchestrator and threads, with code review.
+
+Baton is not affiliated with Anthropic.
+
+Baton is a layout and a mod for the Herdr app. A project is one goal or one
+repository. Each project has an orchestrator: a Claude Code session that you
+talk to. The orchestrator gives each task to a thread: a second Claude Code
+session with its own git worktree. The layout shows the projects, the threads
+of the open project, and the review of a thread's branch.
+
+Inside Herdr, the layout and the mod have the name `projects`.
 
 ## What you see
 
@@ -17,8 +24,8 @@ threads of the open project, and the review of a thread's branch.
 - **Review:** the files that a thread changed, as a tree, and the diff of all of
   them in one scroll. A click on a line takes a comment. Send types the comments
   into the thread as one message.
-- **App icon:** the number of sessions that wait for you. The mod posts no
-  notice and plays no sound.
+- **App icon:** the number of sessions that wait for you. A session that waits
+  posts no notice and plays no sound. A step that fails posts a notice.
 
 ## What it needs
 
@@ -40,8 +47,8 @@ running while your computer is off.
 
 1. Clone this repository to a folder that stays.
    ```sh
-   git clone https://github.com/romaingrx/herdr-projects.git
-   cd herdr-projects
+   git clone https://github.com/romaingrx/baton.git
+   cd baton
    ```
 2. Run the install script.
    ```sh
@@ -67,8 +74,13 @@ link.
 
 **Remove:** switch to another layout. Then remove
 `~/.config/herdr-app/mods/projects` and
-`~/.config/herdr-app/layouts/projects.json`. The memory of each project stays in
-`~/.claude/projects-memory`.
+`~/.config/herdr-app/layouts/projects.json`. These stay on each machine that
+ran a session, until you remove them:
+
+- `~/.local/share/baton`: the copy of the kit.
+- `~/.config/baton`: your settings, if you wrote some.
+- `~/.claude/briefs`: the first message of each session.
+- `~/.claude/projects-memory`: the memory of each project.
 
 ## Use
 
@@ -100,7 +112,7 @@ The copy of the mod in the sidebar runs the commands. Keep the sidebar on show.
   the instructions of its role, `agent/orchestrator.md` or `agent/thread.md`, as
   an appended system prompt. A thread in a git repository gets its own worktree.
 - **Kit:** `start.sh` copies the `agent` folder to
-  `~/.local/share/herdr-projects` on the machine of the session. The sessions
+  `~/.local/share/baton` on the machine of the session. The sessions
   run the scripts from there.
 - **Reports:** a thread writes a report to a file and runs `report.sh`. The
   script sets the `state`, `report` and `pulls` labels on the thread's terminal.
@@ -118,7 +130,7 @@ The copy of the mod in the sidebar runs the commands. Keep the sidebar on show.
 ## Configure
 
 The defaults assume nothing about your machine. To change them, write
-`~/.config/herdr-projects/config.sh` on the machine where the sessions run.
+`~/.config/baton/config.sh` on the machine where the sessions run.
 The scripts of the kit read it as a bash file, after their defaults in
 `mods/projects/agent/settings.sh`.
 
@@ -126,7 +138,7 @@ The scripts of the kit read it as a bash file, after their defaults in
 |---|---|---|
 | `min_free_gib` | `0` | No session starts when less memory is free. `0` is no limit. The scripts read the memory with `free`, so a machine without `free` has no limit. |
 | `memory` | `$HOME/.claude/projects-memory` | The folder that holds one memory folder for each project. |
-| `prestart` | does nothing | A function that runs before a session starts. If it fails, the session does not start. The dialog shows what the function wrote to stderr. |
+| `prestart` | does nothing | A function that runs before a session starts. If it fails, the session does not start, and `start.sh` gives what the function printed as the reason. It has 60 seconds. |
 | `run_claude` | `exec claude "$@"` | A function that starts Claude with the arguments of a session. Keep the `exec`: then Herdr shows the status of Claude. |
 
 An example:
@@ -144,10 +156,11 @@ prestart() {
 run_claude() { exec claude --model opus "$@"; }
 ```
 
-A session starts in your login shell on its machine, so it has your `PATH`.
+`prestart` and Claude run in your login shell on the machine of the session, so
+they have your `PATH`. The login shell must be sh, bash, zsh or fish.
 
 To add your own rules to a role, write `orchestrator.md` or `thread.md` in
-`~/.config/herdr-projects`. A session gets that file after the instructions of
+`~/.config/baton`. A session gets that file after the instructions of
 its role. Examples: how many threads can work at one time, or which skill a
 thread uses for a stack of pull requests.
 
@@ -172,7 +185,9 @@ look at `herdr-app status` first.
 ## Develop
 
 The source is TypeScript in `src`. Herdr loads only `mods/projects/main.js`,
-which is in the repository so that an install needs no build.
+which is in the repository so that an install needs no build. The entry of a
+mod is `src/mods/<name>.ts`, and `bun run bundle` builds `mods/<name>/main.js`
+from it.
 
 ```sh
 bun install
@@ -185,15 +200,11 @@ bun run reload    # install.sh: link this clone, or reload it when it is the lin
   the machine. The other steps do not.
 - `bun run build` changes no file outside the clone. It is safe in a second
   clone or a worktree.
-- Commit `mods/projects/main.js` with the source that built it.
-- Data logic has no Herdr import and has tests. View functions take a props
-  object. One `View` class connects them.
-- A step that can fail for a reason that is not a bug returns a `Result`
-  (`src/result.ts`). `src/host.ts` is the boundary with the machine and the
-  app. Only a bug or a broken setup throws.
-- The linter refuses a function with a cyclomatic complexity of more than 10.
-- The scripts of the kit have tests in `src/kit.test.ts`. The tests run them in
-  a temporary home with a stand-in for `claude`.
+- Commit `mods/projects/main.js` with the source that built it. A check on each
+  pull request builds it again and compares. Git shows no diff of it and does
+  not merge it: after a conflict, run `bun run bundle`.
+- `DESIGN.md` says how the layout, the projects and the kit work, and how the
+  code is kept.
 
 ## License
 

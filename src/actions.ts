@@ -80,11 +80,22 @@ export function sendToThread(thread: string, message: string): Promise<Outcome> 
 /** Starts the project's orchestrator in a space of its own. `machine` is null for this computer. */
 export function startProject(name: string, machine: string | null, cwd: string): Promise<Outcome> {
   const args = ["orchestrator", name, "--cwd", cwd, ...(machine ? ["--on", machine] : [])];
-  return runProgram(`${appHome()}/mods/${MOD}/agent/start.sh`, args, { timeout: START_TIMEOUT, name: "start.sh" });
+  return runProgram(kitScript("start.sh"), args, { timeout: START_TIMEOUT, name: "start.sh" });
 }
 
-/** Moves a project's memory folder on one machine to the folder of its new name. */
-function moveMemory(on: string | null, from: string, to: string): Promise<Outcome> {
+/** The folder of the kit as this computer has it: the mod's own copy. */
+function kitScript(name: string): string {
+  return `${appHome()}/mods/${MOD}/agent/${name}`;
+}
+
+/**
+ * Moves a project's memory folder on one machine to the folder of its new name.
+ * The kit goes there first: a machine can hold an older kit, or none, and the
+ * kit alone knows where the memory is.
+ */
+async function moveMemory(on: string | null, from: string, to: string): Promise<Outcome> {
+  const put = await runProgram(kitScript("put.sh"), [KIT, ...(on ? [on] : [])], { name: "put.sh" });
+  if (!put.ok) return put;
   const args = ["-c", MOVE_MEMORY, "sh", KIT, from, to];
   return runProgram("sh", args, { on, name: "the move of the memory folder" });
 }

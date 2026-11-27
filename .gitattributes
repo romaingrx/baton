@@ -1,0 +1,3 @@
+# The bundle that Herdr loads is built from src by `bun run bundle`. Git shows
+# no diff of it and merges none: after a conflict, build it again.
+mods/*/main.js linguist-generated -diff -merge

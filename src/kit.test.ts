@@ -8,6 +8,34 @@ const AGENT = join(import.meta.dir, "../mods/projects/agent");
 /** What ends each argument that the stand-in for Claude prints. */
 const END = "\n--end--\n";
 
+/** Prints each of its arguments, so that a test reads what Claude was started with. */
+const CLAUDE = ["#!/bin/sh", `printf '%s${END.replaceAll("\n", "\\n")}' "$@"`];
+
+/**
+ * A stand-in for `hc` where every machine is this one and no terminal runs.
+ * `exec` runs the program, and `run` runs it too and keeps what it printed in
+ * `$HOME/started`.
+ */
+const HC = [
+  "#!/bin/sh",
+  "command=$1",
+  "shift",
+  "name=",
+  'while [ $# -gt 0 ] && [ "$1" != "--" ]; do',
+  '  if [ "$1" = "--name" ]; then name=$2; fi',
+  "  shift",
+  "done",
+  "[ $# -eq 0 ] || shift",
+  "case $command in",
+  '  exec) exec "$@" ;;',
+  "  ls) echo '{\"terminals\":[]}' ;;",
+  "  run)",
+  '    "$@" >"$HOME/started" 2>&1',
+  '    printf \'{"name":"%s","address":"t1"}\\n\' "$name"',
+  "    ;;",
+  "esac",
+];
+
 const homes: string[] = [];
 afterEach(() => {
   for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true });
@@ -18,18 +46,40 @@ function write(path: string, text: string): void {
   writeFileSync(path, text);
 }
 
-/** A home with the kit where `start.sh` puts it, and a `claude` that prints its arguments. */
-function machine(): string {
-  const home = mkdtempSync(join(tmpdir(), "kit-"));
+function program(home: string, name: string, lines: readonly string[]): void {
+  write(join(home, "bin", name), `${lines.join("\n")}\n`);
+  chmodSync(join(home, "bin", name), 0o755);
+}
+
+/** A home with stand-ins for `claude` and `hc`, whose login shell finds them. */
+function emptyMachine(prefix = "kit-"): string {
+  const home = mkdtempSync(join(tmpdir(), prefix));
   homes.push(home);
-  cpSync(AGENT, join(home, KIT), { recursive: true });
-  write(join(home, "bin/claude"), `#!/bin/sh\nprintf '%s${END.replaceAll("\n", "\\n")}' "$@"\n`);
-  chmodSync(join(home, "bin/claude"), 0o755);
+  program(home, "claude", CLAUDE);
+  program(home, "hc", HC);
+  write(join(home, ".profile"), "PATH=$HOME/bin:$PATH\n");
   return home;
 }
 
+/** A machine that has the kit where `start.sh` puts it. */
+function machine(prefix?: string): string {
+  const home = emptyMachine(prefix);
+  cpSync(AGENT, join(home, KIT), { recursive: true });
+  return home;
+}
+
+/** Writes a file of the person's settings on a machine. */
 function configure(home: string, file: string, text: string): void {
-  write(join(home, ".config/herdr-projects", file), text);
+  write(join(home, ".config/baton", file), text);
+}
+
+/** Makes `free` say that `gib` GiB of memory are available. */
+function freeMemory(home: string, gib: number): void {
+  program(home, "free", [
+    "#!/bin/sh",
+    "echo 'total used free shared buff/cache available'",
+    `echo 'Mem: 16 8 2 0 6 ${gib}'`,
+  ]);
 }
 
 interface Ran {
@@ -40,17 +90,44 @@ interface Ran {
 
 function runIn(home: string, command: string[]): Ran {
   const { PATH = "" } = process.env;
-  const done = Bun.spawnSync(command, { env: { HOME: home, PATH: `${home}/bin:${PATH}` } });
+  const done = Bun.spawnSync(command, { env: { HOME: home, PATH: `${home}/bin:${PATH}`, SHELL: "/bin/sh" } });
   return { code: done.exitCode, out: done.stdout.toString(), err: done.stderr.toString() };
 }
 
+/** Runs a script of the kit that the machine has. */
 function kit(home: string, script: string, ...args: string[]): Ran {
   return runIn(home, [join(home, KIT, script), ...args]);
+}
+
+/** The arguments that the stand-in for Claude printed. */
+function argumentsIn(printed: string): string[] {
+  return printed.split(END).slice(0, -1);
 }
 
 describe("the kit's folder", () => {
   test("is where start.sh puts it", () => {
     expect(readFileSync(join(AGENT, "start.sh"), "utf8")).toContain(`\ninstalled=${KIT}\n`);
+  });
+});
+
+describe("the person's settings", () => {
+  test("count whatever their last command returns", () => {
+    const home = machine();
+    configure(home, "config.sh", "memory=$HOME/notes\nfalse\n");
+    expect(kit(home, "memory.sh", "file", "web")).toEqual({
+      code: 0,
+      out: `${join(home, "notes/web/MEMORY.md")}\n`,
+      err: "",
+    });
+  });
+
+  test("stop a script when bash cannot read them, with the file that is wrong", () => {
+    const home = machine();
+    configure(home, "config.sh", "if then\n");
+    const ran = kit(home, "memory.sh", "file", "web");
+    expect(ran.code).not.toBe(0);
+    expect(ran.err).toContain(".config/baton/config.sh");
+    expect(ran.out).toBe("");
   });
 });
 
@@ -68,12 +145,6 @@ describe("memory.sh", () => {
     write(file, "kept");
     kit(home, "memory.sh", "file", "web");
     expect(readFileSync(file, "utf8")).toBe("kept");
-  });
-
-  test("keeps the memory in the folder the person set", () => {
-    const home = machine();
-    configure(home, "config.sh", "memory=$HOME/notes\n");
-    expect(kit(home, "memory.sh", "file", "web").out).toBe(`${join(home, "notes/web/MEMORY.md")}\n`);
   });
 
   test("moves a project's memory to its new name", () => {
@@ -100,19 +171,25 @@ describe("memory.sh", () => {
 });
 
 describe("the mod's move of a memory", () => {
-  const move = (home: string) => runIn(home, ["sh", "-c", MOVE_MEMORY, "sh", KIT, "web", "site"]);
+  /** What the mod runs for a rename: the kit goes to the machine, then the kit moves the memory. */
+  function rename(home: string): Ran {
+    const put = runIn(home, [join(AGENT, "put.sh"), KIT]);
+    return put.code === 0 ? runIn(home, ["sh", "-c", MOVE_MEMORY, "sh", KIT, "web", "site"]) : put;
+  }
 
-  test("goes through the kit of the machine", () => {
-    const home = machine();
+  test("works on a machine that had no kit", () => {
+    const home = emptyMachine();
     write(join(home, ".claude/projects-memory/web/MEMORY.md"), "kept");
-    expect(move(home).code).toBe(0);
-    expect(existsSync(join(home, ".claude/projects-memory/site/MEMORY.md"))).toBe(true);
+    expect(rename(home)).toEqual({ code: 0, out: "", err: "" });
+    expect(readFileSync(join(home, ".claude/projects-memory/site/MEMORY.md"), "utf8")).toBe("kept");
   });
 
-  test("does nothing on a machine without the kit", () => {
-    const home = machine();
-    rmSync(join(home, KIT), { recursive: true });
-    expect(move(home)).toEqual({ code: 0, out: "", err: "" });
+  test("moves the memory in the folder the person set", () => {
+    const home = emptyMachine();
+    configure(home, "config.sh", "memory=$HOME/notes\n");
+    write(join(home, "notes/web/MEMORY.md"), "kept");
+    expect(rename(home).code).toBe(0);
+    expect(readFileSync(join(home, "notes/site/MEMORY.md"), "utf8")).toBe("kept");
   });
 });
 
@@ -134,6 +211,19 @@ describe("preflight.sh", () => {
     expect(checked.code).toBe(1);
     expect(checked.err).toContain("min_free_gib takes a whole number: lots");
   });
+
+  test.each([
+    ["3", 0],
+    ["4", 1],
+    ["08", 1],
+  ])("with 3 GiB free, a limit of %s ends with code %d", (limit, code) => {
+    const home = machine();
+    freeMemory(home, 3);
+    configure(home, "config.sh", `min_free_gib=${limit}\n`);
+    const checked = kit(home, "preflight.sh");
+    expect(checked.code).toBe(code);
+    expect(checked.err).toBe(code === 0 ? "" : "only 3 GiB of memory is free: close idle sessions first\n");
+  });
 });
 
 describe("launch.sh", () => {
@@ -142,7 +232,7 @@ describe("launch.sh", () => {
     write(join(home, ".claude/briefs/web-fix.md"), brief);
     const ran = kit(home, "launch.sh", ...args);
     expect(ran.err).toBe("");
-    return ran.out.split(END).slice(0, -1);
+    return argumentsIn(ran.out);
   }
 
   test("gives Claude the role, the session's own arguments, then the first message", () => {
@@ -153,8 +243,8 @@ describe("launch.sh", () => {
     expect(rest).toEqual(["--worktree", "web-fix", "--", "-- fix it"]);
   });
 
-  test("names the kit's real folder in the instructions", () => {
-    const home = machine();
+  test("names the kit's real folder in the instructions, also one with an `&`", () => {
+    const home = machine("kit&-");
     const [, instructions = ""] = launched(home, "go", "orchestrator", "web-fix");
     expect(instructions).toContain(`${join(home, KIT)}/start.sh thread`);
     expect(instructions).not.toContain("<kit>");
@@ -175,5 +265,46 @@ describe("launch.sh", () => {
       `${home}/own.json`,
       "--append-system-prompt",
     ]);
+  });
+
+  test("keeps its session when the person's settings use the same names", () => {
+    const home = machine();
+    configure(home, "config.sh", "role=other\nname=other\n");
+    const [, instructions, ...rest] = launched(home, "go", "thread", "web-fix");
+    expect(instructions).toStartWith("# You are a thread of a project");
+    expect(rest).toEqual(["--", "go"]);
+  });
+});
+
+describe("start.sh", () => {
+  /** Starts the orchestrator of `web` from the mod's own kit, as the app does. */
+  function start(home: string, ...options: string[]): Ran {
+    return runIn(home, [join(AGENT, "start.sh"), "orchestrator", "web", "--cwd", home, ...options]);
+  }
+
+  test("puts the kit on the machine and starts Claude there in the login shell", () => {
+    const home = emptyMachine();
+    expect(start(home)).toEqual({ code: 0, out: "started web as terminal t1\n", err: "" });
+    expect(existsSync(join(home, KIT, "launch.sh"))).toBe(true);
+    const [flag, instructions, ...rest] = argumentsIn(readFileSync(join(home, "started"), "utf8"));
+    expect(flag).toBe("--append-system-prompt");
+    expect(instructions).toStartWith("# You are the orchestrator of a project");
+    expect(rest).toEqual([
+      "--",
+      'You are the orchestrator of the project `web`. Do the steps of "When you start" now.',
+    ]);
+  });
+
+  test("passes the arguments of an unattended session to Claude", () => {
+    const home = emptyMachine();
+    expect(start(home, "--auto").code).toBe(0);
+    expect(argumentsIn(readFileSync(join(home, "started"), "utf8")).slice(2, 4)).toEqual(["--permission-mode", "auto"]);
+  });
+
+  test("starts nothing when the person's check refuses, and says why", () => {
+    const home = emptyMachine();
+    configure(home, "config.sh", 'prestart() { echo "sign in first" >&2; return 1; }\n');
+    expect(start(home)).toEqual({ code: 1, out: "", err: "start: sign in first\n" });
+    expect(existsSync(join(home, "started"))).toBe(false);
   });
 });

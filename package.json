@@ -1,5 +1,5 @@
 {
-  "name": "herdr-projects-mod",
+  "name": "baton",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,7 +9,7 @@
     "format": "oxfmt src",
     "format:check": "oxfmt --check src",
     "test": "bun test",
-    "bundle": "bun build src/main.ts --outfile mods/projects/main.js --format esm --external gpui-kit --external gpui-base --external herdr",
+    "bundle": "./scripts/bundle.sh",
     "build": "bun run typecheck && bun run lint && bun run format:check && bun run test && bun run bundle",
     "reload": "./install.sh"
   },

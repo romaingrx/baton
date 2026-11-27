@@ -59,6 +59,7 @@ The orchestrator does not see your screen. Report when the work is done, and
 when you cannot continue without the person. Do not report progress.
 
 1. Write the report to a file in your worktree, such as `.scratch/REPORT.md`.
+   Do not commit it.
    - Start with the result, or with what the person must do.
    - Say what you checked for each claim, such as a link or a command and its
      output. Say so when a claim is a guess.

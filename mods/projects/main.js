@@ -1,4 +1,4 @@
-// src/main.ts
+// src/mods/projects.ts
 import { View, div as div9 } from "gpui-kit";
 import { props } from "herdr";
 
@@ -79,9 +79,8 @@ function runCommand(name, args) {
 }
 
 // src/kit.ts
-var KIT = ".local/share/herdr-projects";
-var MOVE_MEMORY = `[ -x "$HOME/$1/memory.sh" ] || exit 0
-exec "$HOME/$1/memory.sh" move "$2" "$3"`;
+var KIT = ".local/share/baton";
+var MOVE_MEMORY = 'exec "$HOME/$1/memory.sh" move "$2" "$3"';
 
 // src/status.ts
 var GROUPS = [
@@ -248,9 +247,15 @@ function sendToThread(thread, message) {
 }
 function startProject(name, machine, cwd) {
   const args = ["orchestrator", name, "--cwd", cwd, ...machine ? ["--on", machine] : []];
-  return runProgram(`${appHome()}/mods/${MOD}/agent/start.sh`, args, { timeout: START_TIMEOUT, name: "start.sh" });
+  return runProgram(kitScript("start.sh"), args, { timeout: START_TIMEOUT, name: "start.sh" });
 }
-function moveMemory(on, from, to) {
+function kitScript(name) {
+  return `${appHome()}/mods/${MOD}/agent/${name}`;
+}
+async function moveMemory(on, from, to) {
+  const put = await runProgram(kitScript("put.sh"), [KIT, ...on ? [on] : []], { name: "put.sh" });
+  if (!put.ok)
+    return put;
   const args = ["-c", MOVE_MEMORY, "sh", KIT, from, to];
   return runProgram("sh", args, { on, name: "the move of the memory folder" });
 }
@@ -3153,7 +3158,7 @@ var topBar = {
   }
 };
 
-// src/main.ts
+// src/mods/projects.ts
 var MAIN = "projects";
 function readGiven() {
   const given = asRecord(props());

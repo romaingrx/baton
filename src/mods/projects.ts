@@ -3,18 +3,18 @@
 
 import { View, div, type AsyncContext, type Context, type Element } from "gpui-kit";
 import { props } from "herdr";
-import { startBackground } from "./background";
-import { asRecord, text } from "./parse";
-import { NewProjectDialog } from "./parts/new-project";
-import { panelTabs } from "./parts/panel-tabs";
-import type { Part } from "./parts/part";
-import { ProjectList } from "./parts/project-list";
-import { ProjectMenu } from "./parts/project-menu";
-import { RenameProjectDialog } from "./parts/rename-project";
-import { ReviewDialog } from "./parts/review";
-import { threadHead } from "./parts/thread-head";
-import { ThreadPanel } from "./parts/thread-panel";
-import { topBar } from "./parts/top-bar";
+import { startBackground } from "../background";
+import { asRecord, text } from "../parse";
+import { NewProjectDialog } from "../parts/new-project";
+import { panelTabs } from "../parts/panel-tabs";
+import type { Part } from "../parts/part";
+import { ProjectList } from "../parts/project-list";
+import { ProjectMenu } from "../parts/project-menu";
+import { RenameProjectDialog } from "../parts/rename-project";
+import { ReviewDialog } from "../parts/review";
+import { threadHead } from "../parts/thread-head";
+import { ThreadPanel } from "../parts/thread-panel";
+import { topBar } from "../parts/top-bar";
 
 /** What a layout block or an overlay gave this copy of the mod. */
 interface Given {

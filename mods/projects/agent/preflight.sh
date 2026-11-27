@@ -16,9 +16,10 @@ kit=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
   echo "min_free_gib takes a whole number: $min_free_gib" >&2
   exit 1
 }
-if ((min_free_gib > 0)) && command -v free >/dev/null; then
+# `10#` reads a number with a zero in front, such as 08, as a decimal one.
+if ((10#$min_free_gib > 0)) && command -v free >/dev/null; then
   free_gib=$(free -g | awk '/^Mem:/{print $7}')
-  if [[ $free_gib =~ ^[0-9]+$ ]] && ((free_gib < min_free_gib)); then
+  if [[ $free_gib =~ ^[0-9]+$ ]] && ((10#$free_gib < 10#$min_free_gib)); then
     echo "only $free_gib GiB of memory is free: close idle sessions first" >&2
     exit 1
   fi

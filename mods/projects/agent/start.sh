@@ -30,7 +30,7 @@ fail() {
 kit=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 # Where each machine keeps its copy of this folder, under its home. A session
 # finds the scripts and its role there, whatever machine started it.
-installed=.local/share/herdr-projects
+installed=.local/share/baton
 # How long Claude may take to come up in a new terminal.
 starting_seconds=60
 slug='^[a-z0-9][a-z0-9-]*$'
@@ -107,13 +107,20 @@ fi
 # hc takes one live terminal of a name. Another one with this name is not ours to end.
 [[ -z $(here | jq -r --arg name "$name" 'select(.name == $name) | .address') ]] || fail "a terminal named $name runs already"
 
+"$kit/put.sh" "$installed" ${machine:+"$machine"}
+
+# A script of the kit runs in the person's login shell on that machine, which
+# has their PATH. The line the shell gets is one command of plain words, which
+# sh, bash, zsh and fish read alike. Each `exec` keeps the script the program
+# of its terminal, so Herdr shows the status of Claude.
 # shellcheck disable=SC2016
-COPYFILE_DISABLE=1 tar --no-xattrs -C "$kit" -cf - . |
-  there sh -c 'mkdir -p "$HOME/$1" && tar -C "$HOME/$1" -xf -' sh "$installed"
+login_shell='exec "${SHELL:-sh}" -lc "$1"'
+in_kit() {
+  echo "exec \"\$HOME/$installed/$1\""
+}
 
 # The machine's own checks, with the settings of the person there (settings.sh).
-# shellcheck disable=SC2016
-refusal=$(there sh -c '"$HOME/$1/preflight.sh" 2>&1' sh "$installed" </dev/null) ||
+refusal=$(there sh -c "$login_shell 2>&1" sh "$(in_kit preflight.sh)" </dev/null) ||
   fail "${refusal:-the checks before a start failed}${machine:+ (on $machine)}"
 
 first_message() {
@@ -144,11 +151,6 @@ if [[ -n $space ]]; then
   run_args+=(--label "herdr.space=$space" --label "herdr.tab=tb$name")
 fi
 
-# The person's login shell on that machine has their PATH, where Claude is. The
-# line it gets is one command of plain words, which sh, bash, zsh and fish read
-# alike. Each `exec` keeps Claude the terminal's program, so Herdr shows its status.
 # `${a[*]-}` gives an empty array as nothing, also in the bash 3.2 that macOS ships.
-launch="exec \"\$HOME/$installed/launch.sh\" $role $name ${claude_args[*]-}"
-# shellcheck disable=SC2016
-hc "${run_args[@]}" ${machine:+--on "$machine"} -- sh -c 'exec "${SHELL:-sh}" -lc "$1"' sh "$launch" |
+hc "${run_args[@]}" ${machine:+--on "$machine"} -- sh -c "$login_shell" sh "$(in_kit launch.sh) $role $name ${claude_args[*]-}" |
   jq -r '"started \(.name) as terminal \(.address)"'
