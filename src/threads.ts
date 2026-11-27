@@ -1,4 +1,5 @@
 import type { AgentInfo, PaneInfo, SpaceInfo, Status, TabInfo } from "herdr";
+import { kitMark } from "./kit";
 import { leadOf, LOCAL, threadsOf, type Project } from "./projects";
 import { leadPull, refsOf, stackOf, type PullRef, type Pulls, type Stack } from "./pulls";
 import { GROUPS, groupOf, isBusy, type Group } from "./status";
@@ -40,6 +41,8 @@ export interface Thread {
   readonly note: string | null;
   /** Where it runs, when its project is on more than one machine. */
   readonly aside: string | null;
+  /** What to say about the kit its session started with, when that is not the mod's own. */
+  readonly kit: string | null;
   /** When its status last changed, in ms since the epoch. */
   readonly since: number | null;
   /** Its folder and the git branch there, when it works in a repository folder of its own. */
@@ -179,6 +182,8 @@ export function projectThreads(snapshot: Snapshot, project: Project): Thread[] {
       tab: ownTab(seat),
       note: note(member),
       aside: spread ? (member.machine ?? LOCAL) : null,
+      // Only a session that the kit started has a role: a terminal that a person put in the project has no kit.
+      kit: member.role === null ? null : kitMark(member.kit),
       since: changedAt(member, seat),
       checkout: checkout(seat, shared),
       refs,

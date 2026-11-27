@@ -196,7 +196,19 @@ function moveProject(names, moved, target) {
 
 // src/actions.ts
 var MOD = "projects";
-var LABELS = ["project", "role", "task", "title", "state", "report", "report-turn", "handled", "resolved", "pulls"];
+var LABELS = [
+  "project",
+  "role",
+  "task",
+  "title",
+  "kit",
+  "state",
+  "report",
+  "report-turn",
+  "handled",
+  "resolved",
+  "pulls"
+];
 var START_TIMEOUT = 180000;
 var SEND_TIMEOUT = 120000;
 function reportFailure(title, outcome) {
@@ -589,7 +601,8 @@ function parseTerminal(raw) {
     heading: text(labels.title) ?? text(labels.task),
     reported: currentReport(labels, raw.turn),
     resolved: labels.resolved === "true",
-    declared: parseDeclared(labels.pulls)
+    declared: parseDeclared(labels.pulls),
+    kit: text(labels.kit)
   };
 }
 
@@ -639,6 +652,15 @@ function readViews() {
 }
 function readScene() {
   return buildScene(readSnapshot(), parseOrder(shared2(ORDER)));
+}
+
+// src/kit.ts
+var KIT_VERSION = 1;
+function kitMark(label) {
+  const version = label === null ? 0 : Number(label);
+  if (version === KIT_VERSION)
+    return null;
+  return version > KIT_VERSION ? "newer kit" : "old kit";
 }
 
 // src/text.ts
@@ -739,6 +761,7 @@ function projectThreads(snapshot, project) {
       tab: ownTab(seat),
       note: note(member),
       aside: spread ? member.machine ?? LOCAL : null,
+      kit: member.role === null ? null : kitMark(member.kit),
       since: changedAt(member, seat),
       checkout: checkout(seat, shared),
       refs,
@@ -1322,7 +1345,7 @@ function threadMark(colors, thread) {
 }
 function threadMeta(thread, now) {
   const since = thread.since === null ? null : age(now - thread.since);
-  return [thread.aside, stackLabel(thread.pulls), since].filter((part) => part !== null).join(" · ");
+  return [thread.aside, thread.kit, stackLabel(thread.pulls), since].filter((part) => part !== null).join(" · ");
 }
 function threadState(thread, now) {
   return [groupLabel(threadGroup(thread)), threadMeta(thread, now)].filter(Boolean).join(" · ");

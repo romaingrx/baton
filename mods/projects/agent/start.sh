@@ -139,7 +139,10 @@ first_message() {
 # shellcheck disable=SC2016
 first_message | there sh -c 'mkdir -p "$HOME/.claude/briefs" && cat > "$HOME/.claude/briefs/$1.md"' sh "$name"
 
-run_args=(run --json --bg --keep --name "$name" --cwd "$cwd" --label "project=$project" --label "role=$role")
+# The `kit` label says which kit the session started with: it keeps that role
+# file for as long as it runs, and the mod marks one that is not its own.
+run_args=(run --json --bg --keep --name "$name" --cwd "$cwd" --label "project=$project" --label "role=$role"
+  --label "kit=$(<"$kit/version")")
 if [[ $role == thread ]]; then
   # A thread outlives a restart of its orchestrator. Its tab is in its orchestrator's space, so
   # Herdr's own rename and close work on it.

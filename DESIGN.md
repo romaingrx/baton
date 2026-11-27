@@ -115,7 +115,16 @@ one machine, so it can run while the person's computer is off.
 - `put.sh` alone holds the folder of the kit, and prints it. It copies the
   files to a folder of their own first, and each one then takes its place in
   one step: a session that starts meanwhile never finds a file half written.
-  Started from the copy itself, as for a thread, it copies nothing.
+  It removes a file that the kit no longer has. Started from the copy itself,
+  as for a thread, it copies nothing.
+- The kit has a version, the number in `agent/version`. A session keeps the
+  role file it started with, but runs the scripts that the folder holds now.
+  So `start.sh` puts the version on the session's terminal as the `kit` label,
+  and the mod writes "old kit" or "newer kit" on the row of a thread whose
+  label is not the mod's own `KIT_VERSION` (`src/kit.ts`). A test keeps the two
+  numbers equal. Raise both when a session of an older kit would get a label,
+  a script or a rule wrong. A session with an old kit works on: start it again
+  to give it the new role file.
 - For a rename the mod runs `move-memory.sh`, which puts the kit on the
   machine, then runs `memory.sh` there. A machine can hold an older kit, or
   none.

@@ -12,6 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { KIT_VERSION, kitMark } from "./kit";
 import { MAX_DECLARED } from "./pulls";
 
 const AGENT = join(import.meta.dir, "../mods/projects/agent");
@@ -146,6 +147,22 @@ describe("what the mod and the kit both hold", () => {
   test("report.sh takes as many pull requests as the mod reads", () => {
     expect(readFileSync(join(AGENT, "report.sh"), "utf8")).toContain(`\nmax_pulls=${MAX_DECLARED}\n`);
   });
+
+  test("the kit has the version that the mod goes with", () => {
+    expect(readFileSync(join(AGENT, "version"), "utf8")).toBe(`${KIT_VERSION}\n`);
+  });
+});
+
+describe("the mark of a session's kit", () => {
+  test.each([
+    [String(KIT_VERSION), null],
+    [String(KIT_VERSION - 1), "old kit"],
+    [null, "old kit"],
+    ["no number", "old kit"],
+    [String(KIT_VERSION + 1), "newer kit"],
+  ])("for the label %p is %p", (label, mark) => {
+    expect(kitMark(label)).toBe(mark);
+  });
 });
 
 describe("put.sh", () => {
@@ -154,6 +171,14 @@ describe("put.sh", () => {
     expect(runIn(home, [join(AGENT, "put.sh")])).toEqual({ code: 0, out: `${KIT}\n`, err: "" });
     expectWholeKit(home);
     expect(readdirSync(join(home, ".local/share"))).toEqual(["baton"]);
+  });
+
+  test("takes away a file that the kit no longer has", () => {
+    const home = machine();
+    write(join(home, KIT, "gone.sh"), "left by an older kit");
+    expect(runIn(home, [join(AGENT, "put.sh")]).code).toBe(0);
+    expect(readdirSync(join(home, KIT)).sort()).toEqual(readdirSync(AGENT).sort());
+    expectWholeKit(home);
   });
 
   test("leaves the kit alone when it starts from the copy itself", () => {
@@ -486,7 +511,7 @@ describe("start.sh", () => {
     expect(rest).toEqual(["--", ORCHESTRATOR]);
     expect(runCall(home)).toBe(
       `run --json --bg --keep --name web --cwd ${home} --label project=web --label role=orchestrator` +
-        " --no-parent --label herdr.space=spweb --label herdr.tab=tbweb",
+        ` --label kit=${KIT_VERSION} --no-parent --label herdr.space=spweb --label herdr.tab=tbweb`,
     );
   });
 
@@ -584,7 +609,8 @@ describe("start.sh", () => {
       expect(rest).toEqual(["--", "# Fix it"]);
       expect(runCall(home)).toBe(
         `run --json --bg --keep --name web-fix --cwd ${home} --label project=web --label role=thread` +
-          " --outlive-parent --label task=fix --label title=Fix it --label herdr.space=spweb --label herdr.tab=tbweb-fix",
+          ` --label kit=${KIT_VERSION} --outlive-parent --label task=fix --label title=Fix it` +
+          " --label herdr.space=spweb --label herdr.tab=tbweb-fix",
       );
     });
 

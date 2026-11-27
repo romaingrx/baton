@@ -24,6 +24,8 @@ export interface Terminal {
   readonly resolved: boolean;
   /** The URLs of the pull requests its thread declared, from its `pulls` label. */
   readonly declared: readonly string[];
+  /** The version of the kit that started it, from its `kit` label. */
+  readonly kit: string | null;
 }
 
 /**
@@ -61,5 +63,6 @@ export function parseTerminal(raw: Raw): Terminal | null {
     reported: currentReport(labels, raw.turn),
     resolved: labels.resolved === "true",
     declared: parseDeclared(labels.pulls),
+    kit: text(labels.kit),
   };
 }

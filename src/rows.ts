@@ -83,10 +83,10 @@ function threadMark(colors: Theme, thread: Thread): Element {
   return markBox(svg(chromeIcon("terminal")).size(11).text_color(colors.dim));
 }
 
-/** Where it runs, its pull requests, then how long it has been in its state. */
+/** Where it runs, a kit that is not the mod's, its pull requests, then how long it has been in its state. */
 function threadMeta(thread: Thread, now: number): string {
   const since = thread.since === null ? null : age(now - thread.since);
-  return [thread.aside, stackLabel(thread.pulls), since].filter((part) => part !== null).join(" · ");
+  return [thread.aside, thread.kit, stackLabel(thread.pulls), since].filter((part) => part !== null).join(" · ");
 }
 
 /** Whose move it is, in words, with where the thread runs and for how long: for a place that shows one thread. */

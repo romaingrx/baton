@@ -21,13 +21,18 @@ fi
 
 # The files come to a folder of their own first, and each one then takes its
 # place in one step: a script that runs meanwhile never finds a file half
-# written or gone.
+# written or gone. A file that this kit no longer has is removed last, so that
+# the copy holds one version of the kit and no more.
 # shellcheck disable=SC2016
 receive='set -e
 new=$HOME/$1.new.$$
 trap "rm -rf \"$new\"" EXIT
 mkdir -p "$new" "$HOME/$1"
 tar -C "$new" -xf -
-for file in "$new"/*; do mv -f "$file" "$HOME/$1/"; done'
+names=" $(ls "$new" | tr "\n" " ")"
+for file in "$new"/*; do mv -f "$file" "$HOME/$1/"; done
+for file in "$HOME/$1"/*; do
+  case $names in *" ${file##*/} "*) ;; *) rm -f "$file" ;; esac
+done'
 COPYFILE_DISABLE=1 tar --no-xattrs -C "$kit" -cf - . |
   hc exec ${machine:+--on "$machine"} --stdin -- sh -c "$receive" sh "$installed" >&2

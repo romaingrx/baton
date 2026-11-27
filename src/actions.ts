@@ -6,7 +6,19 @@ import type { OwnTab, Thread } from "./threads";
 
 const MOD = "projects";
 /** Every label this setup puts on a terminal. */
-const LABELS = ["project", "role", "task", "title", "state", "report", "report-turn", "handled", "resolved", "pulls"];
+const LABELS = [
+  "project",
+  "role",
+  "task",
+  "title",
+  "kit",
+  "state",
+  "report",
+  "report-turn",
+  "handled",
+  "resolved",
+  "pulls",
+];
 /** The launcher checks the machine, copies its scripts there and starts Claude: give it time on a slow line. */
 const START_TIMEOUT = 180_000;
 /** Herdr holds a message for up to a minute while the person types in that terminal. */

@@ -3,6 +3,7 @@ import type { AgentInfo, PaneInfo, Program, SpaceInfo, TabInfo } from "herdr";
 import { projectEntry } from "./entries";
 import installed from "../layouts/projects.json";
 import shipped from "../mods/projects/layout.json";
+import { KIT_VERSION } from "./kit";
 import { findNode, HOST_NESTING_LIMIT, nesting, withThread, type LayoutNode } from "./layout-tree";
 import {
   isProjectName,
@@ -79,6 +80,7 @@ function terminal(overrides: Partial<Terminal> & Pick<Terminal, "address">): Ter
     reported: null,
     resolved: false,
     declared: [],
+    kit: null,
     ...overrides,
   };
 }
@@ -429,6 +431,20 @@ describe("sessions that were only grouped", () => {
 
   test("it has no space of its own, so closing it ends its sessions one by one", () => {
     expect(projectFootprint(scene, project)).toEqual({ space: null, outside: ["t1", "t2"] });
+  });
+});
+
+describe("the kit of a thread's session", () => {
+  const kits = (sessions: Terminal[]) => projectThreads(snapshot({}), only(sessions)).map((thread) => thread.kit);
+
+  test("is marked when it is not the mod's own, for a session that the kit started", () => {
+    const current = terminal({ address: "t1", project: "p", role: "thread", kit: String(KIT_VERSION) });
+    const older = terminal({ address: "t2", project: "p", role: "thread" });
+    expect(kits([current, older])).toEqual([null, "old kit"]);
+  });
+
+  test("is not marked for a terminal that a person put in the project", () => {
+    expect(kits([terminal({ address: "t1", project: "p" })])).toEqual([null]);
   });
 });
 
