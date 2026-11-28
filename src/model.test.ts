@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentInfo, PaneInfo, Program, SpaceInfo, TabInfo } from "herdr";
 import { projectEntry } from "./entries";
-import shipped from "../layout.json";
+import installed from "../layouts/projects.json";
+import shipped from "../mods/projects/layout.json";
 import { findNode, HOST_NESTING_LIMIT, nesting, withThread, type LayoutNode } from "./layout-tree";
 import {
   isProjectName,
@@ -544,6 +545,10 @@ describe("the shipped layout", () => {
     expect(nesting({ a: [{ b: 1 }] })).toBe(3);
     const sent = { layout: withThread(shipped as LayoutNode, "box/t7") };
     expect(nesting(sent)).toBeLessThanOrEqual(HOST_NESTING_LIMIT);
+  });
+
+  test("is the layout a new install starts from", () => {
+    expect(installed).toEqual(shipped);
   });
 
   test("has the blocks the mod drives", () => {

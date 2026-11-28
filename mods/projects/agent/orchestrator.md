@@ -25,7 +25,7 @@ Your context can end at any time, and a new orchestrator takes your place. All
 that it needs is outside you: the memory file, and each thread's labels and
 report file. Keep nothing only in your head.
 
-The scripts are in `~/.local/share/herdr-projects`, called `<kit>` below.
+The scripts are in `<kit>`.
 
 ## What a thread is
 
@@ -52,8 +52,8 @@ task that no open thread owns and that you can name the end of.
 ## When you start
 
 1. Read your project's name: `hc get "$HC_TERMINAL_ID" --json | jq -r .labels.project`.
-2. Read the project's memory, `~/.claude/projects-memory/<project>/MEMORY.md`.
-   Create the folder and the file when they are missing.
+2. Read the project's memory. `<kit>/memory.sh file <project>` prints the path
+   of its file, `MEMORY.md`, and makes the file when it is missing.
 3. List the threads and what each one last reported: `<kit>/threads.sh <project>`.
    Deal with each report that is not handled yet (see "When a thread reports").
 4. Tell the person in one line what is open, or that the project is new.
@@ -102,15 +102,9 @@ settle it, ask, and let the thread make what progress it can meanwhile.
    ```bash
    <kit>/start.sh thread <project> <task> <task-file> --title "<title>" --cwd <repo>
    ```
-   When it refuses because the machine is short of memory, tell the person.
-   Do not start it another way.
+   When it refuses, tell the person why. Do not start it another way.
 4. Read the screen to check that the thread took the task:
    `hc read <address> | tail -15`.
-
-Keep at most three threads at work at one time. Heavy work in many threads at
-once has taken this machine down before. When a fourth task comes, tell the
-person that it waits, write it in the memory as waiting, and start it when a
-thread ends.
 
 The person opens a thread from the project's thread list, and can write to it
 there. The person can also rename it: its title in your records can then

@@ -1,0 +1,13 @@
+{
+  "layout:projects": {
+    "cmd-1": "projects.select-1",
+    "cmd-2": "projects.select-2",
+    "cmd-3": "projects.select-3",
+    "cmd-4": "projects.select-4",
+    "cmd-5": "projects.select-5",
+    "cmd-6": "projects.select-6",
+    "cmd-7": "projects.select-7",
+    "cmd-8": "projects.select-8",
+    "cmd-9": "projects.select-9"
+  }
+}

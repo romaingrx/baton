@@ -28,11 +28,6 @@ fail() {
 }
 
 kit=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
-# Where each machine keeps its copy of this folder, under its home. A session
-# finds the scripts and its role there, whatever machine started it.
-installed=.local/share/herdr-projects
-# What one heavy command may take on a shared machine: do not start a session with less left.
-min_free_gib=8
 # How long Claude may take to come up in a new terminal.
 starting_seconds=60
 slug='^[a-z0-9][a-z0-9-]*$'
@@ -109,18 +104,26 @@ fi
 # hc takes one live terminal of a name. Another one with this name is not ours to end.
 [[ -z $(here | jq -r --arg name "$name" 'select(.name == $name) | .address') ]] || fail "a terminal named $name runs already"
 
-# shellcheck disable=SC2016
-free_gib=$(there sh -c 'command -v free >/dev/null && free -g | awk "/^Mem:/{print \$7}"' </dev/null || true)
-if [[ $free_gib =~ ^[0-9]+$ ]] && ((free_gib < min_free_gib)); then
-  fail "only $free_gib GiB of memory is free${machine:+ on $machine}: close idle sessions first"
-fi
-# shellcheck disable=SC2016
-there sh -c 'f=$HOME/.claude/gateway-settings.json; [ ! -f "$f" ] || sh -c "$(jq -r .apiKeyHelper "$f")" >/dev/null 2>&1' </dev/null ||
-  fail "the Claude gateway token helper fails${machine:+ on $machine}: sign in there first"
+# Each machine keeps its copy of this folder under its home. A session finds
+# the scripts and its role there, whatever machine started it.
+installed=$("$kit/put.sh" ${machine:+"$machine"})
 
+# A script of the kit runs in the person's login shell on that machine, which
+# has their PATH. The line the shell gets is one command of plain words, which
+# sh, bash, zsh and fish read alike. Each `exec` keeps the script the program
+# of its terminal, so Herdr shows the status of Claude.
 # shellcheck disable=SC2016
-COPYFILE_DISABLE=1 tar --no-xattrs -C "$kit" -cf - . |
-  there sh -c 'mkdir -p "$HOME/$1" && tar -C "$HOME/$1" -xf -' sh "$installed"
+login_shell='exec "${SHELL:-sh}" -lc "$1"'
+in_kit() {
+  echo "exec \"\$HOME/$installed/$1\""
+}
+
+# The machine's own checks, with the settings of the person there (settings.sh).
+said=$(there sh -c "$login_shell 2>&1" sh "$(in_kit preflight.sh)" </dev/null) ||
+  fail "${said:-the checks before a start failed}${machine:+ (on $machine)}"
+# Checks that pass say nothing. What they said is then a fault in a settings
+# file that did not stop them, such as a line that bash could not run.
+[[ -z $said ]] || echo "start: the checks before the start said: $said" >&2
 
 first_message() {
   if [[ $role == orchestrator ]]; then
@@ -150,17 +153,6 @@ if [[ -n $space ]]; then
   run_args+=(--label "herdr.space=$space" --label "herdr.tab=tb$name")
 fi
 
-# A login zsh has the user's Claude setup. `exec` keeps Claude the terminal's
-# program, so Herdr shows its status.
-# shellcheck disable=SC2016
-launch='role=$1 name=$2 kit=$HOME/$3
-shift 3
-set -- --append-system-prompt-file "$kit/$role.md" "$@"
-gateway=$HOME/.claude/gateway-settings.json
-if [[ -f $gateway ]]; then set -- --settings "$gateway" "$@"; fi
-# `--` ends the options: a first message can start with a dash.
-exec claude "$@" -- "$(<"$HOME/.claude/briefs/$name.md")"'
-
-# `${a[@]+"${a[@]}"}` passes an empty array as nothing, also in the bash 3.2 that macOS ships.
-hc "${run_args[@]}" ${machine:+--on "$machine"} -- zsh -lc "$launch" zsh "$role" "$name" "$installed" ${claude_args[@]+"${claude_args[@]}"} |
+# `${a[*]-}` gives an empty array as nothing, also in the bash 3.2 that macOS ships.
+hc "${run_args[@]}" ${machine:+--on "$machine"} -- sh -c "$login_shell" sh "$(in_kit launch.sh) $role $name ${claude_args[*]-}" |
   jq -r '"started \(.name) as terminal \(.address)"'

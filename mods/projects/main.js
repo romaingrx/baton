@@ -1,4 +1,4 @@
-// src/main.ts
+// src/mods/projects.ts
 import { View, div as div9 } from "gpui-kit";
 import { props } from "herdr";
 
@@ -197,12 +197,7 @@ function moveProject(names, moved, target) {
 // src/actions.ts
 var MOD = "projects";
 var LABELS = ["project", "role", "task", "title", "state", "report", "report-turn", "handled", "resolved", "pulls"];
-var MEMORY = ".claude/projects-memory";
 var START_TIMEOUT = 180000;
-var MOVE_MEMORY = `cd "$HOME/$1" 2>/dev/null || exit 0
-[ -d "$2" ] || exit 0
-if [ -e "$3" ]; then echo "a memory folder named $3 exists already: remove it or pick another name" >&2; exit 1; fi
-mv -- "$2" "$3"`;
 function reportFailure(title, outcome) {
   if (!outcome.ok)
     notify({ title, body: outcome.error, level: "error" });
@@ -248,11 +243,14 @@ function sendToThread(thread, message) {
 }
 function startProject(name, machine, cwd) {
   const args = ["orchestrator", name, "--cwd", cwd, ...machine ? ["--on", machine] : []];
-  return runProgram(`${appHome()}/mods/${MOD}/agent/start.sh`, args, { timeout: START_TIMEOUT, name: "start.sh" });
+  return runProgram(kitScript("start.sh"), args, { timeout: START_TIMEOUT, name: "start.sh" });
+}
+function kitScript(name) {
+  return `${appHome()}/mods/${MOD}/agent/${name}`;
 }
 function moveMemory(on, from, to) {
-  const args = ["-c", MOVE_MEMORY, "sh", MEMORY, from, to];
-  return runProgram("sh", args, { on, name: "the move of the memory folder" });
+  const args = [from, to, ...on ? [on] : []];
+  return runProgram(kitScript("move-memory.sh"), args, { timeout: START_TIMEOUT, name: "the move of the memory" });
 }
 async function renameProject(project, name) {
   const moved = await all(project.machines.map((on) => moveMemory(on, project.name, name)));
@@ -282,7 +280,7 @@ function openLink(url) {
 }
 
 // src/navigation.ts
-import { notify as notify2, run as run3, setShared as setShared2 } from "herdr";
+import { run as run3, setShared as setShared2 } from "herdr";
 
 // src/panel.ts
 import { appHome as appHome2, layout, run as run2, setShared, shared } from "herdr";
@@ -866,10 +864,8 @@ function openNextWait() {
   const scene = readScene();
   const wait = nextWait(waits(scene.snapshot, scene.projects), scene.snapshot.focused);
   const project = scene.projects.find((candidate) => candidate.name === wait?.project);
-  if (!wait || !project) {
-    notify2({ title: "No session waits on you", level: "info" });
+  if (!wait || !project)
     return;
-  }
   const thread = threadAt(scene.snapshot, [project], wait.terminal);
   if (!thread) {
     openProject(scene, project);
@@ -3153,7 +3149,7 @@ var topBar = {
   }
 };
 
-// src/main.ts
+// src/mods/projects.ts
 var MAIN = "projects";
 function readGiven() {
   const given = asRecord(props());
