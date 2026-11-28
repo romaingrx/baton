@@ -971,11 +971,11 @@ import { setShared as setShared3 } from "herdr";
 // src/pull-asks.ts
 var NO_PULL = /no pull requests found|Could not resolve to a PullRequest/;
 function askOf(thread, ref) {
-  const on = machineOf(thread.key);
+  const where = { key: refKey(ref), on: machineOf(thread.key), since: thread.since };
   if (ref.kind === "declared")
-    return { key: refKey(ref), args: [ref.url], cwd: null, on, branch: null };
+    return { ...where, args: [ref.url], cwd: null, branch: null };
   const { checkout } = thread;
-  return checkout ? { key: refKey(ref), args: [], cwd: checkout.folder, on, branch: checkout.branch } : null;
+  return checkout ? { ...where, args: [], cwd: checkout.folder, branch: checkout.branch } : null;
 }
 function pullAsks(threads) {
   const asks = threads.flatMap((thread) => thread.refs.map((ref) => askOf(thread, ref)));
@@ -999,14 +999,20 @@ var ASK_AGAIN_AFTER = 5;
 function isDue(ask, known, miss, round) {
   if (ask.branch === null && known?.stage === "merged")
     return false;
-  return miss === undefined || miss.branch !== ask.branch || round - miss.round >= ASK_AGAIN_AFTER;
+  if (miss === undefined || miss.branch !== ask.branch || miss.since !== ask.since)
+    return true;
+  return round - miss.round >= ASK_AGAIN_AFTER;
 }
 
 // src/pull-reader.ts
 var PULL_TIMEOUT = 20000;
 async function readPull(ask) {
   const options = { ...ask.cwd !== null && { cwd: ask.cwd }, on: ask.on, timeout: PULL_TIMEOUT };
-  return pullAnswer(await settle(() => runProgram("gh", ["pr", "view", ...ask.args, "--json", PULL_FIELDS], options)));
+  const read = await settle(async () => {
+    const printed = await runProgram("gh", ["pr", "view", ...ask.args, "--json", PULL_FIELDS], options);
+    return ok(pullAnswer(printed));
+  });
+  return read.ok ? read.value : UNKNOWN;
 }
 function pullPoll() {
   const misses = new Map;
@@ -1016,7 +1022,7 @@ function pullPoll() {
       return known;
     const answered = await readPull(ask);
     if (answered.kind === "none")
-      misses.set(ask.key, { round, branch: ask.branch });
+      misses.set(ask.key, { round, branch: ask.branch, since: ask.since });
     if (answered.kind === "pull")
       misses.delete(ask.key);
     return afterAnswer(answered, known);
@@ -1025,7 +1031,11 @@ function pullPoll() {
     round++;
     const { snapshot, projects } = readScene();
     const open = projects.flatMap((project) => projectThreads(snapshot, project)).filter((thread) => !thread.resolved);
-    const read = await Promise.all(pullAsks(open).map(async (ask) => [ask.key, await answer(ask, snapshot.pulls[ask.key] ?? null)]));
+    const asks = pullAsks(open);
+    for (const key of misses.keys())
+      if (!asks.some((ask) => ask.key === key))
+        misses.delete(key);
+    const read = await Promise.all(asks.map(async (ask) => [ask.key, await answer(ask, snapshot.pulls[ask.key] ?? null)]));
     const pulls = Object.fromEntries(read.filter(([, pull]) => pull !== null));
     if (JSON.stringify(pulls) !== JSON.stringify(snapshot.pulls))
       setShared3(PULLS, pulls);
@@ -2282,30 +2292,28 @@ function staleFiles(files, built, columns, round) {
   return files.filter((entry) => built.get(entry.file.path)?.signature !== builtFrom(entry, columns, round));
 }
 function listOf(files, built, heightOf) {
-  const list = {
-    rows: [],
-    heights: [],
-    tops: [],
-    starts: [],
-    widest: 0
-  };
+  const rows = [];
+  const heights = [];
+  const tops = [];
+  const starts = [];
+  let longest = 0;
   let top = 0;
   const add = (row) => {
     const height = heightOf(row);
-    list.rows.push(row);
-    list.heights.push(height);
-    list.tops.push(top);
+    rows.push(row);
+    heights.push(height);
+    tops.push(top);
     top += height;
   };
   for (const entry of files) {
     const own = built.get(entry.file.path);
-    list.starts.push({ path: entry.file.path, top });
+    starts.push({ path: entry.file.path, top });
     add({ kind: "file", key: fileKey(entry.file.path), entry });
     for (const row of own?.rows ?? [])
       add(row);
-    list.widest = Math.max(list.widest, own?.widest ?? 0);
+    longest = Math.max(longest, own?.widest ?? 0);
   }
-  return list;
+  return { rows, heights, tops, starts, widest: longest };
 }
 function fileAt(starts, scrolled) {
   const [first] = starts;

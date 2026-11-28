@@ -67,29 +67,27 @@ export interface Listed {
  * one that is built again keeps its old rows until the new ones are there.
  */
 export function listOf(files: readonly ReviewFile[], built: BuiltFiles, heightOf: (row: Row) => number): Listed {
-  const list = {
-    rows: [] as Row[],
-    heights: [] as number[],
-    tops: [] as number[],
-    starts: [] as FileStart[],
-    widest: 0,
-  };
+  const rows: Row[] = [];
+  const heights: number[] = [];
+  const tops: number[] = [];
+  const starts: FileStart[] = [];
+  let longest = 0;
   let top = 0;
   const add = (row: Row): void => {
     const height = heightOf(row);
-    list.rows.push(row);
-    list.heights.push(height);
-    list.tops.push(top);
+    rows.push(row);
+    heights.push(height);
+    tops.push(top);
     top += height;
   };
   for (const entry of files) {
     const own = built.get(entry.file.path);
-    list.starts.push({ path: entry.file.path, top });
+    starts.push({ path: entry.file.path, top });
     add({ kind: "file", key: fileKey(entry.file.path), entry });
     for (const row of own?.rows ?? []) add(row);
-    list.widest = Math.max(list.widest, own?.widest ?? 0);
+    longest = Math.max(longest, own?.widest ?? 0);
   }
-  return list;
+  return { rows, heights, tops, starts, widest: longest };
 }
 
 /**

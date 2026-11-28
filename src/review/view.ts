@@ -265,7 +265,7 @@ function plainRow(colors: Theme, type: Type, text: string): Element {
 
 export interface DiffPane {
   readonly rows: readonly Row[];
-  /** How high each row is, from `rowHeights`. */
+  /** How high each row is, from `rowHeight`. */
   readonly heights: number[];
   /** The longest line of the rows, in characters. */
   readonly widest: number;

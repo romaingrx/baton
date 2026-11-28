@@ -890,15 +890,17 @@ describe("a thread's pull request", () => {
   });
 
   test("is asked for again only when it can have changed", () => {
-    const branch = { key: "t3", args: [], cwd: "/work", on: null, branch: "fix" };
+    const branch = { key: "t3", args: [], cwd: "/work", on: null, branch: "fix", since: 5 };
     const link = "https://example.test/o/r/pull/7";
-    const declared = { key: link, args: [link], cwd: null, on: null, branch: null };
+    const declared = { key: link, args: [link], cwd: null, on: null, branch: null, since: 5 };
     expect(isDue(declared, pull(7, "review"), undefined, 3)).toBe(true);
     expect(isDue(declared, pull(7, "merged"), undefined, 3)).toBe(false);
     expect(isDue(branch, pull(7, "merged"), undefined, 3)).toBe(true);
-    expect(isDue(branch, null, { round: 2, branch: "fix" }, 3)).toBe(false);
-    expect(isDue(branch, null, { round: 2, branch: "main" }, 3)).toBe(true);
-    expect(isDue(branch, null, { round: 2, branch: "fix" }, 2 + ASK_AGAIN_AFTER)).toBe(true);
+    const miss = { round: 2, branch: "fix", since: 5 };
+    expect(isDue(branch, null, miss, 3)).toBe(false);
+    expect(isDue(branch, null, { ...miss, branch: "main" }, 3)).toBe(true);
+    expect(isDue(branch, null, { ...miss, since: 4 }, 3)).toBe(true);
+    expect(isDue(branch, null, miss, 2 + ASK_AGAIN_AFTER)).toBe(true);
   });
 
   test("moves a thread that rests to Ready for review or Landing; an agent at work says more", () => {
@@ -1031,9 +1033,9 @@ describe("the pull requests a thread declares", () => {
       ],
     });
     expect(pullAsks(projectThreads(scene, only(members)))).toEqual([
-      { key: url(1), args: [url(1)], cwd: null, on: "box", branch: null },
-      { key: url(2), args: [url(2)], cwd: null, on: null, branch: null },
-      { key: "t3", args: [], cwd: "/work/three", on: null, branch: "fix" },
+      { key: url(1), args: [url(1)], cwd: null, on: "box", branch: null, since: null },
+      { key: url(2), args: [url(2)], cwd: null, on: null, branch: null, since: null },
+      { key: "t3", args: [], cwd: "/work/three", on: null, branch: "fix", since: null },
     ]);
   });
 });
