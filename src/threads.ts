@@ -1,9 +1,11 @@
 import type { AgentInfo, PaneInfo, SpaceInfo, Status, TabInfo } from "herdr";
+import { sessionKit } from "./kit";
 import { leadOf, LOCAL, threadsOf, type Project } from "./projects";
-import { leadPull, refsOf, stackOf, type PullRef, type Pulls, type Stack } from "./pulls";
+import { leadPull, refsOf, stackLabel, stackOf, type PullRef, type Pulls, type Stack } from "./pulls";
 import { GROUPS, groupOf, isBusy, type Group } from "./status";
 import { machineOf, type Terminal } from "./terminal";
 import { stripGlyph } from "./text";
+import { age } from "./time";
 
 /** What the app reports, read once per render. */
 export interface Snapshot {
@@ -40,6 +42,8 @@ export interface Thread {
   readonly note: string | null;
   /** Where it runs, when its project is on more than one machine. */
   readonly aside: string | null;
+  /** What to say about the kit its session started with, when that is not the mod's own. */
+  readonly kit: string | null;
   /** When its status last changed, in ms since the epoch. */
   readonly since: number | null;
   /** Its folder and the git branch there, when it works in a repository folder of its own. */
@@ -156,6 +160,12 @@ export function threadGroup(thread: Thread): Group {
   return groupOf(thread.status, thread.resolved, leadPull(thread.pulls)?.stage);
 }
 
+/** Where a thread runs, a kit that is not the mod's, its pull requests, then how long it has been in its state. */
+export function threadMeta(thread: Thread, now: number): string {
+  const since = thread.since === null ? null : age(now - thread.since);
+  return [thread.aside, thread.kit, stackLabel(thread.pulls), since].filter((part) => part !== null).join(" · ");
+}
+
 /** The threads of a project. Its orchestrator is not one of them: it is the project's own session. */
 export function projectThreads(snapshot: Snapshot, project: Project): Thread[] {
   const seated = seats(snapshot);
@@ -179,6 +189,7 @@ export function projectThreads(snapshot: Snapshot, project: Project): Thread[] {
       tab: ownTab(seat),
       note: note(member),
       aside: spread ? (member.machine ?? LOCAL) : null,
+      kit: sessionKit(member),
       since: changedAt(member, seat),
       checkout: checkout(seat, shared),
       refs,

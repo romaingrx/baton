@@ -1,12 +1,11 @@
 import { appHome, notify, openOverlay, window } from "herdr";
 import { core, runCommand, runProgram } from "./host";
+import { LABELS } from "./kit";
 import { leadOf, type Project } from "./projects";
 import { all, DONE, settle, type Outcome } from "./result";
 import type { OwnTab, Thread } from "./threads";
 
 const MOD = "projects";
-/** Every label this setup puts on a terminal. */
-const LABELS = ["project", "role", "task", "title", "state", "report", "report-turn", "handled", "resolved", "pulls"];
 /** The launcher checks the machine, copies its scripts there and starts Claude: give it time on a slow line. */
 const START_TIMEOUT = 180_000;
 /** Herdr holds a message for up to a minute while the person types in that terminal. */
@@ -91,6 +90,11 @@ export function startProject(name: string, machine: string | null, cwd: string):
 /** The folder of the kit as this computer has it: the mod's own copy. */
 function kitScript(name: string): string {
   return `${appHome()}/mods/${MOD}/agent/${name}`;
+}
+
+/** Puts the mod's own kit on a machine, in place of an older one there. `machine` is null for this computer. */
+export function putKit(machine: string | null): Promise<Outcome> {
+  return runProgram(kitScript("put.sh"), machine ? [machine] : [], { timeout: START_TIMEOUT, name: "put.sh" });
 }
 
 /**

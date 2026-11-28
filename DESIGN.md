@@ -112,10 +112,44 @@ one machine, so it can run while the person's computer is off.
   `~/.local/share/baton` on the machine of the session with `put.sh`, runs
   `preflight.sh` there, and starts a terminal that runs `launch.sh` there. Both
   run in the person's login shell on that machine.
-- `put.sh` alone holds the folder of the kit, and prints it. It copies the
-  files to a folder of their own first, and each one then takes its place in
-  one step: a session that starts meanwhile never finds a file half written.
-  Started from the copy itself, as for a thread, it copies nothing.
+- `put.sh` alone holds the folder of the kit, and prints it. Started from the
+  copy itself, as for a thread, it copies nothing. For a copy:
+  - It packs the kit first. When a file cannot be read, it sends nothing.
+  - The machine takes the files into a folder of their own. When not all of
+    them arrived, its kit stays as it was.
+  - One copy at a time changes the kit there. The lock is a file with the
+    number of the copy's process, and the shell itself makes it in one step:
+    the `mkdir` of the Rust coreutils 0.2 to 0.8 lets two callers at once
+    both make one folder. A copy takes the place of a lock whose process is
+    gone, or that one process holds for ten seconds. It removes a lock only
+    while it holds the claim, a second file of the same kind: two copies that
+    saw the same holder would else each remove a lock, the second one that of
+    a third copy. A copy that waits has no limit of its own: `hc exec` ends
+    it after its 60 seconds.
+  - A kit there with a higher version stays: an older mod on another computer
+    does not take scripts away from the sessions of the newer one.
+  - Each file then takes its place in one step: a session that starts
+    meanwhile never finds a file half written.
+  - A file that the kit no longer has is removed last. A folder is never
+    removed.
+- The kit has a version, the number in `agent/version`. A session keeps the
+  role file it started with, but runs the scripts that the folder holds now.
+  - `start.sh` puts the version of the kit on the session's machine on the
+    session's terminal, as the `kit` label.
+  - The mod writes "old kit" or "newer kit" where the label is not its own
+    `KIT_VERSION` (`src/kit.ts`): on the row of a thread, and beside the
+    machine of a project for its orchestrator. A terminal that a person put
+    in a project has no role, and gets no mark. A test keeps the two numbers
+    equal.
+  - An orchestrator starts its threads from the copy of the kit on its
+    machine. So the mod puts its own kit on each machine that has a session
+    with an old kit, once for each load of the mod: the next thread there
+    gets the new kit.
+  - A session with an old kit works on. A thread keeps its role file until it
+    ends. An orchestrator gets the new one when it is started again: end its
+    Claude, then start the project of the same name from the mod.
+  - Raise both numbers when a session of an older kit would get a label, a
+    script or a rule wrong.
 - For a rename the mod runs `move-memory.sh`, which puts the kit on the
   machine, then runs `memory.sh` there. A machine can hold an older kit, or
   none.
