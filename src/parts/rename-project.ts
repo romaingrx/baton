@@ -1,7 +1,8 @@
 import type { AsyncContext, Context, Element } from "gpui-kit";
 import { InputState } from "gpui-base";
 import { closeOverlay } from "herdr";
-import { renameProject, reportFailureOf } from "../actions";
+import { renameProject } from "../lifecycle";
+import { reportFailureOf } from "../notices";
 import { dialog, focusSoon, textField } from "../dialog";
 import { nameProblem } from "../projects";
 import { readScene } from "../snapshot";

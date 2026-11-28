@@ -1,19 +1,17 @@
-import { setShared } from "herdr";
-import { reportFailure } from "./actions";
+import { reportFailure } from "./notices";
 import { focusTerminal, selectPanel, showThreadInPanel } from "./panel";
 import { moveProject, type Project } from "./projects";
 import { settleSync, type Outcome } from "./result";
 import type { Scene } from "./scene";
-import { ORDER, readScene, readViews, VIEWS } from "./snapshot";
+import { readScene } from "./snapshot";
+import { readViews, saveOrder, saveView } from "./store";
 import { projectHome, projectThreads, threadAt, type Thread } from "./threads";
-import { rememberedThread, withView } from "./views";
+import { rememberedThread } from "./views";
 import { nextWait, waits } from "./waits";
 
 /** Records what a project has open in the panel: a thread, or null for its list. */
 function remember(project: string | undefined, thread: string | null): void {
-  const views = readViews();
-  if (project === undefined || (views[project] ?? null) === thread) return;
-  setShared(VIEWS, withView(views, project, thread));
+  if (project !== undefined) saveView(project, thread);
 }
 
 /** Tells the person when a change of what the window shows fails. */
@@ -69,8 +67,7 @@ export function openProject(scene: Scene, project: Project): void {
 
 /** Puts a dragged project where it was dropped. */
 export function dropProject(scene: Scene, moved: string, target: string): void {
-  setShared(
-    ORDER,
+  saveOrder(
     moveProject(
       scene.projects.map((project) => project.name),
       moved,

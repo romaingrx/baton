@@ -1,7 +1,9 @@
 import { div, type AsyncContext, type Context, type Element } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { setAgentOrder } from "herdr";
-import { openThreadMenu, reportFailureOf, setResolved } from "../actions";
+import { setResolved } from "../lifecycle";
+import { reportFailureOf } from "../notices";
+import { openThreadMenu } from "../overlays";
 import { openThread } from "../navigation";
 import { syncLayout } from "../panel";
 import { leadOf, type Project } from "../projects";

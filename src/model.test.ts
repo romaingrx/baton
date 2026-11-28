@@ -12,6 +12,7 @@ import {
   nameProblem,
   orderProjects,
   parseOrder,
+  renameInOrder,
   projectsOf,
   shownProject,
   waitingOn,
@@ -54,7 +55,7 @@ import {
 } from "./threads";
 import { joinParts } from "./text";
 import { age } from "./time";
-import { parseViews, rememberedThread, withView } from "./views";
+import { parseViews, rememberedThread, withRename, withView } from "./views";
 import { nextWait, waits } from "./waits";
 
 const CLAUDE: Program = {
@@ -767,6 +768,9 @@ describe("the person's order of projects", () => {
 
   test("a stored order is a list of names, anything else is no order", () => {
     expect(parseOrder(["b", 3, "a"])).toEqual(["b", "a"]);
+    expect(renameInOrder(["a", "b", "c"], "b", "z")).toEqual(["a", "z", "c"]);
+    expect(withRename({ a: "t1", b: null }, "a", "z")).toEqual({ b: null, z: "t1" });
+    expect(withRename({ b: null }, "a", "z")).toEqual({ b: null });
     expect(parseOrder({ b: 1 })).toEqual([]);
     expect(
       buildScene(snapshot({ terminals: projects.flatMap((project) => project.members) }), ["c"]).projects[0]?.name,

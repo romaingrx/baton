@@ -1,6 +1,6 @@
 import { div, type Context, type Element } from "gpui-kit";
 import { v_flex } from "gpui-base";
-import { openNewProjectDialog, openProjectMenu } from "../actions";
+import { openNewProjectDialog, openProjectMenu } from "../overlays";
 import { projectEntry } from "../entries";
 import { dropProject, openProject } from "../navigation";
 import type { Project } from "../projects";

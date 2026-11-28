@@ -1,7 +1,9 @@
 import type { Context, Element } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { closeOverlay } from "herdr";
-import { closeProject, openRenameProjectDialog, reportFailureOf, ungroupProject } from "../actions";
+import { closeProject, ungroupProject } from "../lifecycle";
+import { reportFailureOf } from "../notices";
+import { openRenameProjectDialog } from "../overlays";
 import type { Project } from "../projects";
 import type { Outcome } from "../result";
 import { readScene } from "../snapshot";
