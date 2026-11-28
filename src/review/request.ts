@@ -1,5 +1,5 @@
-import { isPullUrl } from "../github";
-import { asRecord, isRecord, text } from "../parse";
+import { isPullUrl } from "../kit/github";
+import { asRecord, isRecord, text } from "../kit/parse";
 
 /** A folder on a machine: where the review reads git, and asks GitHub. Null names this computer. */
 export interface Place {

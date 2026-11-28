@@ -1,6 +1,6 @@
 import { div, type Element } from "gpui-kit";
 import { h_flex, Input, type InputState } from "gpui-base";
-import { fieldFace, optional, textButton, type TextButton, type Theme } from "../../ui";
+import { fieldFace, optional, textButton, type TextButton, type Theme } from "../../ui/ui";
 
 export interface ReviewFoot {
   readonly note: InputState;

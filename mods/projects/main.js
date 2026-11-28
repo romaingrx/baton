@@ -2,16 +2,16 @@
 import { View, div as div15 } from "gpui-kit";
 import { props } from "herdr";
 
-// src/background.ts
+// src/projects/host/background.ts
 import { checking, nextCommand, setBadge, window } from "herdr";
 
-// src/agent.ts
+// src/projects/host/agent.ts
 import { appHome } from "herdr";
 
-// src/host.ts
+// src/kit/host.ts
 import { exec, hc, readTextFile, run } from "herdr";
 
-// src/result.ts
+// src/kit/result.ts
 function ok(value) {
   return { ok: true, value };
 }
@@ -55,7 +55,7 @@ async function all(steps) {
   return ok(values);
 }
 
-// src/exit.ts
+// src/kit/exit.ts
 function outputOf(ran, name) {
   if (!ran.ok)
     return fail(ran.error || `${name} could not start`);
@@ -63,7 +63,7 @@ function outputOf(ran, name) {
   return code === 0 ? ok(stdout) : fail(stderr.trim() || `${name} ended with code ${code}`);
 }
 
-// src/host.ts
+// src/kit/host.ts
 async function runProgram(program, args, options = {}) {
   const { name = program, ...where } = options;
   return outputOf(await attempt(() => exec(program, args, where)), name);
@@ -78,10 +78,10 @@ function runCommand(name, args) {
   return attemptSync(() => run(name, args));
 }
 
-// src/mod.ts
+// src/kit/mod.ts
 var MOD = "projects";
 
-// src/agent.ts
+// src/projects/host/agent.ts
 var START_TIMEOUT = 180000;
 var SEND_TIMEOUT = 120000;
 function kitScript(name) {
@@ -102,7 +102,7 @@ function moveMemory(on, from, to) {
   return runProgram(kitScript("move-memory.sh"), args, { timeout: START_TIMEOUT, name: "the move of the memory" });
 }
 
-// src/notices.ts
+// src/kit/notices.ts
 import { notify } from "herdr";
 function reportFailure(title, outcome) {
   if (!outcome.ok)
@@ -112,10 +112,10 @@ function reportFailureOf(title, work) {
   settle(work).then((outcome) => reportFailure(title, outcome));
 }
 
-// src/overlays.ts
+// src/projects/host/overlays.ts
 import { openOverlay } from "herdr";
 
-// src/github.ts
+// src/kit/github.ts
 var PULL_URL = /^https:\/\/([^/\s]+)\/([^/\s]+)\/([^/\s]+)\/pull\/(\d+)$/;
 function isPullUrl(word) {
   return PULL_URL.test(word);
@@ -134,7 +134,7 @@ function holdsRepository(remotes, place) {
 `).map((line) => line.split(/\s+/)[1] ?? "").some((url) => remotePath(url) === wanted);
 }
 
-// src/parse.ts
+// src/kit/parse.ts
 function isRecord(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -154,7 +154,7 @@ function parseRecord(value, parseOne) {
   return Object.fromEntries(entries.filter((entry) => entry[1] !== undefined));
 }
 
-// src/pulls.ts
+// src/projects/model/pulls.ts
 var STAGE_WORDS = {
   draft: "draft",
   review: "in review",
@@ -262,7 +262,7 @@ function stackLabel(stack) {
   return runs.length ? runs.map((run) => `${run.numbers.join(" ")} ${STAGE_WORDS[run.stage]}`).join(", ") : null;
 }
 
-// src/status.ts
+// src/projects/model/status.ts
 var GROUPS = [
   { id: "review", label: "Ready for review" },
   { id: "waiting", label: "Waiting on you" },
@@ -325,7 +325,7 @@ function groupLabel(group) {
   return GROUPS.find((candidate) => candidate.id === group)?.label ?? group;
 }
 
-// src/terminal.ts
+// src/projects/model/terminal.ts
 function currentReport(labels, turn) {
   return String(labels["report-turn"]) === String(turn) ? parseReported(labels.state) : null;
 }
@@ -357,7 +357,7 @@ function parseTerminal(raw) {
   };
 }
 
-// src/review-of.ts
+// src/projects/model/review-of.ts
 function layerOf(pull) {
   const { number, url, title, base, head } = pull;
   return { number, url, title, state: stageLabel(pull.stage), base, head };
@@ -376,7 +376,7 @@ function reviewOf(thread, tell) {
   };
 }
 
-// src/overlays.ts
+// src/projects/host/overlays.ts
 function askName(title, value, command, args) {
   openOverlay({ mod: "prompt", kind: "dialog", width: 420, props: { title, value, command: { name: command, args } } });
 }
@@ -408,7 +408,7 @@ function openReview(thread) {
   openOverlay({ mod: MOD, kind: "dialog", modal: true, width: 0.92, height: 0.9, props: { part: "review", request } });
 }
 
-// src/kit.ts
+// src/projects/model/agent-kit.ts
 var KIT_VERSION = 1;
 var LABELS = [
   "project",
@@ -437,10 +437,10 @@ function staleMachines(sessions) {
   return [...new Set(old.map((session) => session.machine))];
 }
 
-// src/panel.ts
+// src/projects/host/panel.ts
 import { appHome as appHome2, layout, shared as shared2 } from "herdr";
 
-// src/layout-tree.ts
+// src/projects/model/layout-tree.ts
 var PANEL = "panel";
 var PANEL_STACK = "panel-body";
 var THREAD = "thread";
@@ -493,10 +493,10 @@ function withThread(node, terminal) {
   return { ...node, children: [...children, threadView(terminal)] };
 }
 
-// src/store.ts
+// src/projects/host/store.ts
 import { setShared, shared } from "herdr";
 
-// src/projects.ts
+// src/projects/model/projects.ts
 var ORCHESTRATOR = "orchestrator";
 var LOCAL = "local";
 var NAME = /^[a-z0-9][a-z0-9-]{0,15}$/;
@@ -556,7 +556,7 @@ function renameInOrder(order, from, to) {
   return order.map((name) => name === from ? to : name);
 }
 
-// src/views.ts
+// src/projects/model/views.ts
 function parseViews(value) {
   return parseRecord(value, (thread) => typeof thread === "string" || thread === null ? thread : undefined);
 }
@@ -574,7 +574,7 @@ function withRename(views, from, to) {
   return withView(rest, to, open);
 }
 
-// src/store.ts
+// src/projects/host/store.ts
 var ORDER = `${MOD}.order`;
 var VIEWS = `${MOD}.views`;
 var PULLS = `${MOD}.pulls`;
@@ -611,7 +611,7 @@ function renameStored(from, to) {
   setShared(VIEWS, withRename(readViews(), from, to));
 }
 
-// src/panel.ts
+// src/projects/host/panel.ts
 var BASE = `mods/${MOD}/layout.json`;
 function asNode(value) {
   return isRecord(value) ? value : undefined;
@@ -688,10 +688,10 @@ async function syncLayout() {
   return set;
 }
 
-// src/snapshot.ts
+// src/projects/host/snapshot.ts
 import { agents, focused, machines, panes, spaces, terminals } from "herdr";
 
-// src/scene.ts
+// src/projects/model/scene.ts
 function buildScene(snapshot, order) {
   const projects = orderProjects(projectsOf(snapshot.terminals), order);
   return { snapshot, projects, shown: shownProject(projects, snapshot.focused) };
@@ -705,7 +705,7 @@ function usualFolder(snapshot, machine) {
   return live ?? (space.folder || null);
 }
 
-// src/snapshot.ts
+// src/projects/host/snapshot.ts
 function isPresent(value) {
   return value !== null;
 }
@@ -735,7 +735,7 @@ function readScene() {
   return buildScene(readSnapshot(), readOrder());
 }
 
-// src/text.ts
+// src/kit/text.ts
 function stripGlyph(text) {
   return text.replace(/^[^\p{L}\p{N}\p{Ps}\p{Pi}]+/u, "").trim();
 }
@@ -746,24 +746,21 @@ function count(amount, noun) {
   return `${amount} ${noun}${amount === 1 ? "" : "s"}`;
 }
 
-// src/time.ts
-var MINUTE = 60000;
-function age(elapsed) {
-  const minutes = Math.floor(elapsed / MINUTE);
-  if (minutes < 1)
-    return "now";
-  if (minutes < 60)
-    return `${minutes}m`;
-  const hours = Math.floor(minutes / 60);
-  return hours < 24 ? `${hours}h` : `${Math.floor(hours / 24)}d`;
+// src/projects/model/naming.ts
+function givenName(seat) {
+  if (seat.pane.name)
+    return seat.pane.name;
+  const tab = seat.home?.tab;
+  return tab?.named && tab.name !== seat.pane.program.name ? tab.name : null;
+}
+function ownName(terminal) {
+  return terminal.heading ?? terminal.name ?? (stripGlyph(terminal.title) || terminal.address);
+}
+function sessionTitle(terminal, seat) {
+  return (seat && givenName(seat)) ?? ownName(terminal);
 }
 
-// src/threads.ts
-function note(terminal) {
-  if (!terminal.activity || !isBusy(terminal.status))
-    return null;
-  return stripGlyph(terminal.activity) || null;
-}
+// src/projects/model/seats.ts
 function leadPanes(panes) {
   const leads = new Map;
   for (const pane of panes) {
@@ -786,18 +783,6 @@ function seats(snapshot) {
     seated.set(pane.terminal, { pane, home: home ?? null });
   }
   return seated;
-}
-function givenName(seat) {
-  if (seat.pane.name)
-    return seat.pane.name;
-  const tab = seat.home?.tab;
-  return tab?.named && tab.name !== seat.pane.program.name ? tab.name : null;
-}
-function ownName(terminal) {
-  return terminal.heading ?? terminal.name ?? (stripGlyph(terminal.title) || terminal.address);
-}
-function sessionTitle(terminal, seat) {
-  return (seat && givenName(seat)) ?? ownName(terminal);
 }
 function ownTab(seat) {
   const home = seat?.home;
@@ -827,15 +812,6 @@ function checkout(seat, shared) {
     return null;
   return { folder: cwd, branch };
 }
-function threadAge(thread, now) {
-  return thread.since === null ? null : age(now - thread.since);
-}
-function threadDetail(thread) {
-  return joinParts([thread.aside, thread.kit, stackLabel(thread.pulls)]);
-}
-function threadSummary(thread, now) {
-  return { state: groupLabel(thread.group), rest: joinParts([threadAge(thread, now), threadDetail(thread)]) };
-}
 var placesOf = new WeakMap;
 function places(snapshot) {
   const known = placesOf.get(snapshot);
@@ -844,6 +820,13 @@ function places(snapshot) {
   const found = { seated: seats(snapshot), shared: sharedFolders(snapshot) };
   placesOf.set(snapshot, found);
   return found;
+}
+
+// src/projects/model/threads.ts
+function note(terminal) {
+  if (!terminal.activity || !isBusy(terminal.status))
+    return null;
+  return stripGlyph(terminal.activity) || null;
 }
 function projectThreads(snapshot, project) {
   const { seated, shared } = places(snapshot);
@@ -887,29 +870,8 @@ function projectHome(snapshot, project) {
   const { seated } = places(snapshot);
   return project.members.find((member) => seated.has(member.address))?.address ?? null;
 }
-function middleSession(snapshot, projects) {
-  const tab = snapshot.spaces.find((space) => space.active)?.tabs.find((candidate) => candidate.active);
-  const address = (tab && leadPanes(snapshot.panes).get(tab.id)?.terminal) ?? null;
-  const owner = ownerOf(projects, address);
-  if (!owner)
-    return null;
-  const lead = leadOf(owner);
-  if (lead?.address === address)
-    return { project: owner.name, title: "Orchestrator", status: lead.status };
-  const thread = projectThreads(snapshot, owner).find((candidate) => candidate.key === address);
-  return thread ? { project: owner.name, title: thread.title, status: thread.status } : null;
-}
-function projectFootprint(snapshot, project) {
-  const members = new Set(project.members.map((member) => member.address));
-  const spaceOfTab = new Map(snapshot.spaces.flatMap((space) => space.tabs.map((tab) => [tab.id, space])));
-  const sessions = snapshot.panes.filter((pane) => pane.terminal !== null);
-  const spaceOf = (address) => spaceOfTab.get(sessions.find((pane) => pane.terminal === address)?.tab ?? "");
-  const home = spaceOf(leadOf(project)?.address);
-  const foreign = sessions.some((pane) => spaceOfTab.get(pane.tab) === home && !members.has(pane.terminal ?? ""));
-  const space = home && !foreign ? home.id : null;
-  const outside = [...members].filter((address) => space === null || spaceOf(address)?.id !== space);
-  return { space, outside };
-}
+
+// src/projects/model/thread-order.ts
 function longestFirst(a, b) {
   return (a.since ?? Number.POSITIVE_INFINITY) - (b.since ?? Number.POSITIVE_INFINITY);
 }
@@ -926,7 +888,7 @@ function agentOrder(agents, shown) {
   return [...agents].sort((a, b) => rank(a) - rank(b)).map((agent) => agent.address);
 }
 
-// src/waits.ts
+// src/projects/model/waits.ts
 function waits(snapshot, projects) {
   return projects.flatMap((project) => {
     const waiting = project.members.filter(isWaiting);
@@ -944,7 +906,7 @@ function nextWait(all, focused) {
   return all[(at + 1) % all.length];
 }
 
-// src/navigation.ts
+// src/projects/host/navigation.ts
 function remember(project, thread) {
   if (project !== undefined)
     saveView(project, thread);
@@ -1018,7 +980,7 @@ function selectProject(index) {
     openProject(scene, project);
 }
 
-// src/pull-asks.ts
+// src/projects/model/pull-asks.ts
 var NO_PULL = /no pull requests found|Could not resolve to a PullRequest/;
 function askOf(thread, ref) {
   const where = { key: refKey(ref), on: machineOf(thread.key), since: thread.since };
@@ -1054,7 +1016,7 @@ function isDue(ask, known, miss, round) {
   return round - miss.round >= ASK_AGAIN_AFTER;
 }
 
-// src/pull-reader.ts
+// src/projects/host/pull-reader.ts
 var PULL_TIMEOUT = 20000;
 async function readPull(ask) {
   const options = { ...ask.cwd !== null && { cwd: ask.cwd }, on: ask.on, timeout: PULL_TIMEOUT };
@@ -1092,7 +1054,7 @@ function pullPoll() {
   };
 }
 
-// src/background.ts
+// src/projects/host/background.ts
 var LOOK_EVERY = 5000;
 var PULLS_EVERY = 120000;
 var SELECT = Object.fromEntries(Array.from({ length: 9 }, (_, index) => [`select-${index + 1}`, () => selectProject(index)]));
@@ -1162,15 +1124,15 @@ function startBackground(cx) {
   watchKits(cx);
 }
 
-// src/parts/new-project.ts
+// src/projects/parts/new-project.ts
 import { h_flex as h_flex2, InputState } from "gpui-base";
 import { closeOverlay } from "herdr";
 
-// src/dialog.ts
+// src/ui/dialog.ts
 import { div as div2 } from "gpui-kit";
 import { Input, v_flex } from "gpui-base";
 
-// src/ui.ts
+// src/ui/ui.ts
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { theme } from "herdr";
@@ -1302,7 +1264,7 @@ function optional(el, value, add) {
   return value === null || value === undefined ? el : add(el, value);
 }
 
-// src/dialog.ts
+// src/ui/dialog.ts
 var REFOCUS_AFTER = 600;
 function focusSoon(input, cx) {
   input.focus();
@@ -1323,7 +1285,7 @@ function dialog(colors, props) {
   return optional(fields, props.error, (el, error) => el.child(line(colors.blocked, error))).child(buttonRow(colors, props.buttons).pt(8));
 }
 
-// src/parts/new-project.ts
+// src/projects/parts/new-project.ts
 function choices() {
   const known = readMachines();
   return [...known.filter((choice) => choice.name !== null), ...known.filter((choice) => choice.name === null)];
@@ -1433,7 +1395,7 @@ class NewProjectDialog {
   }
 }
 
-// src/parts/panel-tabs.ts
+// src/projects/parts/panel-tabs.ts
 import { h_flex as h_flex3 } from "gpui-base";
 var TABS = [
   { id: "threads", label: "Threads" },
@@ -1462,9 +1424,25 @@ var panelTabs = {
   }
 };
 
-// src/parts/project-head.ts
+// src/projects/parts/project-head.ts
 import { div as div3, svg as svg2 } from "gpui-kit";
 import { h_flex as h_flex4 } from "gpui-base";
+
+// src/projects/model/middle.ts
+function middleSession(snapshot, projects) {
+  const tab = snapshot.spaces.find((space) => space.active)?.tabs.find((candidate) => candidate.active);
+  const address = (tab && leadPanes(snapshot.panes).get(tab.id)?.terminal) ?? null;
+  const owner = ownerOf(projects, address);
+  if (!owner)
+    return null;
+  const lead = leadOf(owner);
+  if (lead?.address === address)
+    return { project: owner.name, title: "Orchestrator", status: lead.status };
+  const thread = projectThreads(snapshot, owner).find((candidate) => candidate.key === address);
+  return thread ? { project: owner.name, title: thread.title, status: thread.status } : null;
+}
+
+// src/projects/parts/project-head.ts
 function title(colors, session) {
   return [
     statusMark(colors, session.status),
@@ -1488,11 +1466,11 @@ var projectHead = {
   }
 };
 
-// src/parts/project-list.ts
+// src/projects/parts/project-list.ts
 import { div as div5 } from "gpui-kit";
 import { v_flex as v_flex3 } from "gpui-base";
 
-// src/entries.ts
+// src/projects/model/entries.ts
 function place2(project, offline) {
   const [machine] = project.machines;
   const where = project.machines.length > 1 ? count(project.machines.length, "machine") : machine ?? null;
@@ -1533,9 +1511,34 @@ function projectEntry(project, { selected, offline, groups }) {
   };
 }
 
-// src/rows.ts
+// src/projects/view/rows.ts
 import { div as div4, svg as svg3 } from "gpui-kit";
 import { h_flex as h_flex5, v_flex as v_flex2 } from "gpui-base";
+
+// src/kit/time.ts
+var MINUTE = 60000;
+function age(elapsed) {
+  const minutes = Math.floor(elapsed / MINUTE);
+  if (minutes < 1)
+    return "now";
+  if (minutes < 60)
+    return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  return hours < 24 ? `${hours}h` : `${Math.floor(hours / 24)}d`;
+}
+
+// src/projects/model/thread-summary.ts
+function threadAge(thread, now) {
+  return thread.since === null ? null : age(now - thread.since);
+}
+function threadDetail(thread) {
+  return joinParts([thread.aside, thread.kit, stackLabel(thread.pulls)]);
+}
+function threadSummary(thread, now) {
+  return { state: groupLabel(thread.group), rest: joinParts([threadAge(thread, now), threadDetail(thread)]) };
+}
+
+// src/projects/view/rows.ts
 var TITLE_LINE = ICON_BUTTON.small.box;
 function withMenu(row, onMenu) {
   return row.on_mouse_down("right", (_event, cx) => {
@@ -1585,7 +1588,7 @@ function threadRow(colors, thread, view, actions) {
   return optional(row, actions.onMenu, withMenu);
 }
 
-// src/parts/project-list.ts
+// src/projects/parts/project-list.ts
 class ProjectList {
   pressed = null;
   render() {
@@ -1625,11 +1628,11 @@ class ProjectList {
   }
 }
 
-// src/parts/project-menu.ts
+// src/projects/parts/project-menu.ts
 import { v_flex as v_flex4 } from "gpui-base";
 import { closeOverlay as closeOverlay2 } from "herdr";
 
-// src/lifecycle.ts
+// src/projects/host/lifecycle.ts
 function label2(address, labels) {
   return core(["label", address, ...labels]);
 }
@@ -1660,7 +1663,20 @@ function ungroupProject(project) {
   return all(project.members.map((member) => label2(member.address, cleared)));
 }
 
-// src/parts/project-menu.ts
+// src/projects/model/footprint.ts
+function projectFootprint(snapshot, project) {
+  const members = new Set(project.members.map((member) => member.address));
+  const spaceOfTab = new Map(snapshot.spaces.flatMap((space) => space.tabs.map((tab) => [tab.id, space])));
+  const sessions = snapshot.panes.filter((pane) => pane.terminal !== null);
+  const spaceOf = (address) => spaceOfTab.get(sessions.find((pane) => pane.terminal === address)?.tab ?? "");
+  const home = spaceOf(leadOf(project)?.address);
+  const foreign = sessions.some((pane) => spaceOfTab.get(pane.tab) === home && !members.has(pane.terminal ?? ""));
+  const space = home && !foreign ? home.id : null;
+  const outside = [...members].filter((address) => space === null || spaceOf(address)?.id !== space);
+  return { space, outside };
+}
+
+// src/projects/parts/project-menu.ts
 function endings(project) {
   const { snapshot } = readScene();
   const { space, outside } = projectFootprint(snapshot, project);
@@ -1733,7 +1749,7 @@ class ProjectMenu {
   }
 }
 
-// src/parts/rename-project.ts
+// src/projects/parts/rename-project.ts
 import { InputState as InputState2 } from "gpui-base";
 import { closeOverlay as closeOverlay3 } from "herdr";
 class RenameProjectDialog {
@@ -1783,11 +1799,11 @@ class RenameProjectDialog {
   }
 }
 
-// src/parts/review.ts
+// src/review/dialog.ts
 import { h_flex as h_flex11, InputState as InputState3, TextareaState, v_flex as v_flex8, VirtualListScrollHandle } from "gpui-base";
 import { closeOverlay as closeOverlay4 } from "herdr";
 
-// src/review/diff.ts
+// src/review/model/diff.ts
 var USUAL_BASES = ["origin/HEAD", "origin/main", "origin/master", "main", "master"];
 function baseRefs(pullBase) {
   const named = pullBase ? [`origin/${pullBase}`, pullBase] : [];
@@ -1900,7 +1916,7 @@ function parseBranchDiff(output) {
   return { base: output.slice(0, end), files: parseDiff(output.slice(end + 1)) };
 }
 
-// src/review/draft.ts
+// src/review/model/draft.ts
 var NO_DRAFT = { note: "", comments: [] };
 function anchorKey(anchor) {
   return `${anchor.side}:${anchor.line}:${anchor.path}`;
@@ -2041,7 +2057,7 @@ function reviewMessage(draft, paths, layer) {
 `);
 }
 
-// src/review/discussions.ts
+// src/review/model/discussions.ts
 var DISCUSSIONS_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
@@ -2104,7 +2120,7 @@ function discussionsAt(discussions, anchor) {
   return discussions.filter((discussion) => anchorKey(discussion) === key);
 }
 
-// src/review/deliver.ts
+// src/review/host/deliver.ts
 var SEND_TIMEOUT2 = 120000;
 function deliver(to, message) {
   if (!to.command)
@@ -2116,7 +2132,7 @@ function deliver(to, message) {
   });
 }
 
-// src/review/reader.ts
+// src/review/host/reader.ts
 var DIFF_TIMEOUT = 60000;
 var FOLDER = "-";
 var DIFF = `cd "$(git rev-parse --show-toplevel)" || exit 1
@@ -2186,7 +2202,7 @@ async function postReply(place, layer, about, body) {
   return posted.ok ? posted : fail(`GitHub did not take the reply to @${about.author}: ${posted.error}`);
 }
 
-// src/review/rows.ts
+// src/review/model/rows.ts
 var MAX_LINES = 5000;
 var MAX_REMARK_LINES = 12;
 var TAB = 4;
@@ -2390,7 +2406,7 @@ function fileKey(path) {
   return `file:${path}`;
 }
 
-// src/review/layout.ts
+// src/review/model/layout.ts
 function builtFrom(entry, columns, edition) {
   const said = entry.comments.map((comment) => `${anchorKey(comment)} ${comment.start?.line} ${comment.about?.post} ${comment.body}`);
   const cards = said.length + entry.discussions.length > 0;
@@ -2445,7 +2461,7 @@ function rowToReveal(tops, heights, head, scrolled, screen) {
   return last;
 }
 
-// src/review/session.ts
+// src/review/model/session.ts
 var NOTHING_READ = { diff: null, discussions: [] };
 var UNREAD = { kind: "unread" };
 function roundOf(state) {
@@ -2604,7 +2620,7 @@ async function sendReview(courier, layer, paths) {
   return courier.send(reviewMessage(courier.read(), paths, layer));
 }
 
-// src/review/tree.ts
+// src/review/model/tree.ts
 function folder(path, name) {
   return { path, name, folders: new Map, files: [] };
 }
@@ -2650,7 +2666,7 @@ function inTreeOrder(files) {
   return fileTree(files, new Set).flatMap((row) => row.kind === "file" ? [row.entry] : []);
 }
 
-// src/review/store.ts
+// src/review/host/store.ts
 import { setShared as setShared2, shared as shared3 } from "herdr";
 var REVIEWS = `${MOD}.reviews`;
 function readDraft(key) {
@@ -2660,7 +2676,7 @@ function saveDraft(key, draft) {
   setShared2(REVIEWS, withDraft(parseDrafts(shared3(REVIEWS)), key, draft));
 }
 
-// src/review/target.ts
+// src/review/model/target.ts
 function isPickable(row) {
   return row?.kind === "line" || row?.kind === "card";
 }
@@ -2702,7 +2718,7 @@ function composer(colors, props) {
 import { div as div8 } from "gpui-kit";
 import { h_flex as h_flex7, Scrollbar, v_flex as v_flex6, v_virtual_list } from "gpui-base";
 
-// src/review/syntax.ts
+// src/review/model/syntax.ts
 function words(list) {
   return new Set(list.split(" "));
 }
@@ -3041,7 +3057,7 @@ function fileList(colors, props) {
   return v_flex7().w(300).h_full().flex_none().border_r(1).border_color(colors.border).text_size(12).child(filter).child(tree);
 }
 
-// src/memo.ts
+// src/kit/memo.ts
 function remember2(compute, keyOf = (...args) => args) {
   let last = null;
   return (...args) => {
@@ -3056,7 +3072,7 @@ function sameParts(a, b) {
   return a.length === b.length && a.every((part, index) => Object.is(part, b[index]));
 }
 
-// src/parts/review.ts
+// src/review/dialog.ts
 var NO_FILES = [];
 var SHOW_EVERY = 150;
 var FIRST_WIDTH = 900;
@@ -3498,7 +3514,7 @@ function parseRequest(value) {
   return { title, place, branch, layers, opens, sendTo };
 }
 
-// src/parts/thread-head.ts
+// src/projects/parts/thread-head.ts
 import { div as div12 } from "gpui-kit";
 import { h_flex as h_flex12, v_flex as v_flex9 } from "gpui-base";
 var BUTTON = ICON_BUTTON.regular.box;
@@ -3581,7 +3597,7 @@ var threadHead = {
   }
 };
 
-// src/parts/thread-panel.ts
+// src/projects/parts/thread-panel.ts
 import { div as div13 } from "gpui-kit";
 import { v_flex as v_flex10 } from "gpui-base";
 import { setAgentOrder } from "herdr";
@@ -3655,7 +3671,7 @@ class ThreadPanel {
   }
 }
 
-// src/parts/top-bar.ts
+// src/projects/parts/top-bar.ts
 import { div as div14 } from "gpui-kit";
 var topBar = {
   render() {

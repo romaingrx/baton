@@ -145,10 +145,10 @@ of a thread's state and pull requests: when the terminal ends, they are gone.
   - `start.sh` puts the version of the kit on the session's machine on the
     session's terminal, as the `kit` label.
   - The mod writes "old kit" or "newer kit" where the label is not its own
-    `KIT_VERSION` (`src/kit.ts`): on the row of a thread, and beside the
-    machine of a project for its orchestrator. A terminal that a person put
-    in a project has no role, and gets no mark. A test keeps the two numbers
-    equal.
+    `KIT_VERSION` (`src/projects/model/agent-kit.ts`): on the row of a
+    thread, and beside the machine of a project for its orchestrator. A
+    terminal that a person put in a project has no role, and gets no mark. A
+    test keeps the two numbers equal.
   - An orchestrator starts its threads from the copy of the kit on its
     machine. So the mod puts its own kit on each machine that has a session
     with an old kit, once for each load of the mod: the next thread there
@@ -262,15 +262,35 @@ bun run reload    # install.sh --reload: make Herdr load the mods again
 - Keep the code in small modules: data logic with no Herdr import and with
   tests, view functions that take a props object, and one `View` class that
   connects them.
+- The source has these folders. The linter (`.oxlintrc.json`) refuses an
+  import across a line that this list draws.
+  - `src/kit`: results, parsers, text, the calls to the machine and the app
+    (`host.ts`) and the mod's name. It knows no review and no project.
+  - `src/ui`: the theme, buttons, the frame of a dialog and the `Part`
+    interface. It knows no review and no project.
+  - `src/review`: the review of a pull request. `request.ts` is what another
+    part of the mod gives to open one, and `dialog.ts` is its part. `model`
+    holds its data logic, `host` its reads and writes, `view` its drawing.
+    It imports nothing from `src/projects`.
+  - `src/projects`: the project list and the thread panel. `model` holds the
+    data logic, `host` what reads and changes the app, `view` the rows of the
+    lists and `parts` one file for each part. From `src/review` it imports
+    `request.ts` only.
+  - `src/mods`: the entry of each mod. The entry of `projects` also registers
+    the review's part, so it imports `src/review/dialog.ts` too.
+  - `src/test`: the fixtures that tests share, and the tests of the kit's
+    scripts, of `install.sh` and of `update.sh`.
+  - A `model` folder imports no `herdr` code (its types only), no `gpui`, and
+    no `host`, `view`, `parts` or `ui` module. A test is next to its module.
 - A step that can fail for a reason that is not a bug (a program is not
   installed, a machine is away, GitHub refuses) returns a `Result`
-  (`src/result.ts`), and the caller decides once what the person sees.
-- `src/host.ts` is the boundary: it runs programs, `hc` and the app commands
-  that Herdr can refuse, and each of its functions returns a `Result`.
+  (`src/kit/result.ts`), and the caller decides once what the person sees.
+- `src/kit/host.ts` is the boundary: it runs programs, `hc` and the app
+  commands that Herdr can refuse, and each of its functions returns a `Result`.
   `result.ts` alone catches. Only a bug or a broken setup throws.
-- `src/store.ts` owns the shared keys of `projects`, and `src/review/store.ts`
-  those of the review: each key is read with its parser and written in that
-  module only.
+- `src/projects/host/store.ts` owns the shared keys of `projects`, and
+  `src/review/host/store.ts` those of the review: each key is read with its
+  parser and written in that module only.
 - Work that nothing waits for (a `cx.spawn` task, a notice after a click) runs
   its step through `settle` or `settleSync`. A bug there has nobody above to
   show it, so it becomes a failure, and no "Reading…" or "Sending…" stays for
@@ -278,7 +298,7 @@ bun run reload    # install.sh --reload: make Herdr load the mods again
 - The linter refuses a function with a cyclomatic complexity of more than 10:
   split it by what it does.
 - The scripts of the kit run with the bash 3.2 that macOS ships. Their tests
-  are in `src/kit.test.ts`: they run each script in a temporary home with
+  are in `src/test/kit.test.ts`: they run each script in a temporary home with
   stand-ins for `claude`, `gh` and `hc`.
 - `preflight.sh` and `install.sh` read a version as the first number in what
   `--version` prints. When there is none, they stop and say that they cannot
