@@ -75,7 +75,7 @@ running while your computer is off.
    A release is a tag such as `v0.1.0`. The branch `main` can hold work that no
    release has yet. `update.sh` checks out the release with the highest number
    that the repository has, then runs `install.sh`. That script links
-   `mods/projects` into `~/.config/herdr-app/mods` and copies
+   `mods/projects` and `mods/review` into `~/.config/herdr-app/mods` and copies
    `layouts/projects.json` into `~/.config/herdr-app/layouts` when no such file
    is there. It changes no other file. While Baton has no release,
    `update.sh` installs what the clone holds.
@@ -87,8 +87,9 @@ running while your computer is off.
    The section `layout:projects` binds `cmd-1` to `cmd-9` to the first nine
    projects.
 
-Without the script, copy `mods/projects` to `~/.config/herdr-app/mods/projects`
-and `layouts/projects.json` to `~/.config/herdr-app/layouts/projects.json`.
+Without the script, copy `mods/projects` and `mods/review` into
+`~/.config/herdr-app/mods`, and `layouts/projects.json` to
+`~/.config/herdr-app/layouts/projects.json`.
 
 A second run of `install.sh` changes nothing that is in place.
 
@@ -107,7 +108,7 @@ changes: `install.sh --reload` touches the link, and `update.sh` runs it.
 never replaces a mod that is a folder and no link.
 
 **Remove:** switch to another layout. Then remove
-`~/.config/herdr-app/mods/projects` and
+`~/.config/herdr-app/mods/projects`, `~/.config/herdr-app/mods/review` and
 `~/.config/herdr-app/layouts/projects.json`. These stay on each machine that
 ran a session, until you remove them:
 

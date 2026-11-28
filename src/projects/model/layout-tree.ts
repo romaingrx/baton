@@ -1,4 +1,4 @@
-import { MOD } from "../../kit/mod";
+import { MOD } from "../mod";
 
 /** A node of a layout file, with the fields this mod reads or sets. */
 export interface LayoutNode {

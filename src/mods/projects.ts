@@ -4,7 +4,7 @@
 import { View, div, type AsyncContext, type Context, type Element } from "gpui-kit";
 import { props } from "herdr";
 import { startBackground } from "../projects/host/background";
-import { MOD } from "../kit/mod";
+import { MOD } from "../projects/mod";
 import { asRecord, text } from "../kit/parse";
 import { NewProjectDialog } from "../projects/parts/new-project";
 import { panelTabs } from "../projects/parts/panel-tabs";
@@ -13,8 +13,6 @@ import { projectHead } from "../projects/parts/project-head";
 import { ProjectList } from "../projects/parts/project-list";
 import { ProjectMenu } from "../projects/parts/project-menu";
 import { RenameProjectDialog } from "../projects/parts/rename-project";
-import { ReviewDialog } from "../review/dialog";
-import { parseRequest, type ReviewRequest } from "../review/request";
 import { threadHead } from "../projects/parts/thread-head";
 import { ThreadPanel } from "../projects/parts/thread-panel";
 import { topBar } from "../projects/parts/top-bar";
@@ -26,8 +24,6 @@ interface Given {
   readonly overlay: string | null;
   /** The project a menu or a dialog is about. */
   readonly project: string | null;
-  /** What a review is of. */
-  readonly request: ReviewRequest | null;
 }
 
 type Factory = (given: Given, cx: AsyncContext) => Part;
@@ -38,7 +34,6 @@ function readGiven(): Given {
     part: text(given.part) ?? MOD,
     overlay: text(given.overlay),
     project: text(given.project),
-    request: parseRequest(given.request),
   };
 }
 
@@ -63,7 +58,6 @@ const PARTS: Readonly<Record<string, Factory>> = {
   "rename-project": (given, cx) =>
     new RenameProjectDialog(need(given.overlay, "its overlay"), need(given.project, "a project"), cx),
   "project-menu": (given) => new ProjectMenu(need(given.overlay, "its overlay"), need(given.project, "a project")),
-  review: (given, cx) => new ReviewDialog(need(given.overlay, "its overlay"), need(given.request, "what to review"), cx),
 };
 
 function createPart(given: Given, cx: AsyncContext): Part {
