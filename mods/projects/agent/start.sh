@@ -113,6 +113,11 @@ taken=$(here | jq -r --arg name "$name" --arg leftover "$leftover" 'select(.name
 # Each machine keeps its copy of this folder under its home. A session finds
 # the scripts and its role there, whatever machine started it.
 installed=$("$kit/put.sh" ${machine:+"$machine"})
+# The session gets its role file from the kit on its machine, which can be
+# newer than this one: its version is the one the session carries.
+# shellcheck disable=SC2016
+kit_version=$(there sh -c 'cat "$HOME/$1/version"' sh "$installed" </dev/null 2>/dev/null) ||
+  fail "the kit${machine:+ on $machine} has no version: it did not arrive whole"
 
 # A script of the kit runs in the person's login shell on that machine, which
 # has their PATH. The line the shell gets is one command of plain words, which
@@ -142,7 +147,10 @@ first_message() {
 # shellcheck disable=SC2016
 first_message | there sh -c 'mkdir -p "$HOME/.claude/briefs" && cat > "$HOME/.claude/briefs/$1.md"' sh "$name"
 
-run_args=(run --json --bg --keep --name "$name" --cwd "$cwd" --label "project=$project" --label "role=$role")
+# The `kit` label says which kit the session started with: it keeps that role
+# file for as long as it runs, and the mod marks one that is not its own.
+run_args=(run --json --bg --keep --name "$name" --cwd "$cwd" --label "project=$project" --label "role=$role"
+  --label "kit=$kit_version")
 if [[ $role == thread ]]; then
   # A thread outlives a restart of its orchestrator. Its tab is in its orchestrator's space, so
   # Herdr's own rename and close work on it.
