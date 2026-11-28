@@ -214,4 +214,9 @@ one machine, so it can run while the person's computer is off.
   split it by what it does.
 - The scripts of the kit run with the bash 3.2 that macOS ships. Their tests
   are in `src/kit.test.ts`: they run each script in a temporary home with
-  stand-ins for `claude` and `hc`.
+  stand-ins for `claude`, `gh` and `hc`.
+- `preflight.sh` and `install.sh` read a version as the first number in what
+  `--version` prints. When there is none, they stop and say that they cannot
+  read it: an output in another form must not look like an old version.
+- The functions of `preflight.sh` have names that start with `baton_`. A
+  settings file shares its names with the script that reads it.

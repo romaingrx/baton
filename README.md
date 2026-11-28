@@ -34,10 +34,28 @@ Inside Herdr, the layout and the mod have the name `projects`.
 
 | Program | Used for |
 |---|---|
-| Herdr app, 0.1.18 or later | The window. `hc` comes with it. |
-| [Claude Code](https://claude.com/claude-code) (`claude`) | Each orchestrator and each thread is a Claude Code session. |
-| `gh`, signed in | The state of pull requests, and the discussions in a review. |
+| Herdr app, 0.1.18 or later | The window. `install.sh` refuses an older one, when `herdr-app` is on the `PATH`. |
+| `hc`, 0.1.21 or later | It comes with Herdr. The sessions and the mod talk through it. |
+| [Claude Code](https://claude.com/claude-code) (`claude`) | Each orchestrator and each thread is a Claude Code session. It must have the flags `--append-system-prompt`, `--worktree` and `--permission-mode`. Baton is tested with 2.1.327. |
+| `gh`, signed in | A thread opens its pull requests with it. The mod reads their state and the discussions of a review with it. |
 | `git`, `jq`, `bash`, `tar` | The scripts in `mods/projects/agent`. |
+
+Before a session starts, the kit looks at the machine of the session, in your
+login shell there. The start stops, and says why, when one of these is not so:
+
+- `claude`, `gh` and `hc` are programs on the `PATH`.
+- Claude Code has the three flags, and the permission mode `auto` for an
+  unattended session.
+- `hc` is 0.1.21 or later.
+
+The kit does not look at more than that:
+
+- It does not know if `gh` is signed in. Without it, the mod shows no pull
+  request and says nothing. The example under Configure has a check for it.
+- The mod runs `gh` through Herdr, not through your login shell. On another
+  machine, `gh` must also be on the `PATH` that Herdr has there.
+- It does not look at the `hc` of your own computer when a project runs on
+  another machine.
 
 The mod is tested on macOS. The scripts run with the bash 3.2 that macOS ships.
 
@@ -138,10 +156,19 @@ file of its own.
 
 A file adds to a list with `+=`, so that two files do not replace the entries
 of each other. The files share their function names: give each check a name of
-its own. A file must not `exit`. An example, with a limit of three threads at
+its own, and none that starts with `baton_`. A file must not `exit`. An
+example, with a check that `gh` is signed in and a limit of three threads at
 work:
 
 ```sh
+signed_in() {
+  gh auth status >/dev/null 2>&1 || {
+    echo "sign in to GitHub first: gh auth login" >&2
+    return 1
+  }
+}
+prestart+=(signed_in)
+
 few_threads() {
   [[ $1 == thread ]] || return 0
   local working
