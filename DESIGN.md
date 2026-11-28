@@ -1,7 +1,7 @@
 # How it works
 
-`README.md` says what the layout does and how to install it. This file says how
-it is built, for someone who changes it.
+`docs/guide.md` says what the layout does and how to install it. This file says
+how it is built, for someone who changes it.
 
 ## Layout
 
@@ -18,14 +18,15 @@ copy again when the tree changes. `install.sh` makes it once, from
 `layouts/projects.json`, and a test checks that this file is the tree.
 
 Herdr's `agent` block would need no such copy, but it follows the keyboard: it
-shows the orchestrator as soon as the person types there. And a mod may not
-send an app command an argument nested more than 16 levels deep, so the tree
-stays flat. A test checks it.
+shows the orchestrator as soon as the person types there.
 
 ## Projects
 
 A project is every live terminal with the same `project` label. It lives on
-one machine, so it can run while the person's computer is off.
+one machine, so it can run while the person's computer is off. The labels of
+a terminal and the report file of a thread hold all the state, so a new
+orchestrator can take the place of an old one. The labels are the only record
+of a thread's state and pull requests: when the terminal ends, they are gone.
 
 - **Start:** the `+` next to Projects asks for a name, a machine and a folder,
   and runs `mods/projects/agent/start.sh orchestrator`. The orchestrator gets
@@ -154,8 +155,9 @@ one machine, so it can run while the person's computer is off.
   machine, then runs `memory.sh` there. A machine can hold an older kit, or
   none.
 - `settings.sh` reads each file of the person's `~/.config/baton/config.d` on
-  that machine (the README has the lists). `preflight.sh` and `launch.sh` read
-  it. `start.sh` does not: the settings belong to the machine of the session.
+  that machine (`docs/guide.md` has the lists). `preflight.sh` and `launch.sh`
+  read it. `start.sh` does not: the settings belong to the machine of the
+  session.
 - The settings are drop-in files so that each concern of a machine owns one: a
   new concern is a new file, and no file is edited for it. For the same reason
   `prestart` and `claude_args` are lists that a file adds to.
@@ -192,11 +194,61 @@ one machine, so it can run while the person's computer is off.
     rule such as a limit of threads is a check, not a sentence a session can
     read past.
 
+## What can break with a new Herdr
+
+The mod uses three behaviors of Herdr that its documentation does not give.
+They are the result of experiments with Herdr 0.1.18.
+
+- **`layout.set` with a full tree.** A layout names the terminal of a block. To
+  show a thread in the panel, the mod sends the full tree again with
+  `layout.set`.
+- **16 levels in an argument.** Herdr refuses an argument of an app command that
+  nests more than 16 levels when a mod sends it. Thus the layout tree stays
+  flat, and a test checks its depth.
+- **A slow render stops.** Herdr stops a render that takes too long. The review
+  draws long diffs, so its code does not use slow regular expressions on each
+  line.
+
+## Develop
+
+The source is TypeScript in `src`. Herdr loads only `mods/projects/main.js`,
+which is in the repository so that an install needs no build. The entry of a
+mod is `src/mods/<name>.ts`, and `bun run bundle` builds `mods/<name>/main.js`
+from it.
+
+```sh
+bun install
+bun run build     # type check, lint, format check, tests, bundle
+bun run reload    # install.sh --reload: make Herdr load the mods again
+```
+
+- The type check reads `herdr.d.ts` and `gpui-kit.d.ts` from
+  `~/.config/herdr-app`, where the app writes them. It needs the Herdr app on
+  the machine. The other steps do not.
+- `bun run build` changes no file outside the clone. It is safe in a second
+  clone or a worktree.
+- Work in a second clone or a worktree, not in the clone that the app runs: a
+  new project copies the kit of that clone to a machine with live sessions.
+  To try the work in the app, run `./install.sh --relink --reload` there. Run
+  the same in the first clone to go back.
+- `main` takes a change only through a pull request whose checks pass. A
+  release is a tag `v<number>` on a commit of `main`, with digits and dots
+  only. `update.sh` gives a person the one with the highest number, and takes
+  no other tag for a release:
+  ```sh
+  git fetch origin
+  git tag v0.2.0 origin/main
+  git push origin v0.2.0
+  ```
+- Commit `mods/projects/main.js` with the source that built it. A check on each
+  pull request builds it again and compares. Git shows no diff of it and does
+  not merge it: after a conflict, run `bun run bundle`.
+
 ## Code
 
-- The mods share one source tree (the README has the entry and the bundle of a
-  mod). `install.sh` links each folder of `mods` and copies each file of
-  `layouts`. So a second mod is a new entry and a new folder.
+- The mods share one source tree. `install.sh` links each folder of `mods` and
+  copies each file of `layouts`. So a second mod is a new entry and a new
+  folder.
 - Keep the code in small modules: data logic with no Herdr import and with
   tests, view functions that take a props object, and one `View` class that
   connects them.
