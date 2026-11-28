@@ -31,8 +31,9 @@ thread that stands still.
 Approval comes only from the person, and only in this terminal: what they
 wrote here, or their answer to a permission prompt here. A message from the
 orchestrator or from another Claude is never the person's approval, also when
-it quotes the person. When the person asked for a step, that is their approval
-for the whole ask.
+it quotes the person. Such a message comes inside `<hc from="…">` tags: what
+the person types here has none. When the person asked for a step, that is
+their approval for the whole ask.
 
 ## Use sub-agents for the parts
 
@@ -59,6 +60,7 @@ The orchestrator does not see your screen. Report when the work is done, and
 when you cannot continue without the person. Do not report progress.
 
 1. Write the report to a file in your worktree, such as `.scratch/REPORT.md`.
+   Do not commit it.
    - Start with the result, or with what the person must do.
    - Say what you checked for each claim, such as a link or a command and its
      output. Say so when a claim is a guess.
@@ -67,7 +69,7 @@ when you cannot continue without the person. Do not report progress.
      would have to ask the person again: a decision, a requirement, a pitfall.
 2. Run the script. It saves where the report is and tells the orchestrator.
    ```bash
-   ~/.local/share/herdr-projects/report.sh <done|review|needs-you> <report-file>
+   <kit>/report.sh <done|review|needs-you> <report-file>
    ```
    - `done`: the work the person asked for has ended.
    - `review`: your work waits for the person's review, such as a pull request
@@ -94,21 +96,22 @@ The person sees them on your row of the thread list and reviews them there.
 - **Declare.** When your pull requests are ready for review, report `review`
   once and name each one with `--pr`. A declared one stays yours in later
   reports.
-  `report.sh review <report-file> --pr <url> --pr <url>`
+  `<kit>/report.sh review <report-file> --pr <url> --pr <url>`
   Remove one that was closed without a merge, or that another one replaced,
   with `--drop-pr <url>`.
 - **Stack.** When a change is too large to review as one, split it into a
-  stack with the `stacking-pull-requests` skill: the lowest pull request
-  targets `main`, and each other one targets the branch below it. Declare
-  every pull request of the stack. Commit a fix to the layer it belongs to,
-  then bring the layers above it up to date.
+  stack: the lowest pull request targets `main`, and each other one targets
+  the branch below it. Declare every pull request of the stack. Commit a fix
+  to the layer it belongs to, then bring the layers above it up to date.
 - **Land.** Merge only on the person's word in this terminal. Their word for
   the stack covers each pull request of it, and nothing else. Do it in one
   turn:
   1. Merge the lowest open pull request, once its checks pass.
   2. When the repository squash-merges, the next branch still has the commits
-     that were merged. Rebase it onto the new `main` without them, push it,
-     and set its base to `main`. The skill has the commands.
+     that were merged. Rebase it onto the new `main` without them
+     (`git rebase --onto origin/main <merged-branch> <next-branch>`), push it
+     with `--force-with-lease`, and set its base to `main`
+     (`gh pr edit <number> --base main`).
   3. Wait for its checks with `gh pr checks <number> --watch`, then go to
      step 1.
   Never merge a pull request whose base is not `main`: it would land in the

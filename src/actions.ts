@@ -7,14 +7,8 @@ import type { OwnTab, Thread } from "./threads";
 const MOD = "projects";
 /** Every label this setup puts on a terminal. */
 const LABELS = ["project", "role", "task", "title", "state", "report", "report-turn", "handled", "resolved", "pulls"];
-const MEMORY = ".claude/projects-memory";
 /** The launcher checks the machine, copies its scripts there and starts Claude: give it time on a slow line. */
 const START_TIMEOUT = 180_000;
-/** Moves a project's memory folder `$2` to `$3` under `$HOME/$1`. It fails when `$3` is there already. */
-const MOVE_MEMORY = `cd "$HOME/$1" 2>/dev/null || exit 0
-[ -d "$2" ] || exit 0
-if [ -e "$3" ]; then echo "a memory folder named $3 exists already: remove it or pick another name" >&2; exit 1; fi
-mv -- "$2" "$3"`;
 
 /** Tells the person of a failure, with a notice. A step that worked says nothing. */
 export function reportFailure(title: string, outcome: Outcome): void {
@@ -85,13 +79,22 @@ export function sendToThread(thread: string, message: string): Promise<Outcome> 
 /** Starts the project's orchestrator in a space of its own. `machine` is null for this computer. */
 export function startProject(name: string, machine: string | null, cwd: string): Promise<Outcome> {
   const args = ["orchestrator", name, "--cwd", cwd, ...(machine ? ["--on", machine] : [])];
-  return runProgram(`${appHome()}/mods/${MOD}/agent/start.sh`, args, { timeout: START_TIMEOUT, name: "start.sh" });
+  return runProgram(kitScript("start.sh"), args, { timeout: START_TIMEOUT, name: "start.sh" });
 }
 
-/** Moves a project's memory folder on one machine to the folder of its new name. */
+/** The folder of the kit as this computer has it: the mod's own copy. */
+function kitScript(name: string): string {
+  return `${appHome()}/mods/${MOD}/agent/${name}`;
+}
+
+/**
+ * Moves a project's memory folder on one machine to the folder of its new name.
+ * The kit does it: it puts itself on that machine first, which takes the time
+ * of a start on a slow line.
+ */
 function moveMemory(on: string | null, from: string, to: string): Promise<Outcome> {
-  const args = ["-c", MOVE_MEMORY, "sh", MEMORY, from, to];
-  return runProgram("sh", args, { on, name: "the move of the memory folder" });
+  const args = [from, to, ...(on ? [on] : [])];
+  return runProgram(kitScript("move-memory.sh"), args, { timeout: START_TIMEOUT, name: "the move of the memory" });
 }
 
 /** Gives the project another name: its sessions' label, its memory folder, and a word to its orchestrator. */
