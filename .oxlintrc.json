@@ -14,7 +14,104 @@
       "rules": {
         "eslint/complexity": "off"
       }
+    },
+    {
+      "files": ["src/kit/**", "src/ui/**"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              { "group": ["**/review/**", "**/projects/**"], "message": "kit and ui know no domain: they never import review or projects." }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/review/**"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "patterns": [{ "group": ["**/projects/**"], "message": "review never imports projects." }]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/projects/**"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              { "group": ["**/review/**", "!**/review/request"], "message": "projects imports only review/request from review." }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/mods/**"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["**/review/**", "!**/review/request", "!**/review/dialog"],
+                "message": "A mod imports from review only review/request, and review/dialog to register the review's part until review is a mod of its own."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/review/**/model/**"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              { "name": "herdr", "allowTypeImports": true, "message": "A model is pure: it takes only types from herdr." },
+              { "name": "gpui-kit", "message": "A model is pure: it never draws." },
+              { "name": "gpui-base", "message": "A model is pure: it never draws." }
+            ],
+            "patterns": [
+              { "group": ["**/projects/**"], "message": "review never imports projects." },
+              {
+                "group": ["**/host", "**/host/**", "**/view/**", "**/parts/**", "**/ui/**", "**/dialog"],
+                "message": "A model is pure: it never imports host, view, parts, ui or dialog code."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/projects/**/model/**"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              { "name": "herdr", "allowTypeImports": true, "message": "A model is pure: it takes only types from herdr." },
+              { "name": "gpui-kit", "message": "A model is pure: it never draws." },
+              { "name": "gpui-base", "message": "A model is pure: it never draws." }
+            ],
+            "patterns": [
+              { "group": ["**/review/**", "!**/review/request"], "message": "projects imports only review/request from review." },
+              {
+                "group": ["**/host", "**/host/**", "**/view/**", "**/parts/**", "**/ui/**", "**/dialog"],
+                "message": "A model is pure: it never imports host, view, parts, ui or dialog code."
+              }
+            ]
+          }
+        ]
+      }
     }
   ],
-  "ignorePatterns": ["mods", "types"]
+  "ignorePatterns": ["/mods", "/types"]
 }
