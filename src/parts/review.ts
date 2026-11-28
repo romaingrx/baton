@@ -142,6 +142,8 @@ export class ReviewDialog implements Part {
     this.subject = request.layers.find((layer) => layer.number === request.opens) ?? null;
     this.handle = cx.focus_handle();
     this.note = InputState.new({ placeholder: "A word on the whole branch (optional)" });
+    // The note of the layer the review opens on: a close saves the field over the stored one.
+    this.note.set_value(readDraft(this.key()).note);
     this.note.on("change", (_event, change) => change.notify());
     this.filter.on("change", (_event, change) => change.notify());
     this.note.on("blur", () => this.keepNote());
