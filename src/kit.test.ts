@@ -531,6 +531,15 @@ describe("preflight.sh", () => {
     });
   });
 
+  test("finds the hc that Herdr put in ~/.local/bin, where the login shell has not that folder on its PATH", () => {
+    const home = machine();
+    mkdirSync(join(home, ".local/bin"), { recursive: true });
+    cpSync(join(home, "bin/hc"), join(home, ".local/bin/hc"));
+    rmSync(join(home, "bin/hc"));
+    configure(home, "config.d/own.sh", "listed() { hc ls >/dev/null 2>&1; }\nprestart+=(listed)\n");
+    expect(preflightAlone(home)).toEqual({ code: 0, out: "", err: "" });
+  });
+
   test("does not take a function of a settings file for the program Claude", () => {
     const home = machine();
     rmSync(join(home, "bin/claude"));

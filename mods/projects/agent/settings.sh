@@ -17,6 +17,11 @@ allow_auto=false
 # More arguments for Claude, before those of the session.
 claude_args=()
 
+# Herdr puts its `hc` in ~/.local/bin on a machine that it reaches over ssh,
+# and a login shell does not always have that folder on its PATH. The checks
+# of the machine and the session need `hc` all the same.
+type -P hc >/dev/null || PATH=$PATH:$HOME/.local/bin
+
 # Each concern of a machine has a file of its own in config.d. The files are
 # read in the order of their names.
 readonly settings=$HOME/.config/baton
