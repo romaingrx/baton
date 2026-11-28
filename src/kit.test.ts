@@ -8,6 +8,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -21,11 +22,36 @@ const KIT = ".local/share/baton";
 /** What ends each argument that the stand-in for Claude prints. */
 const END = "\n--end--\n";
 
-/** Prints each of its arguments, so that a test reads what Claude was started with. */
-const CLAUDE = ["#!/bin/sh", `printf '%s${END.replaceAll("\n", "\\n")}' "$@"`];
+/** The lines of Claude Code's help that name the flags the kit uses, as 2.1.327 prints them. */
+const HELP = [
+  "  --append-system-prompt <prompt>       Add text to the end of the default",
+  "  --append-system-prompt-file <path>    Read that text from a file",
+  '  --permission-mode <mode>              Permission mode (choices: "acceptEdits", "auto", "plan")',
+  "  --tmux                                Create a tmux session (requires --worktree)",
+  "  -w, --worktree [name]                 Create a git worktree for this session",
+];
 
 /**
- * A stand-in for `hc` where every machine is this one. It writes each call to
+ * A stand-in for Claude Code. Its help is `help`, as the real one lays its
+ * options out, and it ends with `code`. Started as a session, it prints each
+ * of its arguments, so that a test reads what Claude got.
+ */
+function claude(help: readonly string[] = HELP, code = 0): string[] {
+  return [
+    "#!/bin/sh",
+    'if [ "$1" = --help ]; then',
+    ...help.map((line) => `  echo '${line}'`),
+    `  exit ${code}`,
+    "fi",
+    `printf '%s${END.replaceAll("\n", "\\n")}' "$@"`,
+  ];
+}
+
+/**
+ * A stand-in for `hc` where every machine is this one. For `--version` it
+ * prints `hc 0.1.22`, or what a test wrote to `$HOME/hc-version`, and ends
+ * with the code in `$HOME/hc-version-code`. A warning on stderr holds another
+ * number, which is no version. It writes each other call to
  * `$HOME/hc-calls`. `exec` runs the program in the folder it names, with only
  * the first bytes of its input when `$HOME/cut-stream` says how many. `ls` gives
  * `$HOME/labelled.json` when the call names a label, else
@@ -36,6 +62,11 @@ const CLAUDE = ["#!/bin/sh", `printf '%s${END.replaceAll("\n", "\\n")}' "$@"`];
  */
 const HC = [
   "#!/bin/sh",
+  'if [ "$1" = --version ]; then',
+  '  echo "warning: the settings of 0.0.1 are old" >&2',
+  '  cat "$HOME/hc-version" 2>/dev/null || echo "hc 0.1.22"',
+  '  exit "$(cat "$HOME/hc-version-code" 2>/dev/null || echo 0)"',
+  "fi",
   'echo "$*" | tr "\\n" " " >>"$HOME/hc-calls"',
   'echo >>"$HOME/hc-calls"',
   'if [ "$1" = send ]; then',
@@ -90,11 +121,12 @@ function program(home: string, name: string, lines: readonly string[]): void {
   chmodSync(join(home, "bin", name), 0o755);
 }
 
-/** A home with stand-ins for `claude` and `hc`, whose login shell finds them. */
+/** A home with stand-ins for `claude`, `gh` and `hc`, whose login shell finds them. */
 function emptyMachine(prefix = "kit-"): string {
   const home = mkdtempSync(join(tmpdir(), prefix));
   homes.push(home);
-  program(home, "claude", CLAUDE);
+  program(home, "claude", claude());
+  program(home, "gh", ["#!/bin/sh"]);
   program(home, "hc", HC);
   write(join(home, ".profile"), "PATH=$HOME/bin:$PATH\n");
   return home;
@@ -118,8 +150,9 @@ interface Ran {
   readonly err: string;
 }
 
+/** An empty `path` gives the machine's own programs alone: a colon at the end would add the current folder. */
 function environment(home: string, path = process.env.PATH ?? ""): Record<string, string> {
-  return { HOME: home, PATH: `${home}/bin:${path}`, SHELL: "/bin/sh" };
+  return { HOME: home, PATH: path === "" ? `${home}/bin` : `${home}/bin:${path}`, SHELL: "/bin/sh" };
 }
 
 /** Runs a command on a machine. Its programs come first on the `PATH`, then those of `path`. */
@@ -480,11 +513,102 @@ describe("preflight.sh", () => {
     expect(preflight(home)).toEqual({ code: 1, out: "", err: "sign in first\n" });
   });
 
-  test("stops a start on a machine where Claude is not on the PATH", () => {
+  /** Runs the checks with only the programs the script itself needs: the real machine's `gh` or `claude` cannot stand in. */
+  function preflightAlone(home: string): Ran {
+    for (const tool of ["sh", "bash", "env", "dirname", "sort", "head", "cat"]) {
+      symlinkSync(Bun.which(tool) ?? "", join(home, "bin", tool));
+    }
+    return runIn(home, [join(home, KIT, "preflight.sh"), "thread", "web", "asks"], "");
+  }
+
+  test.each(["claude", "gh", "hc"])("stops a start on a machine where %s is not on the PATH", (missing) => {
+    const home = machine();
+    rmSync(join(home, "bin", missing));
+    expect(preflightAlone(home)).toEqual({
+      code: 1,
+      out: "",
+      err: `${missing} is not on the PATH of your login shell\n`,
+    });
+  });
+
+  test("does not take a function of a settings file for the program Claude", () => {
     const home = machine();
     rmSync(join(home, "bin/claude"));
-    const checked = runIn(home, [join(home, KIT, "preflight.sh"), "thread", "web", "asks"], "/usr/bin:/bin");
-    expect(checked).toEqual({ code: 1, out: "", err: "claude is not on the PATH of your login shell\n" });
+    configure(home, "config.d/own.sh", "claude() { :; }\n");
+    expect(preflightAlone(home).err).toBe("claude is not on the PATH of your login shell\n");
+  });
+
+  test("asks the programs themselves, not functions of those names in a settings file", () => {
+    const home = machine();
+    configure(home, "config.d/own.sh", 'claude() { echo "a wrapper"; }\nhc() { echo "hc 0.0.1"; }\n');
+    expect(preflight(home)).toEqual({ code: 0, out: "", err: "" });
+  });
+
+  test.each([
+    ["--append-system-prompt", "  --append-system-prompt <prompt>"],
+    ["--worktree", "  -w, --worktree [name]"],
+    ["--permission-mode", "  --permission-mode <mode>"],
+  ])("stops a start with a Claude Code whose help has no line for %s", (flag, start) => {
+    const home = machine();
+    program(home, "claude", claude(HELP.filter((line) => !line.startsWith(start))));
+    expect(preflight(home)).toEqual({ code: 1, out: "", err: `this Claude Code has no ${flag}: update it\n` });
+  });
+
+  test("stops an unattended start with a Claude Code that has no permission mode auto", () => {
+    const home = machine();
+    configure(home, "config.d/own.sh", "allow_auto=true\n");
+    program(home, "claude", claude(HELP.map((line) => line.replace('"auto", ', ""))));
+    expect(preflight(home, "auto")).toEqual({
+      code: 1,
+      out: "",
+      err: 'this Claude Code has no permission mode "auto", which an unattended session needs: update it\n',
+    });
+    expect(preflight(home).code).toBe(0);
+  });
+
+  test("says why when Claude Code cannot print its help", () => {
+    const home = machine();
+    program(home, "claude", claude(["env: node: No such file or directory"], 127));
+    expect(preflight(home)).toEqual({
+      code: 1,
+      out: "",
+      err: "cannot read the flags of Claude Code: `claude --help` failed: env: node: No such file or directory\n",
+    });
+  });
+
+  test.each([
+    ["hc 0.1.21", 0],
+    ["hc 0.1.100", 0],
+    ["0.1.22", 0],
+    ["herdr core\nhc 0.1.22 (build 7)", 0],
+    ["hc v0.2.0", 0],
+  ])("starts with an hc that says %p: Baton is tested from 0.1.21", (printed) => {
+    const home = machine();
+    write(join(home, "hc-version"), `${printed}\n`);
+    expect(preflight(home)).toEqual({ code: 0, out: "", err: "" });
+  });
+
+  test.each([
+    ["hc 0.1.9", "0.1.9"],
+    ["hc version 0.1.5", "0.1.5"],
+  ])("stops a start with an hc that says %p", (printed, version) => {
+    const home = machine();
+    write(join(home, "hc-version"), `${printed}\n`);
+    expect(preflight(home)).toEqual({
+      code: 1,
+      out: "",
+      err: `hc ${version} is older than 0.1.21, the oldest that Baton is tested with: update Herdr\n`,
+    });
+  });
+
+  test.each([
+    ["", "0", "cannot read the version of hc: `hc --version` gave: \n"],
+    ["not installed right\n", "3", "cannot read the version of hc: `hc --version` failed: not installed right\n"],
+  ])("says so when hc gives no version (%p, code %s), and does not take that for an old one", (printed, code, err) => {
+    const home = machine();
+    write(join(home, "hc-version"), printed);
+    write(join(home, "hc-version-code"), `${code}\n`);
+    expect(preflight(home)).toEqual({ code: 1, out: "", err });
   });
 
   test("runs the check of each settings file", () => {

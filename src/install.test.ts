@@ -50,9 +50,21 @@ function setup(): Machine {
   return { home, clone, app };
 }
 
-/** Puts a `herdr-app` on the machine's `PATH` that writes each call to `checks` and ends with `code`. */
-function herdrApp(machine: Machine, code: number): void {
-  write(join(machine.home, "bin/herdr-app"), `#!/bin/sh\necho "$@" >>"$HOME/checks"\nexit ${code}\n`);
+/**
+ * Puts a `herdr-app` on the machine's `PATH` that prints `version` for
+ * `--version`, as the real one prints `herdr-app 0.1.18`, with a warning on
+ * stderr that holds another number. It writes each check of a mod to `checks`
+ * and ends it with `code`, the check of the mod `review` with `reviewCode`.
+ */
+function herdrApp(machine: Machine, code: number, version = "herdr-app 0.1.18", reviewCode = code): void {
+  const lines = [
+    "#!/bin/sh",
+    `if [ "$1" = --version ]; then echo "warning: the settings of 0.0.1 are old" >&2; echo "${version}"; exit 0; fi`,
+    'echo "$@" >>"$HOME/checks"',
+    `case $2 in */review) exit ${reviewCode} ;; esac`,
+    `exit ${code}`,
+  ];
+  write(join(machine.home, "bin/herdr-app"), `${lines.join("\n")}\n`);
   chmodSync(join(machine.home, "bin/herdr-app"), 0o755);
 }
 
@@ -111,11 +123,55 @@ describe("install.sh", () => {
     );
   });
 
-  test("gives the app no mod that fails Herdr's check", () => {
+  test("gives the app no mod when one of them fails Herdr's check", () => {
     const machine = setup();
-    herdrApp(machine, 1);
+    herdrApp(machine, 0, undefined, 1);
     expect(install(machine).code).toBe(1);
     expect(existsSync(join(machine.app, "mods"))).toBe(false);
+  });
+
+  test("loads no mod again when one of them fails Herdr's check", () => {
+    const machine = setup();
+    install(machine);
+    herdrApp(machine, 0, undefined, 1);
+    const linked = lstatSync(join(machine.app, "mods/projects")).mtimeMs;
+    expect(install(machine, "--reload")).toMatchObject({ code: 1, out: "" });
+    expect(lstatSync(join(machine.app, "mods/projects")).mtimeMs).toBe(linked);
+  });
+
+  test.each(["herdr-app 0.1.9", "herdr-app 0.1.17"])(
+    "installs nothing into a Herdr app that says %p: the mods need 0.1.18",
+    (printed) => {
+      const machine = setup();
+      herdrApp(machine, 0, printed);
+      const version = printed.replace("herdr-app ", "");
+      expect(install(machine)).toEqual({
+        code: 1,
+        out: "",
+        err: `install: the Herdr app ${version} is older than 0.1.18, which the mods need: update Herdr\n`,
+      });
+      expect(existsSync(join(machine.app, "mods"))).toBe(false);
+    },
+  );
+
+  test.each(["herdr-app 0.1.100", "herdr-app 0.2.0", "0.1.18", "Herdr\nherdr-app 0.1.19 (build 3)"])(
+    "installs into a Herdr app that says %p",
+    (printed) => {
+      const machine = setup();
+      herdrApp(machine, 0, printed);
+      expect(install(machine).code).toBe(0);
+      expect(existsSync(join(machine.app, "mods/projects"))).toBe(true);
+    },
+  );
+
+  test("says so when the Herdr app gives no version, and does not take that for an old one", () => {
+    const machine = setup();
+    herdrApp(machine, 0, "");
+    expect(install(machine)).toEqual({
+      code: 1,
+      out: "",
+      err: "install: cannot read the version of the Herdr app: `herdr-app --version` gave: \n",
+    });
   });
 
   test("installs into the folder that HERDR_APP_HOME names", () => {
