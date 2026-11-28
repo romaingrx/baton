@@ -4,6 +4,7 @@ import { LABELS } from "./kit";
 import { MOD } from "./mod";
 import { leadOf, type Project } from "./projects";
 import { all, DONE, settle, type Outcome } from "./result";
+import { reviewOf } from "./review-of";
 import type { OwnTab, Thread } from "./threads";
 
 /** The launcher checks the machine, copies its scripts there and starts Claude: give it time on a slow line. */
@@ -68,8 +69,10 @@ export function openProjectMenu(project: string): void {
 }
 
 /** Opens the review of a thread's branch, over most of the window. A click beside it does not close it. */
-export function openReview(thread: string): void {
-  openOverlay({ mod: MOD, kind: "dialog", modal: true, width: 0.92, height: 0.9, props: { part: "review", thread } });
+export function openReview(thread: Thread): void {
+  const request = reviewOf(thread, kitScript("tell.sh"));
+  if (!request) return;
+  openOverlay({ mod: MOD, kind: "dialog", modal: true, width: 0.92, height: 0.9, props: { part: "review", request } });
 }
 
 /**

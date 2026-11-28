@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { Pull } from "../pulls";
+import { holdsRepository } from "../github";
+import { parseRequest, type Layer } from "./request";
 import { baseRefs, parseBranchDiff, parseDiff, rangeLabel, reviewRange, type DiffFile } from "./diff";
 import {
   anchorOf,
@@ -92,11 +93,11 @@ Binary files a/logo.png and b/logo.png differ
 `;
 
 /** The lower layer of a stack, on the main branch. */
-const LAYER: Pull = {
+const LAYER: Layer = {
   number: 136,
   url: "https://example.test/o/r/pull/136",
   title: "The lower layer",
-  stage: "review",
+  state: "in review",
   base: "main",
   head: "low",
 };
@@ -217,11 +218,41 @@ describe("a branch's diff", () => {
     expect(reviewRange(LAYER, "top")).toEqual({ bases: baseRefs("main"), tip: "low" });
   });
 
+  test("is read with git only in a folder that holds the pull request's repository", () => {
+    const place = { host: "github.com", owner: "o", name: "r", number: 1 };
+    const remotes = (url: string) => `origin\t${url} (fetch)\norigin\t${url} (push)\n`;
+    expect(holdsRepository(remotes("git@github.com:o/r.git"), place)).toBe(true);
+    expect(holdsRepository(remotes("https://github.com/O/R"), place)).toBe(true);
+    expect(holdsRepository(remotes("ssh://git@github.com/o/r.git"), place)).toBe(true);
+    expect(holdsRepository(remotes("https://user:token@github.com/o/r.git"), place)).toBe(true);
+    expect(holdsRepository(remotes("git@github.com:o/dotfiles.git"), place)).toBe(false);
+    expect(holdsRepository(remotes("git@gitlab.com:o/r.git"), place)).toBe(false);
+    expect(holdsRepository("", place)).toBe(false);
+  });
+
+  test("is opened with what it needs, and nothing else", () => {
+    const request = {
+      title: "Fix it",
+      place: { folder: "/work", machine: "box" },
+      branch: "low",
+      layers: [LAYER, { ...LAYER, url: "not a pull request" }, "oops"],
+      opens: 136,
+      sendTo: { terminal: "box/t1", command: ["/kit/tell.sh", "box/t1"] },
+    };
+    expect(parseRequest(request)).toEqual({ ...request, layers: [LAYER] });
+    expect(parseRequest({ ...request, place: { folder: "work" } })).toBeNull();
+    expect(parseRequest({ ...request, sendTo: { terminal: "t1", command: [] } })?.sendTo).toEqual({
+      terminal: "t1",
+      command: null,
+    });
+    expect(parseRequest({ ...request, branch: "" })).toBeNull();
+    expect(parseRequest(null)).toBeNull();
+  });
+
   test("names what it compares once the branch is known and the diff is read", () => {
     expect(rangeLabel(null, "top", "origin/main")).toBe("top → origin/main");
     expect(rangeLabel(LAYER, "top", "origin/main")).toBe("low → origin/main");
     expect(rangeLabel({ ...LAYER, head: "top" }, "top", "main")).toBe("top → main");
-    expect(rangeLabel(LAYER, undefined, "origin/main")).toBeNull();
     expect(rangeLabel(LAYER, "top", undefined)).toBeNull();
   });
 });

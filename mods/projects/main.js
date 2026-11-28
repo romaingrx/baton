@@ -230,6 +230,204 @@ function moveProject(names, moved, target) {
   return [...rest.slice(0, at + (after ? 1 : 0)), moved, ...rest.slice(at + (after ? 1 : 0))];
 }
 
+// src/github.ts
+var PULL_URL = /^https:\/\/([^/\s]+)\/([^/\s]+)\/([^/\s]+)\/pull\/(\d+)$/;
+function isPullUrl(word) {
+  return PULL_URL.test(word);
+}
+function placeOf(url) {
+  const [, host, owner, name, number] = PULL_URL.exec(url) ?? [];
+  return host && owner && name && number ? { host, owner, name, number: Number(number) } : null;
+}
+function remotePath(url) {
+  const bare = url.trim().replace(/^[a-z+]+:\/\//i, "").replace(/^[^@/]*@/, "").replace(/\.git\/?$/, "").replace(/\/$/, "");
+  return bare.replace(":", "/").toLowerCase();
+}
+function holdsRepository(remotes, place) {
+  const wanted = `${place.host}/${place.owner}/${place.name}`.toLowerCase();
+  return remotes.split(`
+`).map((line) => line.split(/\s+/)[1] ?? "").some((url) => remotePath(url) === wanted);
+}
+
+// src/parse.ts
+function isRecord(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function asRecord(value) {
+  return isRecord(value) ? value : {};
+}
+function text(value) {
+  return typeof value === "string" && value !== "" ? value : null;
+}
+function parseJson(json) {
+  return attemptSync(() => JSON.parse(json));
+}
+function parseRecord(value, parseOne) {
+  if (!isRecord(value))
+    return {};
+  const entries = Object.entries(value).map(([key, entry]) => [key, parseOne(entry)]);
+  return Object.fromEntries(entries.filter((entry) => entry[1] !== undefined));
+}
+
+// src/pulls.ts
+var STAGE_WORDS = {
+  draft: "draft",
+  review: "in review",
+  changes: "changes requested",
+  landing: "landing",
+  merged: "merged",
+  closed: "closed"
+};
+var PULL_FIELDS = "number,url,state,isDraft,reviewDecision,autoMergeRequest,baseRefName,headRefName,title";
+var MAX_DECLARED = 8;
+function isStage(word) {
+  return typeof word === "string" && word in STAGE_WORDS;
+}
+function stageOf(raw) {
+  if (raw.state === "MERGED")
+    return "merged";
+  if (raw.state === "CLOSED")
+    return "closed";
+  if (raw.isDraft === true)
+    return "draft";
+  if (raw.reviewDecision === "CHANGES_REQUESTED")
+    return "changes";
+  if (raw.reviewDecision === "APPROVED")
+    return "landing";
+  if (raw.reviewDecision === "REVIEW_REQUIRED")
+    return "review";
+  return isRecord(raw.autoMergeRequest) ? "landing" : "review";
+}
+function parsePull(value) {
+  if (!isRecord(value) || typeof value.number !== "number" || typeof value.url !== "string")
+    return null;
+  const title = text(value.title);
+  const base = text(value.base) ?? text(value.baseRefName);
+  const head = text(value.head) ?? text(value.headRefName);
+  if (!title || !base || !head)
+    return null;
+  return {
+    number: value.number,
+    url: value.url,
+    title,
+    stage: isStage(value.stage) ? value.stage : stageOf(value),
+    base,
+    head
+  };
+}
+function parsePulls(value) {
+  return parseRecord(value, (pull) => parsePull(pull) ?? undefined);
+}
+function parseDeclared(label) {
+  if (typeof label !== "string")
+    return [];
+  const urls = label.split(/\s+/).filter(isPullUrl);
+  return [...new Set(urls)].slice(0, MAX_DECLARED);
+}
+function refsOf(terminal, declared) {
+  if (declared.length === 0)
+    return [{ kind: "branch", terminal }];
+  return declared.map((url) => ({ kind: "declared", url }));
+}
+function refKey(ref) {
+  return ref.kind === "declared" ? ref.url : ref.terminal;
+}
+function depth(pull, pulls) {
+  let steps = 0;
+  let below = pulls.find((other) => other.head === pull.base);
+  while (below && steps < pulls.length) {
+    steps++;
+    const { base } = below;
+    below = pulls.find((other) => other.head === base);
+  }
+  return steps;
+}
+function orderStack(pulls) {
+  const depths = new Map(pulls.map((pull) => [pull, depth(pull, pulls)]));
+  return [...pulls].sort((a, b) => (depths.get(a) ?? 0) - (depths.get(b) ?? 0) || a.number - b.number);
+}
+function stackOf(refs, known) {
+  const found = refs.map((ref) => known[refKey(ref)]).filter((pull) => pull !== undefined);
+  return orderStack([...new Map(found.map((pull) => [pull.url, pull])).values()]);
+}
+var LEAD_ORDER = ["review", "changes", "draft", "landing", "merged", "closed"];
+function leadPull(stack) {
+  for (const stage of LEAD_ORDER) {
+    const pull = stack.find((candidate) => candidate.stage === stage);
+    if (pull)
+      return pull;
+  }
+  return null;
+}
+function openPulls(stack) {
+  return stack.filter((pull) => pull.stage !== "merged" && pull.stage !== "closed");
+}
+function stageLabel(stage) {
+  return STAGE_WORDS[stage];
+}
+function stackLabel(stack) {
+  const runs = [];
+  for (const pull of stack) {
+    const last = runs[runs.length - 1];
+    if (last?.stage === pull.stage)
+      last.numbers.push(`#${pull.number}`);
+    else
+      runs.push({ numbers: [`#${pull.number}`], stage: pull.stage });
+  }
+  return runs.length ? runs.map((run) => `${run.numbers.join(" ")} ${STAGE_WORDS[run.stage]}`).join(", ") : null;
+}
+
+// src/terminal.ts
+function currentReport(labels, turn) {
+  return String(labels["report-turn"]) === String(turn) ? parseReported(labels.state) : null;
+}
+function machineOf(address) {
+  const slash = address.indexOf("/");
+  return slash < 0 ? null : address.slice(0, slash);
+}
+function parseTerminal(raw) {
+  const address = text(raw.address);
+  if (!address || raw.state !== "live")
+    return null;
+  const labels = asRecord(raw.labels);
+  return {
+    address,
+    machine: machineOf(address),
+    name: text(raw.name),
+    title: text(raw.title) ?? "",
+    status: parseStatus(raw.status),
+    activity: text(asRecord(raw.report).msg),
+    since: typeof raw.status_ms === "number" ? raw.status_ms : null,
+    agent: asRecord(raw.program).agent === true,
+    project: text(labels.project),
+    role: text(labels.role),
+    heading: text(labels.title),
+    reported: currentReport(labels, raw.turn),
+    resolved: labels.resolved === "true",
+    declared: parseDeclared(labels.pulls),
+    kit: text(labels.kit)
+  };
+}
+
+// src/review-of.ts
+function layerOf(pull) {
+  const { number, url, title, base, head } = pull;
+  return { number, url, title, state: stageLabel(pull.stage), base, head };
+}
+function reviewOf(thread, tell) {
+  if (!thread.checkout)
+    return null;
+  const open = openPulls(thread.pulls);
+  return {
+    title: thread.title,
+    place: { folder: thread.checkout.folder, machine: machineOf(thread.key) },
+    branch: thread.checkout.branch,
+    layers: open.map(layerOf),
+    opens: leadPull(open)?.number ?? null,
+    sendTo: { terminal: thread.key, command: [tell, thread.key] }
+  };
+}
+
 // src/actions.ts
 var START_TIMEOUT = 180000;
 var SEND_TIMEOUT = 120000;
@@ -271,7 +469,10 @@ function openProjectMenu(project) {
   openOverlay({ mod: MOD, kind: "popup", width: 220, height: 103, props: { part: "project-menu", project } });
 }
 function openReview(thread) {
-  openOverlay({ mod: MOD, kind: "dialog", modal: true, width: 0.92, height: 0.9, props: { part: "review", thread } });
+  const request = reviewOf(thread, kitScript("tell.sh"));
+  if (!request)
+    return;
+  openOverlay({ mod: MOD, kind: "dialog", modal: true, width: 0.92, height: 0.9, props: { part: "review", request } });
 }
 function sendToThread(thread, message) {
   return runProgram(kitScript("tell.sh"), [thread, message], { timeout: SEND_TIMEOUT, name: "tell.sh" });
@@ -372,26 +573,6 @@ function withThread(node, terminal) {
   return { ...node, children: [...children, threadView(terminal)] };
 }
 
-// src/parse.ts
-function isRecord(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-function asRecord(value) {
-  return isRecord(value) ? value : {};
-}
-function text(value) {
-  return typeof value === "string" && value !== "" ? value : null;
-}
-function parseJson(json) {
-  return attemptSync(() => JSON.parse(json));
-}
-function parseRecord(value, parseOne) {
-  if (!isRecord(value))
-    return {};
-  const entries = Object.entries(value).map(([key, entry]) => [key, parseOne(entry)]);
-  return Object.fromEntries(entries.filter((entry) => entry[1] !== undefined));
-}
-
 // src/panel.ts
 var BASE = `mods/${MOD}/layout.json`;
 var APPLIED = `${MOD}.layout`;
@@ -473,119 +654,6 @@ async function syncLayout() {
 // src/snapshot.ts
 import { agents, focused, machines, panes, shared as shared2, spaces, terminals } from "herdr";
 
-// src/pulls.ts
-var STAGE_WORDS = {
-  draft: "draft",
-  review: "in review",
-  changes: "changes requested",
-  landing: "landing",
-  merged: "merged",
-  closed: "closed"
-};
-var PULL_FIELDS = "number,url,state,isDraft,reviewDecision,autoMergeRequest,baseRefName,headRefName,title";
-var MAX_DECLARED = 8;
-var PULL_URL = /^https:\/\/([^/\s]+)\/([^/\s]+)\/([^/\s]+)\/pull\/(\d+)$/;
-function isStage(word) {
-  return typeof word === "string" && word in STAGE_WORDS;
-}
-function stageOf(raw) {
-  if (raw.state === "MERGED")
-    return "merged";
-  if (raw.state === "CLOSED")
-    return "closed";
-  if (raw.isDraft === true)
-    return "draft";
-  if (raw.reviewDecision === "CHANGES_REQUESTED")
-    return "changes";
-  if (raw.reviewDecision === "APPROVED")
-    return "landing";
-  if (raw.reviewDecision === "REVIEW_REQUIRED")
-    return "review";
-  return isRecord(raw.autoMergeRequest) ? "landing" : "review";
-}
-function parsePull(value) {
-  if (!isRecord(value) || typeof value.number !== "number" || typeof value.url !== "string")
-    return null;
-  const title = text(value.title);
-  const base = text(value.base) ?? text(value.baseRefName);
-  const head = text(value.head) ?? text(value.headRefName);
-  if (!title || !base || !head)
-    return null;
-  return {
-    number: value.number,
-    url: value.url,
-    title,
-    stage: isStage(value.stage) ? value.stage : stageOf(value),
-    base,
-    head
-  };
-}
-function parsePulls(value) {
-  return parseRecord(value, (pull) => parsePull(pull) ?? undefined);
-}
-function parseDeclared(label) {
-  if (typeof label !== "string")
-    return [];
-  const urls = label.split(/\s+/).filter((word) => PULL_URL.test(word));
-  return [...new Set(urls)].slice(0, MAX_DECLARED);
-}
-function placeOf(url) {
-  const [, host, owner, name, number] = PULL_URL.exec(url) ?? [];
-  return host && owner && name && number ? { host, owner, name, number: Number(number) } : null;
-}
-function refsOf(terminal, declared) {
-  if (declared.length === 0)
-    return [{ kind: "branch", terminal }];
-  return declared.map((url) => ({ kind: "declared", url }));
-}
-function refKey(ref) {
-  return ref.kind === "declared" ? ref.url : ref.terminal;
-}
-function depth(pull, pulls) {
-  let steps = 0;
-  let below = pulls.find((other) => other.head === pull.base);
-  while (below && steps < pulls.length) {
-    steps++;
-    const { base } = below;
-    below = pulls.find((other) => other.head === base);
-  }
-  return steps;
-}
-function orderStack(pulls) {
-  const depths = new Map(pulls.map((pull) => [pull, depth(pull, pulls)]));
-  return [...pulls].sort((a, b) => (depths.get(a) ?? 0) - (depths.get(b) ?? 0) || a.number - b.number);
-}
-function stackOf(refs, known) {
-  const found = refs.map((ref) => known[refKey(ref)]).filter((pull) => pull !== undefined);
-  return orderStack([...new Map(found.map((pull) => [pull.url, pull])).values()]);
-}
-var LEAD_ORDER = ["review", "changes", "draft", "landing", "merged", "closed"];
-function leadPull(stack) {
-  for (const stage of LEAD_ORDER) {
-    const pull = stack.find((candidate) => candidate.stage === stage);
-    if (pull)
-      return pull;
-  }
-  return null;
-}
-function openPulls(stack) {
-  return stack.filter((pull) => pull.stage !== "merged" && pull.stage !== "closed");
-}
-function stageLabel(stage) {
-  return STAGE_WORDS[stage];
-}
-function stackLabel(stack) {
-  const runs = [];
-  for (const pull of stack) {
-    const last = runs[runs.length - 1];
-    if (last?.stage === pull.stage)
-      last.numbers.push(`#${pull.number}`);
-    else
-      runs.push({ numbers: [`#${pull.number}`], stage: pull.stage });
-  }
-  return runs.length ? runs.map((run) => `${run.numbers.join(" ")} ${STAGE_WORDS[run.stage]}`).join(", ") : null;
-}
-
 // src/scene.ts
 function buildScene(snapshot, order) {
   const projects = orderProjects(projectsOf(snapshot.terminals), order);
@@ -598,38 +666,6 @@ function usualFolder(snapshot, machine) {
   const tabs = new Set(space.tabs.map((tab) => tab.id));
   const live = snapshot.panes.find((pane) => tabs.has(pane.tab) && pane.cwd)?.cwd;
   return live ?? (space.folder || null);
-}
-
-// src/terminal.ts
-function currentReport(labels, turn) {
-  return String(labels["report-turn"]) === String(turn) ? parseReported(labels.state) : null;
-}
-function machineOf(address) {
-  const slash = address.indexOf("/");
-  return slash < 0 ? null : address.slice(0, slash);
-}
-function parseTerminal(raw) {
-  const address = text(raw.address);
-  if (!address || raw.state !== "live")
-    return null;
-  const labels = asRecord(raw.labels);
-  return {
-    address,
-    machine: machineOf(address),
-    name: text(raw.name),
-    title: text(raw.title) ?? "",
-    status: parseStatus(raw.status),
-    activity: text(asRecord(raw.report).msg),
-    since: typeof raw.status_ms === "number" ? raw.status_ms : null,
-    agent: asRecord(raw.program).agent === true,
-    project: text(labels.project),
-    role: text(labels.role),
-    heading: text(labels.title),
-    reported: currentReport(labels, raw.turn),
-    resolved: labels.resolved === "true",
-    declared: parseDeclared(labels.pulls),
-    kit: text(labels.kit)
-  };
 }
 
 // src/views.ts
@@ -1048,7 +1084,8 @@ var LOOK_EVERY = 5000;
 var PULLS_EVERY = 120000;
 var SELECT = Object.fromEntries(Array.from({ length: 9 }, (_, index) => [`select-${index + 1}`, () => selectProject(index)]));
 function reviewOpenThread() {
-  const { thread } = readPanel();
+  const { snapshot, projects } = readScene();
+  const thread = threadAt(snapshot, projects, readPanel().thread);
   if (thread)
     openReview(thread);
 }
@@ -1710,14 +1747,14 @@ function baseRefs(pullBase) {
   const named = pullBase ? [`origin/${pullBase}`, pullBase] : [];
   return [...new Set([...named, ...USUAL_BASES])];
 }
-function reviewRange(pull, branch) {
-  const tip = pull && pull.head !== branch ? pull.head : null;
-  return { bases: baseRefs(pull?.base ?? null), tip };
+function reviewRange(layer, branch) {
+  const tip = layer && layer.head !== branch ? layer.head : null;
+  return { bases: baseRefs(layer?.base ?? null), tip };
 }
-function rangeLabel(pull, branch, base) {
-  if (!branch || base === undefined)
+function rangeLabel(layer, branch, base) {
+  if (base === undefined)
     return null;
-  return `${reviewRange(pull, branch).tip ?? branch} → ${base}`;
+  return `${reviewRange(layer, branch).tip ?? branch} → ${base}`;
 }
 var NO_FILE = "/dev/null";
 var FILE = "diff --git ";
@@ -1945,12 +1982,12 @@ function commentText(comment, index) {
   ].join(`
 `);
 }
-function draftKey(thread, pull) {
-  return pull ? `${thread}#${pull.number}` : thread;
+function draftKey(terminal, layer) {
+  return layer ? `${terminal}#${layer.number}` : terminal;
 }
-function reviewMessage(draft, paths, pull) {
+function reviewMessage(draft, paths, layer) {
   const comments = inOrder(draft.comments, paths);
-  const what = pull ? `pull request #${pull.number} (${pull.url})` : "your branch";
+  const what = layer ? `pull request #${layer.number} (${layer.url})` : "your branch";
   const head = comments.length ? `Review of ${what}: ${count(comments.length, "comment")}.` : `Review of ${what}.`;
   const note = draft.note.trim();
   return [head, ...note ? [note] : [], ...comments.map(commentText)].join(`
@@ -2021,6 +2058,18 @@ function discussionsAt(discussions, anchor) {
   return discussions.filter((discussion) => anchorKey(discussion) === key);
 }
 
+// src/review/deliver.ts
+var SEND_TIMEOUT2 = 120000;
+function deliver(to, message) {
+  if (!to.command)
+    return core(["send", to.terminal, message]);
+  const [program = "", ...args] = to.command;
+  return runProgram(program, [...args, message], {
+    timeout: SEND_TIMEOUT2,
+    name: program.slice(program.lastIndexOf("/") + 1)
+  });
+}
+
 // src/review/reader.ts
 var DIFF_TIMEOUT = 60000;
 var FOLDER = "-";
@@ -2040,37 +2089,54 @@ done
 echo "this repository has no base branch to compare with" >&2
 exit 1`;
 var GITHUB_TIMEOUT = 30000;
-async function inFolder(thread, program, args, timeout) {
-  if (!thread.checkout)
-    return fail("this thread has no folder of its own to review");
-  return runProgram(program, args, { cwd: thread.checkout.folder, on: machineOf(thread.key), timeout });
+var REMOTES_TIMEOUT = 1e4;
+function inFolder(place, program, args, timeout) {
+  return runProgram(program, args, { cwd: place.folder, on: place.machine, timeout });
 }
-function askGitHub(thread, host, query, fields) {
+function askGitHub(place, host, query, fields) {
   const args = ["api", "graphql", "--hostname", host, "-f", `query=${query}`, ...fields];
-  return inFolder(thread, "gh", args, GITHUB_TIMEOUT);
+  return inFolder(place, "gh", args, GITHUB_TIMEOUT);
 }
-async function readBranchDiff(thread, range) {
+async function readWithGit(place, branch, layer) {
+  const range = reviewRange(layer, branch);
   const args = ["-c", DIFF, "sh", range.tip ?? FOLDER, ...range.bases];
-  const printed = await inFolder(thread, "sh", args, DIFF_TIMEOUT);
+  const printed = await inFolder(place, "sh", args, DIFF_TIMEOUT);
   return printed.ok ? ok(parseBranchDiff(printed.value)) : printed;
 }
-async function readDiscussions(thread, pull) {
-  const place = pull && placeOf(pull.url);
-  if (!place)
+async function readFromGitHub(place, layer) {
+  const printed = await inFolder(place, "gh", ["pr", "diff", layer.url, "--color=never"], DIFF_TIMEOUT);
+  return printed.ok ? ok({ base: layer.base, files: parseDiff(printed.value) }) : printed;
+}
+async function holds(place, pull) {
+  const remotes = await inFolder(place, "git", ["remote", "-v"], REMOTES_TIMEOUT);
+  return remotes.ok ? ok(holdsRepository(remotes.value, pull)) : remotes;
+}
+async function readBranchDiff(place, branch, layer) {
+  const pull = layer && placeOf(layer.url);
+  if (!layer || !pull)
+    return readWithGit(place, branch, layer);
+  const own = await holds(place, pull);
+  if (!own.ok)
+    return own;
+  return own.value ? readWithGit(place, branch, layer) : readFromGitHub(place, layer);
+}
+async function readDiscussions(place, layer) {
+  const pull = layer && placeOf(layer.url);
+  if (!pull)
     return ok([]);
-  const fields = [`owner=${place.owner}`, `name=${place.name}`, `number=${place.number}`];
-  const answer = await askGitHub(thread, place.host, DISCUSSIONS_QUERY, fields.flatMap((field) => ["-F", field]));
+  const fields = [`owner=${pull.owner}`, `name=${pull.name}`, `number=${pull.number}`];
+  const answer = await askGitHub(place, pull.host, DISCUSSIONS_QUERY, fields.flatMap((field) => ["-F", field]));
   if (!answer.ok)
     return answer;
   const read = parseJson(answer.value);
   return read.ok ? ok(parseDiscussions(read.value)) : read;
 }
-async function postReply(thread, pull, about, body) {
-  const place = placeOf(pull.url);
-  if (!place)
-    return fail(`${pull.url} is not the URL of a pull request`);
+async function postReply(place, layer, about, body) {
+  const pull = placeOf(layer.url);
+  if (!pull)
+    return fail(`${layer.url} is not the URL of a pull request`);
   const fields = [`discussion=${about.discussion}`, `body=${body}`].flatMap((field) => ["-f", field]);
-  const posted = await askGitHub(thread, place.host, REPLY_MUTATION, fields);
+  const posted = await askGitHub(place, pull.host, REPLY_MUTATION, fields);
   return posted.ok ? posted : fail(`GitHub did not take the reply to @${about.author}: ${posted.error}`);
 }
 
@@ -2710,7 +2776,7 @@ function fileList(colors, props) {
   return v_flex5().w(300).h_full().flex_none().border_r(1).border_color(colors.border).text_size(12).child(filter).child(tree);
 }
 function pullTab(colors, pull, shown, onPick) {
-  return tabFace(colors, `review-pull-${pull.number}`, shown).max_w(340).min_w(0).text_size(11.5).on_click((_event, cx) => onPick(cx)).child(div6().flex_none().font_medium().child(`#${pull.number}`)).child(div6().min_w(0).truncate().child(pull.title)).child(div6().flex_none().text_color(colors.dim).child(stageLabel(pull.stage)));
+  return tabFace(colors, `review-pull-${pull.number}`, shown).max_w(340).min_w(0).text_size(11.5).on_click((_event, cx) => onPick(cx)).child(div6().flex_none().font_medium().child(`#${pull.number}`)).child(div6().min_w(0).truncate().child(pull.title)).child(div6().flex_none().text_color(colors.dim).child(pull.state));
 }
 function pullStrip(colors, props) {
   if (props.choices.length < 2)
@@ -2768,7 +2834,7 @@ var ADDRESS = "Address this comment.";
 
 class ReviewDialog {
   overlay;
-  thread;
+  request;
   field = TextareaState.new({
     placeholder: "Write a comment. Shift-click another line to comment on all the lines between.",
     rows: 4
@@ -2777,7 +2843,7 @@ class ReviewDialog {
   filter = InputState3.new({ placeholder: "Filter files…" });
   scroll = VirtualListScrollHandle.new();
   handle;
-  subject = null;
+  subject;
   diff = null;
   discussions = [];
   round = 0;
@@ -2797,9 +2863,10 @@ class ReviewDialog {
   checked = [];
   ordered = remember2((files, comments, discussions) => inTreeOrder(reviewFiles(files, comments, discussions)), (files, comments, discussions) => [files, JSON.stringify(comments), discussions]);
   treeRows = remember2((files, typed, folded) => fileTree(filterFiles(files, typed), folded));
-  constructor(overlay, thread, cx) {
+  constructor(overlay, request, cx) {
     this.overlay = overlay;
-    this.thread = thread;
+    this.request = request;
+    this.subject = request.layers.find((layer) => layer.number === request.opens) ?? null;
     this.handle = cx.focus_handle();
     this.note = InputState3.new({ placeholder: "A word on the whole branch (optional)" });
     this.note.on("change", (_event, change) => change.notify());
@@ -2813,15 +2880,14 @@ class ReviewDialog {
   render(cx) {
     const colors = readTheme();
     const type = readType();
-    const thread = this.find();
-    if (thread && this.round === 0)
+    if (this.round === 0)
       this.load(cx);
     const draft = readDraft(this.key());
     const files = this.ordered(this.changed(), draft.comments, this.discussions);
     const drawn = this.draw(files, type, cx);
     const open = files.some((entry) => entry.file.path === this.open) ? this.open : fileAt(drawn.starts, 0);
     const shown = files.find((entry) => entry.file.path === open)?.file ?? null;
-    return v_flex6().id("review").size_full().bg(colors.popover).text_color(colors.foreground).track_focus(this.handle).child(this.head(colors, thread)).children(this.strip(colors, thread)).child(h_flex7().flex_1().min_h(0).items_start().child(this.tree(colors, files, drawn, open)).child(this.diffSide(colors, type, drawn, shown))).child(this.foot(colors, thread, draft));
+    return v_flex6().id("review").size_full().bg(colors.popover).text_color(colors.foreground).track_focus(this.handle).child(this.head(colors)).children(this.strip(colors)).child(h_flex7().flex_1().min_h(0).items_start().child(this.tree(colors, files, drawn, open)).child(this.diffSide(colors, type, drawn, shown))).child(this.foot(colors, draft));
   }
   close() {
     if (this.sent)
@@ -2829,26 +2895,22 @@ class ReviewDialog {
     this.keepTyped();
     this.keepNote();
   }
-  find() {
-    const { snapshot, projects } = readScene();
-    return threadAt(snapshot, projects, this.thread);
-  }
   changed() {
     return this.diff?.files ?? NO_FILES;
   }
-  head(colors, thread) {
+  head(colors) {
     return reviewHead(colors, {
-      title: thread?.title ?? "This thread has ended.",
-      range: rangeLabel(this.subject, thread?.checkout?.branch, this.diff?.base),
+      title: this.request.title,
+      range: rangeLabel(this.subject, this.request.branch, this.diff?.base),
       files: this.changed(),
       loading: this.loading,
       onRefresh: (cx) => this.load(cx),
       onClose: () => closeOverlay4(this.overlay)
     });
   }
-  strip(colors, thread) {
+  strip(colors) {
     return pullStrip(colors, {
-      choices: openPulls(thread?.pulls ?? []),
+      choices: this.request.layers,
       shown: this.subject,
       onPick: (pull, cx) => this.turn(pull, cx)
     });
@@ -2863,11 +2925,11 @@ class ReviewDialog {
       onOpen: (path, cx) => this.show(drawn, path, cx)
     });
   }
-  foot(colors, thread, draft) {
+  foot(colors, draft) {
     return reviewFoot(colors, {
       note: this.note,
       error: this.diff ? this.error : null,
-      send: this.sendButton(thread, draft)
+      send: this.sendButton(draft)
     });
   }
   draw(files, type, cx) {
@@ -2876,12 +2938,12 @@ class ReviewDialog {
     return this.drawnOf(files, columns, type);
   }
   key() {
-    return draftKey(this.thread, this.subject);
+    return draftKey(this.request.sendTo.terminal, this.subject);
   }
-  turnTo(pull) {
+  turnTo(layer) {
     this.keepTyped();
     this.keepNote();
-    this.subject = pull;
+    this.subject = layer;
     this.diff = null;
     this.discussions = [];
     this.open = null;
@@ -2892,10 +2954,10 @@ class ReviewDialog {
     this.field.set_value("");
     this.note.set_value(readDraft(this.key()).note);
   }
-  turn(pull, cx) {
-    if (pull.url === this.subject?.url)
+  turn(layer, cx) {
+    if (layer.url === this.subject?.url)
       return;
-    this.turnTo(pull);
+    this.turnTo(layer);
     this.load(cx);
   }
   emptyText() {
@@ -2973,13 +3035,13 @@ class ReviewDialog {
       return "Send review";
     return replies > 0 ? `Send review · ${comments} · ${replies} to GitHub` : `Send review · ${comments}`;
   }
-  sendButton(thread, draft) {
+  sendButton(draft) {
     const empty = isEmpty(withNote(draft, this.note.value()));
     return {
       id: "review-send",
       label: this.sendLabel(draft),
       primary: true,
-      disabled: empty || this.sending || !thread,
+      disabled: empty || this.sending,
       onClick: (cx) => this.send(cx)
     };
   }
@@ -3035,13 +3097,8 @@ class ReviewDialog {
     cx.notify();
   }
   load(cx) {
-    const thread = this.find();
-    if (!thread)
-      return;
-    if (this.subject === null)
-      this.turnTo(leadPull(openPulls(thread.pulls)));
     const { subject } = this;
-    const range = reviewRange(subject, thread.checkout?.branch ?? "");
+    const { place, branch } = this.request;
     const round = ++this.round;
     const latest = () => this.round === round;
     this.loading = true;
@@ -3049,8 +3106,8 @@ class ReviewDialog {
     cx.spawn(async (task) => {
       const show = () => task.notify();
       await Promise.all([
-        this.read(() => readBranchDiff(thread, range), (diff) => this.diff = diff, latest).then(show),
-        this.read(() => readDiscussions(thread, subject), (discussions) => this.discussions = discussions, latest).then(show)
+        this.read(() => readBranchDiff(place, branch, subject), (diff) => this.diff = diff, latest).then(show),
+        this.read(() => readDiscussions(place, subject), (discussions) => this.discussions = discussions, latest).then(show)
       ]);
       if (latest())
         this.loading = false;
@@ -3152,23 +3209,23 @@ class ReviewDialog {
     this.field.set_value(ADDRESS);
     this.keepComment(cx, "none");
   }
-  async postReplies(thread, key, pull) {
+  async postReplies(key, layer) {
     for (const comment of duePosts(readDraft(key))) {
-      if (!comment.about || !pull)
+      if (!comment.about || !layer)
         continue;
-      const posted = await postReply(thread, pull, comment.about, comment.body);
+      const posted = await postReply(this.request.place, layer, comment.about, comment.body);
       if (!posted.ok)
         return posted;
       saveDraft(key, withPosted(readDraft(key), comment));
     }
     return DONE;
   }
-  async deliver(thread, key, pull, paths) {
-    const posted = await this.postReplies(thread, key, pull);
+  async deliver(key, layer, paths) {
+    const posted = await this.postReplies(key, layer);
     if (!posted.ok) {
       return fail(`${posted.error}. Nothing went to the thread: send again, or keep that answer for the thread only.`);
     }
-    return sendToThread(this.thread, reviewMessage(readDraft(key), paths, pull));
+    return deliver(this.request.sendTo, reviewMessage(readDraft(key), paths, layer));
   }
   removeComment(anchor, cx) {
     saveDraft(this.key(), withoutComment(readDraft(this.key()), anchor));
@@ -3185,16 +3242,15 @@ class ReviewDialog {
       return;
     this.keepTyped();
     this.keepNote();
-    const thread = this.find();
     const key = this.key();
     const { subject } = this;
-    if (!thread || isEmpty(readDraft(key)))
+    if (isEmpty(readDraft(key)))
       return;
     const paths = this.changed().map((file) => file.path);
     this.sending = true;
     this.error = null;
     cx.spawn(async (task) => {
-      const delivered = await settle(() => this.deliver(thread, key, subject, paths));
+      const delivered = await settle(() => this.deliver(key, subject, paths));
       if (delivered.ok) {
         this.sent = true;
         saveDraft(key, NO_DRAFT);
@@ -3207,6 +3263,48 @@ class ReviewDialog {
     });
     cx.notify();
   }
+}
+
+// src/review/request.ts
+function parseLayer(value) {
+  if (!isRecord(value) || typeof value.number !== "number")
+    return null;
+  const url = text(value.url);
+  const title = text(value.title);
+  const state = text(value.state);
+  const base = text(value.base);
+  const head = text(value.head);
+  if (!url || !isPullUrl(url) || !title || !state || !base || !head)
+    return null;
+  return { number: value.number, url, title, state, base, head };
+}
+function parseStrings(value) {
+  if (!Array.isArray(value) || value.length === 0)
+    return null;
+  const strings = value.filter((word) => typeof word === "string" && word !== "");
+  return strings.length === value.length ? strings : null;
+}
+function parseRecipient(value) {
+  const raw = asRecord(value);
+  const terminal = text(raw.terminal);
+  return terminal ? { terminal, command: parseStrings(raw.command) } : null;
+}
+function parsePlace(value) {
+  const raw = asRecord(value);
+  const folder = text(raw.folder);
+  return folder?.startsWith("/") ? { folder, machine: text(raw.machine) } : null;
+}
+function parseRequest(value) {
+  const raw = asRecord(value);
+  const title = text(raw.title);
+  const place = parsePlace(raw.place);
+  const branch = text(raw.branch);
+  const sendTo = parseRecipient(raw.sendTo);
+  if (!title || !place || !branch || !sendTo)
+    return null;
+  const layers = Array.isArray(raw.layers) ? raw.layers.map(parseLayer).filter((layer) => layer !== null) : [];
+  const opens = typeof raw.opens === "number" ? raw.opens : null;
+  return { title, place, branch, layers, opens, sendTo };
 }
 
 // src/parts/thread-head.ts
@@ -3234,7 +3332,7 @@ function workButtons(colors, thread) {
     tip: "Review its branch",
     icon: REVIEW_ICON,
     raised: true,
-    onClick: () => openReview(thread.key)
+    onClick: () => openReview(thread)
   });
   const pull = leadPull(thread.pulls);
   const link = pull ? [
@@ -3381,7 +3479,7 @@ function readGiven() {
     part: text(given.part) ?? MOD,
     overlay: text(given.overlay),
     project: text(given.project),
-    thread: text(given.thread)
+    request: parseRequest(given.request)
   };
 }
 function need(value, what) {
@@ -3402,7 +3500,7 @@ var PARTS = {
   "new-project": (given, cx) => new NewProjectDialog(need(given.overlay, "its overlay"), cx),
   "rename-project": (given, cx) => new RenameProjectDialog(need(given.overlay, "its overlay"), need(given.project, "a project"), cx),
   "project-menu": (given) => new ProjectMenu(need(given.overlay, "its overlay"), need(given.project, "a project")),
-  review: (given, cx) => new ReviewDialog(need(given.overlay, "its overlay"), need(given.thread, "a thread"), cx)
+  review: (given, cx) => new ReviewDialog(need(given.overlay, "its overlay"), need(given.request, "what to review"), cx)
 };
 function createPart(given, cx) {
   const factory = PARTS[given.part];

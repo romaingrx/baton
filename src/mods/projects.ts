@@ -14,6 +14,7 @@ import { ProjectList } from "../parts/project-list";
 import { ProjectMenu } from "../parts/project-menu";
 import { RenameProjectDialog } from "../parts/rename-project";
 import { ReviewDialog } from "../parts/review";
+import { parseRequest, type ReviewRequest } from "../review/request";
 import { threadHead } from "../parts/thread-head";
 import { ThreadPanel } from "../parts/thread-panel";
 import { topBar } from "../parts/top-bar";
@@ -25,8 +26,8 @@ interface Given {
   readonly overlay: string | null;
   /** The project a menu or a dialog is about. */
   readonly project: string | null;
-  /** The thread a review is of, by its terminal's address. */
-  readonly thread: string | null;
+  /** What a review is of. */
+  readonly request: ReviewRequest | null;
 }
 
 type Factory = (given: Given, cx: AsyncContext) => Part;
@@ -37,7 +38,7 @@ function readGiven(): Given {
     part: text(given.part) ?? MOD,
     overlay: text(given.overlay),
     project: text(given.project),
-    thread: text(given.thread),
+    request: parseRequest(given.request),
   };
 }
 
@@ -62,7 +63,7 @@ const PARTS: Readonly<Record<string, Factory>> = {
   "rename-project": (given, cx) =>
     new RenameProjectDialog(need(given.overlay, "its overlay"), need(given.project, "a project"), cx),
   "project-menu": (given) => new ProjectMenu(need(given.overlay, "its overlay"), need(given.project, "a project")),
-  review: (given, cx) => new ReviewDialog(need(given.overlay, "its overlay"), need(given.thread, "a thread"), cx),
+  review: (given, cx) => new ReviewDialog(need(given.overlay, "its overlay"), need(given.request, "what to review"), cx),
 };
 
 function createPart(given: Given, cx: AsyncContext): Part {
