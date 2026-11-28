@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Install the layouts and the mods of this repository into the Herdr app's
-# folder. A mod is a link to this clone, so `git pull` here updates it. What is
-# in place already is left as it is: a second run changes nothing.
+# folder. A mod is a link to this clone, so a change of the clone changes it:
+# update.sh moves the clone to a release. What is in place already is left as
+# it is: a second run changes nothing.
 set -euo pipefail
 shopt -s nullglob
 
@@ -11,7 +12,7 @@ usage: install.sh [--relink] [--reload]
   --relink  point a mod's link that leads to another folder to this clone.
             Without it, such a link stops the install. A folder that is no
             link is never replaced.
-  --reload  make Herdr load each mod again, after a `git pull` or a build.
+  --reload  make Herdr load each mod again, after an update or a build.
             Herdr sees a change behind a linked mod folder only when the link
             itself changes.
 EOF

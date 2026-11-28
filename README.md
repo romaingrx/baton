@@ -71,13 +71,17 @@ running while your computer is off.
    git clone https://github.com/romaingrx/baton.git
    cd baton
    ```
-2. Run the install script.
+2. Move the clone to the newest release, and install it.
    ```sh
-   ./install.sh
+   ./update.sh
    ```
-   The script links `mods/projects` into `~/.config/herdr-app/mods`. It copies
+   A release is a tag such as `v0.1.0`. The branch `main` can hold work that no
+   release has yet. `update.sh` checks out the release with the highest number
+   that the repository has, then runs `install.sh`. That script links
+   `mods/projects` into `~/.config/herdr-app/mods` and copies
    `layouts/projects.json` into `~/.config/herdr-app/layouts` when no such file
-   is there. It changes no other file.
+   is there. It changes no other file. While Baton has no release,
+   `update.sh` installs what the clone holds.
 3. Show the layout.
    ```sh
    herdr-app do layout.switch '{"name":"projects"}'
@@ -89,11 +93,17 @@ running while your computer is off.
 Without the script, copy `mods/projects` to `~/.config/herdr-app/mods/projects`
 and `layouts/projects.json` to `~/.config/herdr-app/layouts/projects.json`.
 
-A second run of the script changes nothing that is in place.
+A second run of `install.sh` changes nothing that is in place.
 
-**Update:** run `git pull`, then `./install.sh --reload`. Herdr sees a change
-behind a linked folder only when the link changes, and `--reload` touches the
-link.
+**Update:** run `./update.sh` again. It gets the newest release and makes Herdr
+load it. Herdr sees a change behind a linked folder only when the link
+changes: `install.sh --reload` touches the link, and `update.sh` runs it.
+
+- It refuses a clone with a change to a file of Baton, or with a commit that
+  is on no branch. A file that git does not track is in no one's way.
+- If the install of the release fails, the clone goes back to where it was.
+- After an update the clone is on a tag and on no branch: do not `git pull`
+  there.
 
 **Move the clone:** run `./install.sh --relink` in its new folder. Without
 `--relink`, a link that leads to another folder stops the install. The script
@@ -229,6 +239,19 @@ bun run reload    # install.sh --reload: make Herdr load the mods again
   the machine. The other steps do not.
 - `bun run build` changes no file outside the clone. It is safe in a second
   clone or a worktree.
+- Work in a second clone or a worktree, not in the clone that the app runs: a
+  new project copies the kit of that clone to a machine with live sessions.
+  To try the work in the app, run `./install.sh --relink --reload` there. Run
+  the same in the first clone to go back.
+- `main` takes a change only through a pull request whose checks pass. A
+  release is a tag `v<number>` on a commit of `main`, with digits and dots
+  only. `update.sh` gives a person the one with the highest number, and takes
+  no other tag for a release:
+  ```sh
+  git fetch origin
+  git tag v0.2.0 origin/main
+  git push origin v0.2.0
+  ```
 - Commit `mods/projects/main.js` with the source that built it. A check on each
   pull request builds it again and compares. Git shows no diff of it and does
   not merge it: after a conflict, run `bun run bundle`.
