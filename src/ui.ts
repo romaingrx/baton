@@ -85,6 +85,46 @@ export function toneLine(colors: Theme, strong: string | null, rest: string | nu
   return optional(line, rest, (el, text) => el.child(fitted(strong === null ? text : `· ${text}`, colors.muted)));
 }
 
+/** The spinner of work under way, as Herdr's own agent list draws it. */
+export function spinner(colors: Theme, size: number): Element {
+  return svg(chromeIcon("spinner")).size(size).flex_none().text_color(colors.working).spin(900);
+}
+
+/** A count in a pill: on a fill, or in an outline for one that is quieter. */
+export function countPill(colors: Theme, amount: number, fill: Color | null): Element {
+  const face = div().px(5).h(16).flex().flex_none().items_center().rounded(8).text_size(TEXT.badge).font_semibold();
+  const toned = fill
+    ? face.bg(fill).text_color(colors.background)
+    : face.border_1().border_color(colors.input).text_color(colors.muted);
+  return toned.child(String(amount));
+}
+
+/** A tab of a strip: lit while it is the one on show. */
+export function tabFace(colors: Theme, id: string, active: boolean): Element {
+  return h_flex()
+    .id(id)
+    .h(26)
+    .px(10)
+    .gap(6)
+    .items_center()
+    .rounded(7)
+    .cursor_pointer()
+    .when(active, (el) => el.bg(colors.selected))
+    .text_color(active ? colors.foreground : colors.muted)
+    .hover((style) => style.bg(colors.hover));
+}
+
+/** The face of a field the person types in. The caller gives its size. */
+export function fieldFace(colors: Theme, field: Element, invalid = false): Element {
+  return field
+    .rounded(8)
+    .border_1()
+    .border_color(invalid ? colors.blocked : colors.input)
+    .bg(colors.background)
+    .text_size(12.8)
+    .text_color(colors.foreground);
+}
+
 /** The glyph of a review: on the button that opens one, and on a thread that is ready for one. */
 export const REVIEW_ICON = chromeIcon("git-compare");
 
@@ -95,7 +135,7 @@ export const REVIEW_ICON = chromeIcon("git-compare");
  */
 export function statusMark(colors: Theme, status: Status | null): Element {
   if (status === null) return markBox();
-  if (status === "working") return markBox(svg(chromeIcon("spinner")).size(12).text_color(colors.working).spin(900));
+  if (status === "working") return markBox(spinner(colors, 12));
   if (status === "blocked") {
     return markBox()
       .rounded(4)
@@ -255,6 +295,14 @@ export function textButton(colors: Theme, button: TextButton): Element {
     .cursor_pointer()
     .hover((style) => style.opacity(0.88))
     .on_click((_event, cx) => button.onClick(cx));
+}
+
+/** Buttons in a row, at its right end. */
+export function buttonRow(colors: Theme, buttons: readonly TextButton[]): Element {
+  return h_flex()
+    .gap(8)
+    .justify_end()
+    .children(buttons.map((button) => textButton(colors, button)));
 }
 
 export interface MenuItem {

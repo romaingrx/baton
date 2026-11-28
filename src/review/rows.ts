@@ -1,3 +1,4 @@
+import { count } from "../text";
 import type { DiffFile, DiffLine, Hunk } from "./diff";
 import type { Discussion, Remark } from "./discussions";
 import { anchorKey, anchorOf, linesOf, type Anchor, type Comment, type Posting, type Span } from "./draft";
@@ -171,9 +172,6 @@ function discussionCard(discussion: Discussion, index: number, columns: number, 
   };
 }
 
-/** The lines of the branch's file that a hunk shows, from its `@@` line: the first one, and how many. */
-const NEW_SIDE = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))?/;
-
 /**
  * How many lines that the branch did not change lie over each hunk: from the
  * top of the file for the first one, from the hunk above for the others. The
@@ -182,11 +180,11 @@ const NEW_SIDE = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))?/;
 export function unchangedBefore(hunks: readonly Hunk[]): number[] {
   let next = 1;
   return hunks.map((hunk) => {
-    const [, start = "1", count = "1"] = NEW_SIDE.exec(hunk.header) ?? [];
+    const { start, size } = hunk.now;
     // A hunk that only removes lines names the line over it.
-    const first = Number(count) === 0 ? Number(start) + 1 : Number(start);
+    const first = size === 0 ? start + 1 : start;
     const gap = Math.max(0, first - next);
-    next = first + Number(count);
+    next = first + size;
     return gap;
   });
 }
@@ -225,7 +223,7 @@ function staleCards(entry: ReviewFile, columns: number): Card[] {
 /** The row that stands for the unchanged lines over a hunk. None for a hunk with no such line over it. */
 function gapRows(path: string, index: number, gap: number): Row[] {
   if (gap <= 0) return [];
-  return [{ kind: "hunk", key: `hunk:${path}:${index}`, text: `${gap} unchanged line${gap === 1 ? "" : "s"}` }];
+  return [{ kind: "hunk", key: `hunk:${path}:${index}`, text: count(gap, "unchanged line") }];
 }
 
 /** The rows of some lines of a file, each with its cards under it. No line is marked yet. */

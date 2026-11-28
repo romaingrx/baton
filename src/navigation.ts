@@ -1,8 +1,8 @@
-import { run, setShared } from "herdr";
+import { setShared } from "herdr";
 import { reportFailure } from "./actions";
-import { selectPanel, showThreadInPanel } from "./panel";
+import { focusTerminal, selectPanel, showThreadInPanel } from "./panel";
 import { moveProject, type Project } from "./projects";
-import { settleSync } from "./result";
+import { settleSync, type Outcome } from "./result";
 import type { Scene } from "./scene";
 import { ORDER, readScene, readViews, VIEWS } from "./snapshot";
 import { projectHome, projectThreads, threadAt, type Thread } from "./threads";
@@ -16,8 +16,9 @@ function remember(project: string | undefined, thread: string | null): void {
   setShared(VIEWS, withView(views, project, thread));
 }
 
-function focusTerminal(terminal: string): void {
-  run("pane.focus", { terminal });
+/** Tells the person when a change of what the window shows fails. */
+export function reportView(outcome: Outcome): void {
+  reportFailure("Could not change what the window shows", outcome);
 }
 
 function showInPanel(terminal: string, focus: boolean): void {
@@ -30,7 +31,7 @@ function showInPanel(terminal: string, focus: boolean): void {
 /** Opens a thread where it shows. One that opens in the panel is what its project has open from then on. */
 export function openThread(thread: Thread): void {
   if (thread.opens === "pane") {
-    focusTerminal(thread.key);
+    reportView(focusTerminal(thread.key));
     return;
   }
   remember(thread.project, thread.key);
@@ -40,7 +41,7 @@ export function openThread(thread: Thread): void {
 /** Goes back to the list of threads, and remembers that for the project on show. */
 export function showThreadList(): void {
   remember(readScene().shown?.name, null);
-  selectPanel("threads");
+  reportView(selectPanel("threads"));
 }
 
 /**
@@ -62,8 +63,8 @@ export function openProject(scene: Scene, project: Project): void {
     return;
   }
   if (thread) showInPanel(thread, false);
-  else selectPanel("threads");
-  focusTerminal(home);
+  else reportView(selectPanel("threads"));
+  reportView(focusTerminal(home));
 }
 
 /** Puts a dragged project where it was dropped. */
@@ -105,7 +106,7 @@ export function openNextWait(): void {
     return;
   }
   const home = projectHome(scene.snapshot, project);
-  if (home && thread.opens === "panel") focusTerminal(home);
+  if (home && thread.opens === "panel") reportView(focusTerminal(home));
   openThread(thread);
 }
 

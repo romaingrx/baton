@@ -7,6 +7,7 @@ import { syncLayout } from "../panel";
 import { leadOf, type Project } from "../projects";
 import { threadRow } from "../rows";
 import { readScene } from "../snapshot";
+import { isWaiting } from "../status";
 import { agentOrder, groupThreads, projectThreads, type Thread, type ThreadGroup } from "../threads";
 import { heading, readTheme, TEXT, type Theme } from "../ui";
 import type { Part } from "./part";
@@ -17,7 +18,8 @@ const AGE_REFRESH = 60_000;
 /** What the panel says in place of a list that has no thread. */
 function emptyText(shown: Project | null): string {
   if (!shown) return "Pick a project on the left.";
-  if (leadOf(shown)?.status === "blocked") return "No thread yet. The orchestrator waits on you, in the middle.";
+  const lead = leadOf(shown);
+  if (lead && isWaiting(lead)) return "No thread yet. The orchestrator waits on you, in the middle.";
   return "No thread yet. Ask the orchestrator for some work.";
 }
 

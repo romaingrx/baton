@@ -1,4 +1,4 @@
-import { groupOf } from "./status";
+import { isWaiting } from "./status";
 import type { Terminal } from "./terminal";
 
 export const ORCHESTRATOR = "orchestrator";
@@ -34,16 +34,12 @@ export function threadsOf(project: Project): Terminal[] {
 
 /** How many of the project's threads wait on the person. */
 export function waitingOn(project: Project): number {
-  return threadsOf(project).filter((member) => groupOf(member.status, member.resolved) === "waiting").length;
-}
-
-export function isProjectName(name: string): boolean {
-  return NAME.test(name);
+  return threadsOf(project).filter(isWaiting).length;
 }
 
 /** What is wrong with a name for a project, given the names the other projects have. */
 export function nameProblem(name: string, others: readonly string[]): string | null {
-  if (!isProjectName(name)) return NAME_RULE;
+  if (!NAME.test(name)) return NAME_RULE;
   return others.includes(name) ? `A project named ${name} exists already.` : null;
 }
 

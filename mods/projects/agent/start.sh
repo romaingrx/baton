@@ -154,7 +154,7 @@ run_args=(run --json --bg --keep --name "$name" --cwd "$cwd" --label "project=$p
 if [[ $role == thread ]]; then
   # A thread outlives a restart of its orchestrator. Its tab is in its orchestrator's space, so
   # Herdr's own rename and close work on it.
-  run_args+=(--outlive-parent --label "task=$task" --label "title=$title")
+  run_args+=(--outlive-parent --label "title=$title")
   space=$(hc get "$lead" --json | jq -r '.labels["herdr.space"] // empty')
   if there git rev-parse --git-dir </dev/null >/dev/null 2>&1; then
     claude_args+=(--worktree "$name")

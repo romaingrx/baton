@@ -1,11 +1,11 @@
-import { div, type Element } from "gpui-kit";
+import type { Element } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { THREAD } from "../layout-tree";
-import { showThreadList } from "../navigation";
+import { reportView, showThreadList } from "../navigation";
 import { readPanel, selectPanel, type Panel } from "../panel";
 import { waitingOn } from "../projects";
 import { readScene } from "../snapshot";
-import { readTheme, TEXT, type Theme } from "../ui";
+import { countPill, readTheme, tabFace, TEXT, type Theme } from "../ui";
 import type { Part } from "./part";
 
 interface Tab {
@@ -27,40 +27,16 @@ function isActive(tab: Tab, active: string | null): boolean {
 /** Threads shows the list again, which the project remembers; the other tabs only switch. */
 function open(tab: Tab): void {
   if (tab.id === "threads") showThreadList();
-  else selectPanel(tab.id);
-}
-
-function badge(colors: Theme, count: number): Element {
-  return div()
-    .px(5)
-    .h(16)
-    .flex()
-    .items_center()
-    .rounded(8)
-    .bg(colors.blocked)
-    .text_size(TEXT.badge)
-    .font_semibold()
-    .text_color(colors.background)
-    .child(String(count));
+  else reportView(selectPanel(tab.id));
 }
 
 function tabButton(colors: Theme, tab: Tab, active: boolean, count: number, onClick: () => void): Element {
-  return h_flex()
-    .id(`panel-tab-${tab.id}`)
-    .h(26)
-    .px(10)
-    .gap(6)
+  return tabFace(colors, `panel-tab-${tab.id}`, active)
     .flex_none()
-    .items_center()
-    .rounded(7)
     .text_size(TEXT.label)
-    .cursor_pointer()
-    .when(active, (el) => el.bg(colors.selected))
-    .text_color(active ? colors.foreground : colors.muted)
-    .hover((style) => style.bg(colors.hover))
     .on_click(onClick)
     .child(tab.label)
-    .when(count > 0, (el) => el.child(badge(colors, count)));
+    .when(count > 0, (el) => el.child(countPill(colors, count, colors.blocked)));
 }
 
 /** The tab strip over the right panel. */

@@ -1,8 +1,9 @@
 import { setShared, shared } from "herdr";
+import { MOD } from "../mod";
 import { NO_DRAFT, parseDrafts, withDraft, type Draft } from "./draft";
 
 /** The shared key of the reviews the person writes: they outlive the review's dialog and the app. */
-const REVIEWS = "projects.reviews";
+const REVIEWS = `${MOD}.reviews`;
 
 /** The draft at a key that `draftKey` made. */
 export function readDraft(key: string): Draft {

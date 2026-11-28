@@ -13,8 +13,8 @@ export interface DiffLine {
 }
 
 export interface Hunk {
-  /** The `@@` line that opens it. */
-  readonly header: string;
+  /** Where it starts in the branch's file, and how many lines of that file it shows. */
+  readonly now: { readonly start: number; readonly size: number };
   readonly lines: readonly DiffLine[];
 }
 
@@ -91,7 +91,7 @@ interface OpenFile {
   from: string | null;
   change: Change;
   binary: boolean;
-  hunks: { header: string; lines: DiffLine[] }[];
+  hunks: { now: Hunk["now"]; lines: DiffLine[] }[];
 }
 
 /** Where the open hunk stands: the number of its next line on each side, and how many lines it still has there. */
@@ -133,14 +133,15 @@ function readHeader(file: OpenFile, line: string): void {
 }
 
 /** Opens a hunk at its `@@` line. A side without a count has one line. */
-function openHunk(file: OpenFile, line: string, sizes: RegExpExecArray): Cursor {
-  file.hunks.push({ header: line, lines: [] });
-  return {
+function openHunk(file: OpenFile, sizes: RegExpExecArray): Cursor {
+  const at = {
     old: Number(sizes[1]),
     oldLeft: Number(sizes[2] ?? 1),
     now: Number(sizes[3]),
     nowLeft: Number(sizes[4] ?? 1),
   };
+  file.hunks.push({ now: { start: at.now, size: at.nowLeft }, lines: [] });
+  return at;
 }
 
 /** Reads one line of the open hunk. `\ No newline at end of file` is no line of the file. */
@@ -187,7 +188,7 @@ export function parseDiff(text: string): DiffFile[] {
     const sizes = HUNK.exec(line);
     if (hunk && (at.oldLeft > 0 || at.nowLeft > 0)) readLine(hunk.lines, line, at);
     else if (line.startsWith(FILE)) files.push(openFile(line));
-    else if (file && sizes) at = openHunk(file, line, sizes);
+    else if (file && sizes) at = openHunk(file, sizes);
     else if (file) readHeader(file, line);
   }
   return files.map(closeFile);

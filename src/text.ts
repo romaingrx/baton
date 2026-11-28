@@ -7,3 +7,8 @@ export function stripGlyph(text: string): string {
 export function joinParts(parts: readonly (string | null)[]): string | null {
   return parts.filter((part) => part !== null).join(" · ") || null;
 }
+
+/** An amount with its noun: "1 thread", "3 threads". */
+export function count(amount: number, noun: string): string {
+  return `${amount} ${noun}${amount === 1 ? "" : "s"}`;
+}

@@ -17,7 +17,7 @@ export interface Terminal {
   readonly agent: boolean;
   readonly project: string | null;
   readonly role: string | null;
-  /** The thread's name for the person: its `title` label, else its `task` label. */
+  /** The thread's name for the person: its `title` label. */
   readonly heading: string | null;
   readonly reported: Reported | null;
   /** Put away by the person or the orchestrator. */
@@ -59,7 +59,7 @@ export function parseTerminal(raw: Raw): Terminal | null {
     agent: asRecord(raw.program).agent === true,
     project: text(labels.project),
     role: text(labels.role),
-    heading: text(labels.title) ?? text(labels.task),
+    heading: text(labels.title),
     reported: currentReport(labels, raw.turn),
     resolved: labels.resolved === "true",
     declared: parseDeclared(labels.pulls),
