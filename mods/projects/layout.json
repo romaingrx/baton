@@ -2,7 +2,7 @@
   "id": "root",
   "type": "row",
   "titlebar": "none",
-  "traffic_lights": [12, 16],
+  "traffic_lights": [12, 13],
   "background": "canvas",
   "terminal_padding": [14, 12],
   "divider": { "width": 1, "color": "border" },
@@ -11,15 +11,15 @@
       "id": "sidebar",
       "type": "column",
       "size": { "px": 250 },
-      "min": 180,
-      "max": 420,
+      "min": 200,
+      "max": 320,
       "background": "chrome",
       "resizable": false,
       "children": [
         {
           "id": "sidebar-top",
           "type": "block",
-          "size": { "px": 46 },
+          "size": { "px": 40 },
           "window_drag": true,
           "content": { "mod": "projects", "props": { "part": "top" } }
         },
@@ -37,6 +37,13 @@
       "resizable": false,
       "children": [
         {
+          "id": "work-head",
+          "type": "block",
+          "size": { "px": 40 },
+          "window_drag": true,
+          "content": { "mod": "projects", "props": { "part": "project-head" } }
+        },
+        {
           "id": "main",
           "type": "block",
           "padding": 8,
@@ -44,7 +51,7 @@
             "tab": "active",
             "pane": {
               "gap": 8,
-              "radius": 10,
+              "radius": 8,
               "background": "background",
               "lone": true,
               "border": { "width": 1, "color": "border" },
@@ -64,7 +71,7 @@
       "id": "panel",
       "type": "column",
       "size": { "weight": 2 },
-      "min": 300,
+      "min": 360,
       "background": "chrome",
       "resizable": false,
       "children": [

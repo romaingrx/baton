@@ -2,9 +2,9 @@ import type { AgentInfo, PaneInfo, SpaceInfo, Status, TabInfo } from "herdr";
 import { sessionKit } from "./kit";
 import { leadOf, LOCAL, threadsOf, type Project } from "./projects";
 import { leadPull, refsOf, stackLabel, stackOf, type PullRef, type Pulls, type Stack } from "./pulls";
-import { GROUPS, groupOf, isBusy, type Group } from "./status";
+import { GROUPS, groupLabel, groupOf, isBusy, type Group } from "./status";
 import { machineOf, type Terminal } from "./terminal";
-import { stripGlyph } from "./text";
+import { joinParts, stripGlyph } from "./text";
 import { age } from "./time";
 
 /** What the app reports, read once per render. */
@@ -160,10 +160,26 @@ export function threadGroup(thread: Thread): Group {
   return groupOf(thread.status, thread.resolved, leadPull(thread.pulls)?.stage);
 }
 
-/** Where a thread runs, a kit that is not the mod's, its pull requests, then how long it has been in its state. */
-export function threadMeta(thread: Thread, now: number): string {
-  const since = thread.since === null ? null : age(now - thread.since);
-  return [thread.aside, thread.kit, stackLabel(thread.pulls), since].filter((part) => part !== null).join(" · ");
+/** How long a thread has been in its state. */
+export function threadAge(thread: Thread, now: number): string | null {
+  return thread.since === null ? null : age(now - thread.since);
+}
+
+/** The line under a thread's title: where it runs, a kit that is not the mod's, and its pull requests. */
+export function threadDetail(thread: Thread): string | null {
+  return joinParts([thread.aside, thread.kit, stackLabel(thread.pulls)]);
+}
+
+/** A thread's state, for a place that shows one thread. */
+export interface ThreadSummary {
+  /** Whose move it is, in words. */
+  readonly state: string;
+  /** For how long, then the line under its title. */
+  readonly rest: string | null;
+}
+
+export function threadSummary(thread: Thread, now: number): ThreadSummary {
+  return { state: groupLabel(threadGroup(thread)), rest: joinParts([threadAge(thread, now), threadDetail(thread)]) };
 }
 
 /** The threads of a project. Its orchestrator is not one of them: it is the project's own session. */
@@ -199,9 +215,14 @@ export function projectThreads(snapshot: Snapshot, project: Project): Thread[] {
   });
 }
 
+/** The project that a terminal is a session of. */
+function ownerOf(projects: readonly Project[], address: string | null): Project | undefined {
+  return projects.find((project) => project.members.some((member) => member.address === address));
+}
+
 /** The thread of a terminal, whatever project is on show. Undefined for a terminal that is no thread. */
 export function threadAt(snapshot: Snapshot, projects: readonly Project[], address: string | null): Thread | undefined {
-  const owner = projects.find((project) => project.members.some((member) => member.address === address));
+  const owner = ownerOf(projects, address);
   return owner && projectThreads(snapshot, owner).find((thread) => thread.key === address);
 }
 
@@ -209,6 +230,30 @@ export function threadAt(snapshot: Snapshot, projects: readonly Project[], addre
 export function projectHome(snapshot: Snapshot, project: Project): string | null {
   const seated = seats(snapshot);
   return project.members.find((member) => seated.has(member.address))?.address ?? null;
+}
+
+/** A session as the header over the middle of the window names it. */
+export interface MiddleSession {
+  readonly project: string;
+  /** "Orchestrator", or the title of a thread. */
+  readonly title: string;
+  readonly status: Status | null;
+}
+
+/**
+ * The session that the middle of the window shows: the one that leads the
+ * shown tab. Null when that tab shows no session of a project. The keyboard
+ * can be elsewhere, on a thread in the panel, also one of another project.
+ */
+export function middleSession(snapshot: Snapshot, projects: readonly Project[]): MiddleSession | null {
+  const tab = snapshot.spaces.find((space) => space.active)?.tabs.find((candidate) => candidate.active);
+  const address = (tab && leadPanes(snapshot.panes).get(tab.id)?.terminal) ?? null;
+  const owner = ownerOf(projects, address);
+  if (!owner) return null;
+  const lead = leadOf(owner);
+  if (lead?.address === address) return { project: owner.name, title: "Orchestrator", status: lead.status };
+  const thread = projectThreads(snapshot, owner).find((candidate) => candidate.key === address);
+  return thread ? { project: owner.name, title: thread.title, status: thread.status } : null;
 }
 
 /** Where a project's sessions are, for ending it. */
@@ -241,7 +286,7 @@ export function longestFirst(a: { readonly since: number | null }, b: { readonly
   return (a.since ?? Number.POSITIVE_INFINITY) - (b.since ?? Number.POSITIVE_INFINITY);
 }
 
-/** The groups whose threads are the person's to act on: they are a queue. */
+/** The groups whose threads the person takes in the order they came: they are a queue. */
 const QUEUES: readonly Group[] = ["review", "waiting", "finished"];
 
 /** The groups that have threads, in the order a person acts on them. */

@@ -11,32 +11,48 @@ move it is.
 ## What you see
 
 Three columns, left to right, each as high as the window. A line of 1px in the
-theme's `border` color divides them. The window has no title bar.
+theme's `border` color divides them. The window has no title bar. Each column
+starts with a strip of 40px, so that what is under the three strips starts on
+one line. The text has four sizes: 13px for a name or a title, 12px for a tab,
+a button or a sentence, 11px for a heading, a line under a name or the number
+of a pull request, and 10.5px in a badge.
 
-- **Sidebar, 250px wide**, in the `chrome` color.
-  - A strip of 46px at the top drags the window. It leaves 76px for the window
-    buttons of macOS, and has one button of 24px at the right that shows or
-    hides the right column.
-  - Under it, the heading "Projects" (11.5px, `dim`) with a `+` button, then one
-    row for each project. A row has a mark of 14px, the name (13px), the place
-    at the right ("local", or the name of the machine, 10.5px), and one line
-    under the name (11px, `muted`) such as "1 to review · 1 waiting · 1
-    working" or "No thread". The open project has the `selected` background.
-- **Work, 3 parts of the width that is left.** One pane with the terminal of
-  the orchestrator: 8px around it, corners of 10px, a border of 1px that takes
-  the `accent` color with the focus. Under it, the status bar of Herdr, 28px.
-- **Panel, 2 parts of that width**, at least 300px, in the `chrome` color.
-  - A strip of 40px with the tabs Threads, Files and Changes (12.5px). The open
-    tab has the `selected` background. Threads carries a red pill with the
-    number of sessions that wait on the person.
+- **Sidebar, 250px wide** (200px to 320px), in the `chrome` color.
+  - The strip at the top is empty: it drags the window, under the window
+    buttons of macOS.
+  - Under it, the heading "Projects" (11px, `dim`) with a `+` button, then one
+    row for each project. A row has a mark of 14px, the name (13px), the
+    machine at the right when the project is not on this computer (11px,
+    `dim`), and one line under the name (11px) such as "1 to review · 1
+    waiting · 1 working" or "No thread". What is the person's move in that
+    line is in the `foreground` color, the rest in `muted`. The name is in
+    `foreground`, and in `muted` for a project with no open thread whose
+    orchestrator does not wait. The open project has the `selected`
+    background.
+- **Work, 3 parts of the width that is left.** It has no least width: in a
+  narrow window the middle gives way, and the panel stays whole.
+  - The strip at the top names the session that the middle shows: its mark,
+    the name of its project (13px, semibold), and "Orchestrator" or the title
+    of a thread (12px, `muted`). It drags the window. A button of 24px at its
+    right end shows or hides the right column.
+  - One pane with the terminal of the orchestrator: 8px around it, corners of
+    8px, a border of 1px that takes the `accent` color with the focus. Under
+    it, the status bar of Herdr, 28px.
+- **Panel, 2 parts of that width**, at least 360px, in the `chrome` color.
+  - The strip at the top has the tabs Threads, Files and Changes (12px). The
+    open tab has the `selected` background. Threads carries a red pill with
+    the number of sessions that wait on the person.
   - Threads: one folding heading for each group that has a thread, in this
     order: Ready for review, Waiting on you, Finished, Working, Landing, Idle,
-    Resolved. "Waiting on you" is in the `blocked` color. A row has the mark,
-    the title of the thread, and at the right its pull requests and its age,
-    such as "#41 in review · 10m".
-  - A click on a thread puts its terminal in the panel, under a header of its
-    own with its state, and buttons to rename it, to resolve it, to open its
-    pull request and to review its branch.
+    Resolved. A row has up to three lines. The first has the mark, the title
+    of the thread (13px) and its age at the right (11px, `dim`). The second
+    has its pull requests, such as "#41 in review". The third has what its
+    agent says, such as the question it waits on.
+  - A click on a thread puts its terminal in the panel, under a header of
+    56px. Its first line has the title, a "Review" button for its branch, its
+    pull request as "#41", the Files and Changes drawers, and resolve. A click
+    on the title renames the thread. Its second line, as wide as the header,
+    has the state, such as "Ready for review · 3m · #41 in review".
   - Files and Changes are Herdr's own mods.
 
 ## How it behaves
@@ -47,10 +63,13 @@ theme's `border` color divides them. The window has no title bar.
   - blocked: a bold "!" on a square with corners of 4px, in the `blocked` color;
   - done: a full dot of 7px in the `done` color;
   - idle: a ring of 7px in the `dim` color;
-  - a terminal with no agent: a small terminal icon.
+  - a terminal with no agent: a small terminal icon;
+  - a thread that is ready for review: the icon of the "Review" button.
 - **A thread that reported `needs-you`** counts as blocked until it works
-  again. The name of a row that waits is in the `foreground` color and medium
-  weight.
+  again.
+- **The person's move.** The name of a project or a thread whose next step is
+  the person's is in medium weight: one that waits on them, or one with a pull
+  request to review. Red is only on a mark and on the pill of the Threads tab.
 - **Groups.** A blocked thread is under Waiting on you, a working one under
   Working. A thread that rests goes by its pull requests: Ready for review when
   one is open for review, Landing when all are approved or merged.
@@ -73,15 +92,16 @@ theme's `border` color divides them. The window has no title bar.
 ## Built from
 
 - **Layout:** `layouts/projects.json`. A row of three columns:
-  `sidebar` (blocks `sidebar-top` and `projects`), `work` (block `main` with
-  `{"tab": "active"}` and block `status` with the mod `workspace-status`), and
+  `sidebar` (blocks `sidebar-top` and `projects`), `work` (block `work-head`,
+  block `main` with `{"tab": "active"}`, and block `status` with the mod
+  `workspace-status`), and
   `panel` (block `panel-tabs`, and a stack `panel-body` of `threads`, `files`
   and `changes`). The tree is flat: a mod may not send a tree that nests more
   than 16 levels.
 - **Mod `projects`** (`mods/projects`), one bundle. A block or an overlay picks
-  a part with `props.part`: `top`, `projects`, `tabs`, `threads`,
-  `thread-head`, and the overlays `new-project`, the project's menu, the rename
-  dialog and the review.
+  a part with `props.part`: `top`, `projects`, `project-head`, `tabs`,
+  `threads`, `thread-head`, and the overlays `new-project`, the project's
+  menu, the rename dialog and the review.
 - **Shipped mods:** `files`, `changes`, `workspace-status`, and the icons of
   `workspace-chrome`.
 - **`herdr` functions:** `terminals`, `agents`, `spaces`, `panes`, `machines`,

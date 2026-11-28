@@ -37,20 +37,24 @@ import {
 } from "./pulls";
 import { fail, ok } from "./result";
 import { buildScene, usualFolder } from "./scene";
-import { groupOf, mostUrgent, parseReported, parseStatus, withReport, type Group } from "./status";
+import { GROUPS, groupOf, isYourMove, mostUrgent, parseReported, parseStatus, withReport, type Group } from "./status";
 import { machineOf, parseTerminal, type Terminal } from "./terminal";
 import {
   agentOrder,
   groupThreads,
+  middleSession,
   projectHome,
   projectFootprint,
   projectThreads,
   threadAt,
+  threadAge,
+  threadDetail,
   threadGroup,
-  threadMeta,
+  threadSummary,
   type Snapshot,
   type Thread,
 } from "./threads";
+import { joinParts } from "./text";
 import { age } from "./time";
 import { parseViews, rememberedThread, withView } from "./views";
 import { nextWait, waits } from "./waits";
@@ -302,25 +306,64 @@ describe("projects", () => {
     expect(projectEntry(billing, { selected: true, offline: false, groups: groupsOf(billing) })).toMatchObject({
       name: "billing",
       aside: "2 machines",
-      detail: "1 waiting · 1 working",
+      detail: { yours: "1 waiting", rest: "1 working" },
+      quiet: false,
       status: "blocked",
       selected: true,
     });
   });
 
-  test("a quiet project counts its open threads, and says when its machine is out of reach", () => {
+  test("an entry tells what is the person's move apart from what needs nobody", () => {
+    const detail = (groups: Group[], lead: Partial<Terminal> = {}) => {
+      const project = only([terminal({ address: "t1", project: "p", role: "orchestrator", ...lead })]);
+      return projectEntry(project, { selected: false, offline: false, groups }).detail;
+    };
+    expect(detail(["working", "finished", "waiting", "review", "review", "landing", "resolved"])).toEqual({
+      yours: "2 to review · 1 waiting",
+      rest: "1 finished · 1 working",
+    });
+    expect(detail(["working"], { status: "blocked" })).toEqual({ yours: "orchestrator waits", rest: "1 working" });
+    expect(detail(["finished"])).toEqual({ yours: null, rest: "1 finished" });
+    expect(detail(["review"])).toEqual({ yours: "1 to review", rest: null });
+  });
+
+  test("a project at rest counts its open threads, and says when its machine is out of reach", () => {
     const entry = (project: Project, offline = false) =>
       projectEntry(project, { selected: false, offline, groups: groupsOf(project) });
-    const quiet = only([
+    const resting = only([
       terminal({ address: "box/t1", project: "p", role: "orchestrator" }),
       terminal({ address: "box/t2", project: "p", status: "idle" }),
       terminal({ address: "box/t3", project: "p", status: "working", resolved: true }),
     ]);
-    expect(entry(quiet, true)).toMatchObject({ aside: "box · offline", detail: "1 thread" });
-    const empty = only([terminal({ address: "t1", project: "p", role: "orchestrator", status: "blocked" })]);
-    expect(entry(empty)).toMatchObject({ aside: "local", detail: "orchestrator waits" });
-    const idle = only([terminal({ address: "t1", project: "p", role: "orchestrator" })]);
-    expect(entry(idle).detail).toBe("No thread");
+    expect(entry(resting, true)).toMatchObject({
+      aside: "box · offline",
+      detail: { yours: null, rest: "1 thread" },
+      quiet: false,
+    });
+    const asks = only([terminal({ address: "t1", project: "p", role: "orchestrator", status: "blocked" })]);
+    expect(entry(asks)).toMatchObject({ detail: { yours: "orchestrator waits", rest: null }, quiet: false });
+  });
+
+  test("a project whose threads are all put away is quiet, and carries no mark of theirs", () => {
+    const empty = only([
+      terminal({ address: "t1", project: "p", role: "orchestrator" }),
+      terminal({ address: "t2", project: "p", status: "blocked", resolved: true }),
+    ]);
+    expect(projectEntry(empty, { selected: false, offline: false, groups: groupsOf(empty) })).toMatchObject({
+      detail: { yours: null, rest: "No thread" },
+      quiet: true,
+      status: null,
+    });
+  });
+
+  test("an entry names where its project runs only when that is not this computer", () => {
+    const aside = (address: string, offline = false) => {
+      const project = only([terminal({ address, project: "p", role: "orchestrator" })]);
+      return projectEntry(project, { selected: false, offline, groups: [] }).aside;
+    };
+    expect(aside("t1")).toBeNull();
+    expect(aside("t1", true)).toBe("offline");
+    expect(aside("box/t1")).toBe("box");
   });
 
   test("a project says when its orchestrator started with a kit that is not the mod's", () => {
@@ -461,14 +504,15 @@ describe("the kit of a thread's session", () => {
     expect(kits([terminal({ address: "t1", project: "p", kit: null })])).toEqual([null]);
   });
 
-  test("shows on the thread's row, between where it runs and its age", () => {
+  test("shows under the thread's title, after where it runs", () => {
     const sessions = [
-      terminal({ address: "box/t1", project: "p", role: "thread", kit: null, since: 0 }),
+      terminal({ address: "box/t1", project: "p", role: "thread", kit: null }),
       terminal({ address: "t2", project: "p", role: "thread" }),
     ];
-    const [older] = projectThreads(snapshot({}), only(sessions));
-    if (!older) throw new Error("no thread");
-    expect(threadMeta(older, 120_000)).toBe("box · old kit · 2m");
+    const [older, current] = projectThreads(snapshot({}), only(sessions));
+    if (!older || !current) throw new Error("no thread");
+    expect(threadDetail(older)).toBe("box · old kit");
+    expect(threadDetail(current)).toBe("local");
   });
 
   test("names the machines whose copy of the kit the mod brings up to date", () => {
@@ -514,6 +558,44 @@ describe("the thread list", () => {
     expect(groups[0]?.threads.map((thread) => thread.title)).toEqual(["early", "late"]);
   });
 
+  test("a row has the thread's age at its end, and its pull requests under its title", () => {
+    const urls = [pull(1, "merged").url, pull(2, "review").url];
+    const members = [
+      terminal({ address: "t1", project: "p", status: "idle", since: 60_000, declared: urls }),
+      terminal({ address: "t2", project: "p", status: "working" }),
+    ];
+    const pulls = { [urls[0] ?? ""]: pull(1, "merged"), [urls[1] ?? ""]: pull(2, "review") };
+    const [ready, busy] = projectThreads(snapshot({ terminals: members, pulls }), only(members));
+    if (!ready || !busy) throw new Error("no thread");
+    expect(threadAge(ready, 180_000)).toBe("2m");
+    expect(threadDetail(ready)).toBe("#1 merged, #2 in review");
+    expect(threadAge(busy, 180_000)).toBeNull();
+    expect(threadDetail(busy)).toBeNull();
+  });
+
+  test("an open thread says whose move it is, then for how long, where and with which pull requests", () => {
+    const url = pull(2, "review").url;
+    const members = [
+      terminal({ address: "box/t1", project: "p", role: "thread", kit: null, since: 60_000, declared: [url] }),
+      terminal({ address: "t2", project: "p", status: "working" }),
+    ];
+    const [ready, busy] = projectThreads(
+      snapshot({ terminals: members, pulls: { [url]: pull(2, "review") } }),
+      only(members),
+    );
+    if (!ready || !busy) throw new Error("no thread");
+    expect(threadSummary(ready, 180_000)).toEqual({
+      state: "Ready for review",
+      rest: "2m · box · old kit · #2 in review",
+    });
+    expect(threadSummary(busy, 180_000)).toEqual({ state: "Working", rest: "local" });
+  });
+
+  test("the person's move is a thread to review or one that waits on them", () => {
+    const yours = GROUPS.map((group) => group.id).filter(isYourMove);
+    expect(yours).toEqual(["review", "waiting"]);
+  });
+
   test("agents follow the list's order, the rest keep theirs after", () => {
     const agent = (address: string) => ({ address }) as AgentInfo;
     const shown = groupThreads(threads).flatMap((group) => group.threads);
@@ -536,6 +618,55 @@ describe("scene", () => {
     expect(usualFolder(live, "box")).toBe("/live/here");
     expect(usualFolder(snapshot({ spaces: [home] }), "box")).toBe("/made/here");
     expect(usualFolder(snapshot({ spaces: [home] }), null)).toBeNull();
+  });
+});
+
+describe("the header over the middle", () => {
+  const lead = terminal({ address: "t1", project: "p", role: "orchestrator", status: "working" });
+  const fix = terminal({ address: "t2", project: "p", heading: "Fix the export", status: "blocked" });
+  const other = terminal({ address: "t3", project: "q", role: "orchestrator", status: "idle" });
+  const sessions = [lead, fix, other];
+  const projects = projectsOf(sessions);
+  const panes = [
+    pane({ pane: "p1", tab: "a", terminal: "t1" }),
+    pane({ pane: "p2", tab: "b", terminal: "t2" }),
+    pane({ pane: "p3", tab: "c", terminal: "t9" }),
+    pane({ pane: "p4", tab: "d", terminal: "t3" }),
+  ];
+  const showing = (shown: string, focused: string | null = null) => {
+    const tabs = ["a", "b", "c", "d"].map((id) => tab({ id, active: id === shown }));
+    return snapshot({ spaces: [space({ id: "s1" }, tabs)], panes, terminals: sessions, focused });
+  };
+
+  test("names the orchestrator when the shown tab is its own, with its state", () => {
+    expect(middleSession(showing("a"), projects)).toEqual({ project: "p", title: "Orchestrator", status: "working" });
+  });
+
+  test("names a thread by its title when the shown tab is that thread's", () => {
+    expect(middleSession(showing("b"), projects)).toEqual({ project: "p", title: "Fix the export", status: "blocked" });
+  });
+
+  test("names what the middle shows, also while the keyboard is on a session of another project", () => {
+    expect(middleSession(showing("d", "t2"), projects)).toEqual({
+      project: "q",
+      title: "Orchestrator",
+      status: "idle",
+    });
+  });
+
+  test("names no session when the shown tab has none of a project", () => {
+    expect(middleSession(showing("c"), projects)).toBeNull();
+    expect(middleSession(snapshot({ terminals: sessions }), projects)).toBeNull();
+    const hidden = snapshot({ spaces: [space({ id: "s1", active: false }, [tab({ id: "a", active: true })])], panes });
+    expect(middleSession(hidden, projects)).toBeNull();
+  });
+});
+
+describe("the parts of a line", () => {
+  test("are joined by a dot, without the ones that are missing", () => {
+    expect(joinParts(["box", null, "2m"])).toBe("box · 2m");
+    expect(joinParts([null])).toBeNull();
+    expect(joinParts([])).toBeNull();
   });
 });
 
@@ -604,7 +735,7 @@ describe("the shipped layout", () => {
   });
 
   test("has the blocks the mod drives", () => {
-    for (const id of ["sidebar", "main", "panel", "panel-body", "threads"]) {
+    for (const id of ["sidebar", "work-head", "main", "panel", "panel-body", "threads"]) {
       expect(findNode(shipped as LayoutNode, id)?.id).toBe(id);
     }
   });
@@ -779,9 +910,9 @@ describe("a thread's pull request", () => {
       pulls: [pulls.t2],
     });
     expect(groupThreads(row ? [row] : []).map((group) => group.id)).toEqual(["review"]);
-    expect(projectEntry(project, { selected: false, offline: false, groups: groupsOf(project, scene) }).detail).toBe(
-      "1 to review",
-    );
+    expect(
+      projectEntry(project, { selected: false, offline: false, groups: groupsOf(project, scene) }).detail.yours,
+    ).toBe("1 to review");
   });
 
   test("is not read for sessions that share a folder: the branch there belongs to none of them", () => {

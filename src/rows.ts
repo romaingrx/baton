@@ -1,9 +1,27 @@
-import { div, svg, type Context, type Element } from "gpui-kit";
+import { div, svg, type Color, type Context, type Element } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import type { Entry } from "./entries";
-import { groupLabel } from "./status";
-import { threadGroup, threadMeta, type Thread } from "./threads";
-import { chromeIcon, iconButton, markBox, optional, resolveTip, statusMark, type Handler, type Theme } from "./ui";
+import { isYourMove } from "./status";
+import { threadAge, threadDetail, threadGroup, type Thread } from "./threads";
+import {
+  chromeIcon,
+  detailLine,
+  fitted,
+  ICON_BUTTON,
+  iconButton,
+  markBox,
+  optional,
+  resolveTip,
+  REVIEW_ICON,
+  statusMark,
+  TEXT,
+  toneLine,
+  type Handler,
+  type Theme,
+} from "./ui";
+
+/** The height of a thread's first line: the height of the button its row shows under the pointer. */
+const TITLE_LINE = ICON_BUTTON.small.box;
 
 /** Opens the row's menu on a right click. */
 function withMenu(row: Element, onMenu: Handler): Element {
@@ -22,7 +40,7 @@ export interface EntryActions {
 }
 
 export function entryRow(colors: Theme, entry: Entry, actions: EntryActions): Element {
-  const needsYou = entry.status === "blocked";
+  const name = fitted(entry.name, entry.quiet && !entry.selected ? colors.muted : colors.foreground);
   const row = h_flex()
     .id(entry.id)
     .px(8)
@@ -43,21 +61,16 @@ export function entryRow(colors: Theme, entry: Entry, actions: EntryActions): El
         .flex_1()
         .min_w(0)
         .child(
-          h_flex()
-            .gap(6)
-            .items_center()
-            .child(
-              div()
-                .flex_1()
-                .min_w(0)
-                .truncate()
-                .text_color(entry.selected || needsYou ? colors.foreground : colors.muted)
-                .when(needsYou, (el) => el.font_medium())
-                .child(entry.name),
-            )
-            .child(div().flex_none().text_size(10.5).text_color(colors.muted).child(entry.aside)),
+          optional(
+            h_flex()
+              .gap(6)
+              .items_center()
+              .child(entry.detail.yours === null ? name : name.font_medium()),
+            entry.aside,
+            (el, aside) => el.child(div().flex_none().text_size(TEXT.detail).text_color(colors.dim).child(aside)),
+          ),
         )
-        .child(div().truncate().text_size(11).text_color(colors.muted).child(entry.detail)),
+        .child(toneLine(colors, entry.detail.yours, entry.detail.rest)),
     );
   return withMenu(row, actions.onMenu);
 }
@@ -76,14 +89,15 @@ export interface ThreadActions {
   readonly onMenu?: Handler;
 }
 
-function threadMark(colors: Theme, thread: Thread): Element {
+/** A thread that is ready for a review carries the glyph of the review, in place of its state. */
+export function threadMark(colors: Theme, thread: Thread): Element {
+  if (threadGroup(thread) === "review") {
+    return markBox(svg(REVIEW_ICON).size(12).text_color(colors.foreground))
+      .id("review-mark")
+      .tooltip("Ready for your review");
+  }
   if (thread.agent) return statusMark(colors, thread.status ?? "idle");
   return markBox(svg(chromeIcon("terminal")).size(11).text_color(colors.dim));
-}
-
-/** Whose move it is, in words, with where the thread runs and for how long: for a place that shows one thread. */
-export function threadState(thread: Thread, now: number): string {
-  return [groupLabel(threadGroup(thread)), threadMeta(thread, now)].filter(Boolean).join(" · ");
 }
 
 function resolveButton(colors: Theme, thread: Thread, onResolve: Handler): Element {
@@ -96,48 +110,49 @@ function resolveButton(colors: Theme, thread: Thread, onResolve: Handler): Eleme
   });
 }
 
+/** The end of a thread's first line: its age, or the button that resolves it while the pointer is on the row. */
+function threadEnd(colors: Theme, thread: Thread, view: ThreadView, onResolve: Handler): Element | null {
+  if (view.hovered) return resolveButton(colors, thread, onResolve);
+  const age = threadAge(thread, view.now);
+  return age === null ? null : div().flex_none().text_size(TEXT.detail).text_color(colors.dim).child(age);
+}
+
+/** The lines under a thread's title: where it runs and its pull requests, then what its agent says. */
+function threadLines(colors: Theme, thread: Thread): Element[] {
+  const lines: readonly (readonly [string | null, Color])[] = [
+    [threadDetail(thread), colors.muted],
+    [thread.note, thread.status === "blocked" ? colors.foreground : colors.muted],
+  ];
+  return lines.flatMap(([text, tone]) => (text === null ? [] : [detailLine().child(fitted(text, tone))]));
+}
+
 export function threadRow(colors: Theme, thread: Thread, view: ThreadView, actions: ThreadActions): Element {
-  const strong = thread.active || thread.status === "blocked";
-  const trailing = view.hovered
-    ? resolveButton(colors, thread, actions.onResolve)
-    : div().flex_none().text_size(11).text_color(colors.muted).child(threadMeta(thread, view.now));
-  const row = v_flex()
+  const title = fitted(thread.title, thread.resolved && !thread.active ? colors.muted : colors.foreground);
+  const first = h_flex()
+    .h(TITLE_LINE)
+    .gap(7)
+    .items_center()
+    .child(isYourMove(threadGroup(thread)) ? title.font_medium() : title);
+  const row = h_flex()
     .id(`thread-${thread.key}`)
     .px(10)
     .py(7)
     .flex_none()
-    .gap(2)
+    .gap(7)
+    .items_start()
     .rounded(8)
     .cursor_pointer()
     .when(thread.active, (el) => el.bg(colors.selected))
     .hover((style) => style.bg(colors.hover))
     .on_hover((on, cx) => actions.onHover(on, cx))
     .on_click((_event, cx) => actions.onOpen(cx))
+    .child(h_flex().h(TITLE_LINE).flex_none().items_center().child(threadMark(colors, thread)))
     .child(
-      h_flex()
-        .h(22)
-        .gap(7)
-        .items_center()
-        .child(threadMark(colors, thread))
-        .child(
-          div()
-            .flex_1()
-            .min_w(0)
-            .truncate()
-            .text_color(strong ? colors.foreground : colors.muted)
-            .child(thread.title),
-        )
-        .child(trailing),
+      v_flex()
+        .flex_1()
+        .min_w(0)
+        .child(optional(first, threadEnd(colors, thread, view, actions.onResolve), (el, end) => el.child(end)))
+        .children(threadLines(colors, thread)),
     );
-  const noted = optional(row, thread.note, (el, note) =>
-    el.child(
-      div()
-        .pl(21)
-        .truncate()
-        .text_size(11.5)
-        .text_color(thread.status === "blocked" ? colors.blocked : colors.muted)
-        .child(note),
-    ),
-  );
-  return optional(noted, actions.onMenu, withMenu);
+  return optional(row, actions.onMenu, withMenu);
 }

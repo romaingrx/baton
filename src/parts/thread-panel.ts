@@ -8,7 +8,7 @@ import { leadOf, type Project } from "../projects";
 import { threadRow } from "../rows";
 import { readScene } from "../snapshot";
 import { agentOrder, groupThreads, projectThreads, type Thread, type ThreadGroup } from "../threads";
-import { heading, readTheme, type Theme } from "../ui";
+import { heading, readTheme, TEXT, type Theme } from "../ui";
 import type { Part } from "./part";
 
 /** How often the rows' ages are drawn again. */
@@ -47,11 +47,11 @@ export class ThreadPanel implements Part {
       .px(8)
       .pb(8)
       .bg(colors.chrome)
-      .text_size(13)
+      .text_size(TEXT.title)
       .overflow_y_scrollbar()
       .children(groups.flatMap((group) => this.group(colors, group, now)))
       .when(threads.length === 0, (el) =>
-        el.child(div().px(8).pt(12).text_size(12).text_color(colors.muted).child(emptyText(shown))),
+        el.child(div().px(8).pt(12).text_size(TEXT.label).text_color(colors.muted).child(emptyText(shown))),
       );
   }
 
@@ -61,7 +61,6 @@ export class ThreadPanel implements Part {
       id: group.id,
       label: group.label,
       count: group.threads.length,
-      ...(group.id === "waiting" && { tone: colors.blocked }),
       fold: { open, onToggle: (cx) => this.toggleFold(group.id, cx) },
     });
     return open ? [head, ...group.threads.map((thread) => this.row(colors, thread, now))] : [head];

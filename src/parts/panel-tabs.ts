@@ -5,7 +5,7 @@ import { showThreadList } from "../navigation";
 import { readPanel, selectPanel, type Panel } from "../panel";
 import { waitingOn } from "../projects";
 import { readScene } from "../snapshot";
-import { readTheme, type Theme } from "../ui";
+import { readTheme, TEXT, type Theme } from "../ui";
 import type { Part } from "./part";
 
 interface Tab {
@@ -38,7 +38,7 @@ function badge(colors: Theme, count: number): Element {
     .items_center()
     .rounded(8)
     .bg(colors.blocked)
-    .text_size(10.5)
+    .text_size(TEXT.badge)
     .font_semibold()
     .text_color(colors.background)
     .child(String(count));
@@ -53,7 +53,7 @@ function tabButton(colors: Theme, tab: Tab, active: boolean, count: number, onCl
     .flex_none()
     .items_center()
     .rounded(7)
-    .text_size(12.5)
+    .text_size(TEXT.label)
     .cursor_pointer()
     .when(active, (el) => el.bg(colors.selected))
     .text_color(active ? colors.foreground : colors.muted)

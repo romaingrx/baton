@@ -8,7 +8,7 @@ import { entryRow } from "../rows";
 import type { Scene } from "../scene";
 import { readOffline, readScene } from "../snapshot";
 import { projectThreads, threadGroup } from "../threads";
-import { chromeIcon, heading, readTheme, type Theme } from "../ui";
+import { chromeIcon, heading, readTheme, TEXT, type Theme } from "../ui";
 import type { Part } from "./part";
 
 /** The left sidebar: every project, in an order the person sets by dragging. */
@@ -36,7 +36,7 @@ export class ProjectList implements Part {
       .pb(8)
       .gap(1)
       .bg(colors.chrome)
-      .text_size(13)
+      .text_size(TEXT.title)
       .overflow_y_scrollbar()
       .on_mouse_up("left", () => this.release())
       .child(
@@ -49,7 +49,11 @@ export class ProjectList implements Part {
       .children(rows)
       .when(rows.length === 0, (el) =>
         el.child(
-          div().px(8).text_size(12).text_color(colors.muted).child("No project yet. Start one with the + above."),
+          div()
+            .px(8)
+            .text_size(TEXT.label)
+            .text_color(colors.muted)
+            .child("No project yet. Start one with the + above."),
         ),
       );
   }

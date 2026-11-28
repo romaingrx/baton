@@ -37,8 +37,8 @@ of a thread's state and pull requests: when the terminal ends, they are gone.
   orchestrator starts a thread only for a task that no open thread owns. Each
   one starts with `start.sh thread`, as a tab in the project's space with the
   instructions in `thread.md`. A click opens the thread in the right panel.
-  Its header has its state, rename, resolve, and a drawer with the Files and
-  Changes of that thread's folder.
+  Its header has its name over its state, resolve, and a drawer with the Files
+  and Changes of that thread's folder. A click on the name renames the thread.
 - **Pull requests:** a thread owns a list of pull requests, also a stack. It
   declares them with `report.sh --pr <url>`, which keeps their URLs in the
   `pulls` label of its terminal. A thread that declared none gets the pull

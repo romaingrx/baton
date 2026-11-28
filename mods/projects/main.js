@@ -1,5 +1,5 @@
 // src/mods/projects.ts
-import { View, div as div9 } from "gpui-kit";
+import { View, div as div11 } from "gpui-kit";
 import { props } from "herdr";
 
 // src/background.ts
@@ -158,6 +158,10 @@ function groupOf(status, resolved, pull = null) {
   if (pull === "landing")
     return "landing";
   return status === "done" ? "finished" : "idle";
+}
+var YOURS = ["review", "waiting"];
+function isYourMove(group) {
+  return YOURS.includes(group);
 }
 function groupLabel(group) {
   return GROUPS.find((candidate) => candidate.id === group)?.label ?? group;
@@ -323,7 +327,7 @@ var PANEL_STACK = "panel-body";
 var THREAD = "thread";
 var THREAD_TERMINAL = "thread-terminal";
 var THREAD_DRAWER = "thread-drawer";
-var THREAD_HEAD_HEIGHT = 36;
+var THREAD_HEAD_HEIGHT = 56;
 function findNode(node, id) {
   if (!node || node.id === id)
     return node;
@@ -677,6 +681,9 @@ function readScene() {
 function stripGlyph(text) {
   return text.replace(/^[^\p{L}\p{N}\p{Ps}\p{Pi}]+/u, "").trim();
 }
+function joinParts(parts) {
+  return parts.filter((part) => part !== null).join(" · ") || null;
+}
 
 // src/time.ts
 var MINUTE = 60000;
@@ -762,9 +769,14 @@ function checkout(seat, shared) {
 function threadGroup(thread) {
   return groupOf(thread.status, thread.resolved, leadPull(thread.pulls)?.stage);
 }
-function threadMeta(thread, now) {
-  const since = thread.since === null ? null : age(now - thread.since);
-  return [thread.aside, thread.kit, stackLabel(thread.pulls), since].filter((part) => part !== null).join(" · ");
+function threadAge(thread, now) {
+  return thread.since === null ? null : age(now - thread.since);
+}
+function threadDetail(thread) {
+  return joinParts([thread.aside, thread.kit, stackLabel(thread.pulls)]);
+}
+function threadSummary(thread, now) {
+  return { state: groupLabel(threadGroup(thread)), rest: joinParts([threadAge(thread, now), threadDetail(thread)]) };
 }
 function projectThreads(snapshot, project) {
   const seated = seats(snapshot);
@@ -796,13 +808,28 @@ function projectThreads(snapshot, project) {
     };
   });
 }
+function ownerOf(projects, address) {
+  return projects.find((project) => project.members.some((member) => member.address === address));
+}
 function threadAt(snapshot, projects, address) {
-  const owner = projects.find((project) => project.members.some((member) => member.address === address));
+  const owner = ownerOf(projects, address);
   return owner && projectThreads(snapshot, owner).find((thread) => thread.key === address);
 }
 function projectHome(snapshot, project) {
   const seated = seats(snapshot);
   return project.members.find((member) => seated.has(member.address))?.address ?? null;
+}
+function middleSession(snapshot, projects) {
+  const tab = snapshot.spaces.find((space) => space.active)?.tabs.find((candidate) => candidate.active);
+  const address = (tab && leadPanes(snapshot.panes).get(tab.id)?.terminal) ?? null;
+  const owner = ownerOf(projects, address);
+  if (!owner)
+    return null;
+  const lead = leadOf(owner);
+  if (lead?.address === address)
+    return { project: owner.name, title: "Orchestrator", status: lead.status };
+  const thread = projectThreads(snapshot, owner).find((candidate) => candidate.key === address);
+  return thread ? { project: owner.name, title: thread.title, status: thread.status } : null;
 }
 function projectFootprint(snapshot, project) {
   const members = new Set(project.members.map((member) => member.address));
@@ -1098,41 +1125,65 @@ function readTheme() {
 function chromeIcon(name) {
   return `mods/workspace-chrome/${name}.svg`;
 }
+var TEXT = { title: 13, label: 12, detail: 11, badge: 10.5 };
 var MARK = 14;
 function markBox(mark) {
   const box = div().size(MARK).flex_none().flex().items_center().justify_center();
   return mark ? box.child(mark) : box;
 }
+function fitted(text, tone) {
+  return div().flex_1().min_w(0).truncate().text_color(tone).child(text);
+}
+function detailLine() {
+  return h_flex().h(16).min_w(0).gap(3).items_center().text_size(TEXT.detail);
+}
+function toneLine(colors, strong, rest) {
+  const line = optional(detailLine(), strong, (el, text) => el.child(div().min_w(0).truncate().text_color(colors.foreground).child(text)));
+  return optional(line, rest, (el, text) => el.child(fitted(strong === null ? text : `· ${text}`, colors.muted)));
+}
+var REVIEW_ICON = chromeIcon("git-compare");
 function statusMark(colors, status) {
   if (status === null)
     return markBox();
   if (status === "working")
     return markBox(svg(chromeIcon("spinner")).size(12).text_color(colors.working).spin(900));
   if (status === "blocked") {
-    return markBox().rounded(4).bg(`${colors.blocked}26`).text_size(10.5).font_bold().text_color(colors.blocked).child("!");
+    return markBox().rounded(4).bg(`${colors.blocked}26`).text_size(TEXT.badge).font_bold().text_color(colors.blocked).child("!");
   }
   const dot = div().size(7).rounded(4);
   return markBox(status === "idle" ? dot.border(1.5).border_color(colors.dim) : dot.bg(colors.done));
 }
-var ICON_BUTTON = { regular: { box: 24, icon: 14, corner: 6 }, small: { box: 22, icon: 13, corner: 5 } };
+var ICON_BUTTON = {
+  regular: { box: 24, icon: 14, corner: 6 },
+  small: { box: 22, icon: 13, corner: 5 }
+};
+function asButton(face, tip, onClick) {
+  return face.tooltip(tip).on_mouse_down("left", (_event, cx) => cx.stop_propagation()).on_click((_event, cx) => {
+    cx.stop_propagation();
+    onClick(cx);
+  });
+}
 function iconButton(colors, button) {
   const size = ICON_BUTTON[button.small ? "small" : "regular"];
-  return div().id(button.id).size(size.box).flex_none().flex().items_center().justify_center().rounded(size.corner).when(button.active === true, (el) => el.bg(colors.selected)).text_color(button.active ? colors.foreground : colors.muted).hover((style) => style.bg(colors.hover).text_color(colors.foreground)).tooltip(button.tip).on_mouse_down("left", (_event, cx) => cx.stop_propagation()).on_click((_event, cx) => {
-    cx.stop_propagation();
-    button.onClick(cx);
-  }).child(svg(button.icon).size(size.icon));
+  const face = div().id(button.id).size(size.box).flex_none().flex().items_center().justify_center().rounded(size.corner).when(button.active === true, (el) => el.bg(colors.selected)).text_color(button.active ? colors.foreground : colors.muted).hover((style) => style.bg(colors.hover).text_color(colors.foreground)).child(svg(button.icon).size(size.icon));
+  return asButton(face, button.tip, button.onClick);
+}
+function labelButton(colors, button) {
+  const face = h_flex().id(button.id).h(ICON_BUTTON.regular.box).px(8).gap(5).flex_none().items_center().rounded(ICON_BUTTON.regular.corner).font_medium().text_size(button.raised ? TEXT.label : TEXT.detail).text_color(button.raised ? colors.foreground : colors.muted).when(button.raised === true, (el) => el.bg(colors.raised)).hover((style) => style.bg(colors.hover).text_color(colors.foreground));
+  const iconed = optional(face, button.icon, (el, icon) => el.child(svg(icon).size(ICON_BUTTON.small.icon).flex_none()));
+  return asButton(iconed.child(button.label), button.tip, button.onClick);
 }
 function resolveTip(resolved) {
   return resolved ? "Reopen" : "Mark resolved";
 }
 function heading(colors, props) {
   const label = props.count === undefined ? props.label : `${props.label} · ${props.count}`;
-  const bar = h_flex().id(props.id).px(8).h(30).flex_none().gap(5).items_center().text_size(11.5).font_medium().text_color(props.tone ?? colors.dim).child(label);
+  const bar = h_flex().id(props.id).px(8).h(30).flex_none().gap(5).items_center().text_size(TEXT.detail).font_medium().text_color(colors.dim).child(label);
   const folding = optional(bar, props.fold, (el, fold) => el.cursor_pointer().hover((style) => style.text_color(colors.foreground)).on_click((_event, cx) => fold.onToggle(cx)).child(svg(chromeIcon(fold.open ? "chevron-down" : "chevron-right")).size(11).flex_none()));
   return optional(folding.child(div().flex_1()), props.action, (el, action) => el.child(iconButton(colors, action)));
 }
 function textButton(colors, button) {
-  const face = h_flex().id(button.id).h(32).px(14).items_center().rounded(8).border_1().border_color(button.primary ? colors.solid : colors.input).bg(button.primary ? colors.solid : colors.raised).text_color(button.primary ? colors.solid_foreground : colors.foreground).text_size(12.5).font_medium().child(button.label);
+  const face = h_flex().id(button.id).h(32).px(14).items_center().rounded(8).border_1().border_color(button.primary ? colors.solid : colors.input).bg(button.primary ? colors.solid : colors.raised).text_color(button.primary ? colors.solid_foreground : colors.foreground).text_size(TEXT.label).font_medium().child(button.label);
   if (button.disabled)
     return face.opacity(0.45);
   return face.cursor_pointer().hover((style) => style.opacity(0.88)).on_click((_event, cx) => button.onClick(cx));
@@ -1296,10 +1347,10 @@ function open(tab) {
     selectPanel(tab.id);
 }
 function badge(colors, count) {
-  return div3().px(5).h(16).flex().items_center().rounded(8).bg(colors.blocked).text_size(10.5).font_semibold().text_color(colors.background).child(String(count));
+  return div3().px(5).h(16).flex().items_center().rounded(8).bg(colors.blocked).text_size(TEXT.badge).font_semibold().text_color(colors.background).child(String(count));
 }
 function tabButton(colors, tab, active, count, onClick) {
-  return h_flex4().id(`panel-tab-${tab.id}`).h(26).px(10).gap(6).flex_none().items_center().rounded(7).text_size(12.5).cursor_pointer().when(active, (el) => el.bg(colors.selected)).text_color(active ? colors.foreground : colors.muted).hover((style) => style.bg(colors.hover)).on_click(onClick).child(tab.label).when(count > 0, (el) => el.child(badge(colors, count)));
+  return h_flex4().id(`panel-tab-${tab.id}`).h(26).px(10).gap(6).flex_none().items_center().rounded(7).text_size(TEXT.label).cursor_pointer().when(active, (el) => el.bg(colors.selected)).text_color(active ? colors.foreground : colors.muted).hover((style) => style.bg(colors.hover)).on_click(onClick).child(tab.label).when(count > 0, (el) => el.child(badge(colors, count)));
 }
 var panelTabs = {
   render() {
@@ -1311,8 +1362,34 @@ var panelTabs = {
   }
 };
 
+// src/parts/project-head.ts
+import { div as div4, svg as svg2 } from "gpui-kit";
+import { h_flex as h_flex5 } from "gpui-base";
+function title(colors, session) {
+  return [
+    statusMark(colors, session.status),
+    div4().flex_none().font_semibold().text_color(colors.foreground).child(session.project),
+    svg2(chromeIcon("chevron-right")).size(11).flex_none().text_color(colors.dim),
+    fitted(session.title, colors.muted).text_size(TEXT.label)
+  ];
+}
+var projectHead = {
+  render() {
+    const colors = readTheme();
+    const { snapshot, projects } = readScene();
+    const session = middleSession(snapshot, projects);
+    return h_flex5().size_full().pl(14).pr(8).gap(7).items_center().text_size(TEXT.title).children(session ? title(colors, session) : [fitted("No project", colors.dim)]).child(iconButton(colors, {
+      id: "toggle-panel",
+      icon: chromeIcon("panel-right"),
+      tip: "Threads panel",
+      active: !readPanel().hidden,
+      onClick: togglePanel
+    }));
+  }
+};
+
 // src/parts/project-list.ts
-import { div as div5 } from "gpui-kit";
+import { div as div6 } from "gpui-kit";
 import { v_flex as v_flex3 } from "gpui-base";
 
 // src/entries.ts
@@ -1321,40 +1398,48 @@ function count(amount, noun) {
 }
 function place2(project, offline) {
   const [machine] = project.machines;
-  const where = project.machines.length > 1 ? count(project.machines.length, "machine") : machine ?? LOCAL;
+  const where = project.machines.length > 1 ? count(project.machines.length, "machine") : machine ?? null;
   const lead = leadOf(project);
   const kit = lead ? sessionKit(lead) : null;
-  return [where, offline ? "offline" : null, kit].filter((part) => part !== null).join(" · ");
+  return joinParts([where, offline ? "offline" : null, kit]);
 }
-function detail(project, groups) {
+var COUNTED = [
+  { group: "review", words: "to review" },
+  { group: "waiting", words: "waiting" },
+  { group: "finished", words: "finished" },
+  { group: "working", words: "working" }
+];
+function tally(open, yours) {
+  return COUNTED.filter(({ group }) => isYourMove(group) === yours).map(({ group, words }) => ({ amount: open.filter((candidate) => candidate === group).length, words })).filter(({ amount }) => amount > 0).map(({ amount, words }) => `${amount} ${words}`);
+}
+function detail(project, open) {
   const lead = leadOf(project);
-  const open = groups.filter((group) => group !== "resolved");
-  const amount = (group) => open.filter((candidate) => candidate === group).length;
-  const moves = [
-    lead && groupOf(lead.status, lead.resolved) === "waiting" ? "orchestrator waits" : null,
-    amount("review") > 0 ? `${amount("review")} to review` : null,
-    amount("waiting") > 0 ? `${amount("waiting")} waiting` : null,
-    amount("finished") > 0 ? `${amount("finished")} finished` : null,
-    amount("working") > 0 ? `${amount("working")} working` : null
-  ].filter((move) => move !== null);
-  if (moves.length > 0)
-    return moves.join(" · ");
-  return open.length > 0 ? count(open.length, "thread") : "No thread";
+  const waits = lead && groupOf(lead.status, lead.resolved) === "waiting" ? "orchestrator waits" : null;
+  const yours = joinParts([waits, ...tally(open, true)]);
+  const rest = joinParts(tally(open, false));
+  if (yours !== null || rest !== null)
+    return { yours, rest };
+  return { yours, rest: open.length > 0 ? count(open.length, "thread") : "No thread" };
 }
 function projectEntry(project, { selected, offline, groups }) {
+  const open = groups.filter((group) => group !== "resolved");
+  const line = detail(project, open);
+  const live = project.members.filter((member) => !member.resolved);
   return {
     id: `project-${project.name}`,
     name: project.name,
     aside: place2(project, offline),
-    detail: detail(project, groups),
-    status: attention(mostUrgent(project.members.map((member) => member.status))),
+    detail: line,
+    quiet: open.length === 0 && line.yours === null,
+    status: attention(mostUrgent(live.map((member) => member.status))),
     selected
   };
 }
 
 // src/rows.ts
-import { div as div4, svg as svg2 } from "gpui-kit";
-import { h_flex as h_flex5, v_flex as v_flex2 } from "gpui-base";
+import { div as div5, svg as svg3 } from "gpui-kit";
+import { h_flex as h_flex6, v_flex as v_flex2 } from "gpui-base";
+var TITLE_LINE = ICON_BUTTON.small.box;
 function withMenu(row, onMenu) {
   return row.on_mouse_down("right", (_event, cx) => {
     cx.stop_propagation();
@@ -1362,17 +1447,17 @@ function withMenu(row, onMenu) {
   });
 }
 function entryRow(colors, entry, actions) {
-  const needsYou = entry.status === "blocked";
-  const row = h_flex5().id(entry.id).px(8).py(5).flex_none().gap(7).items_center().rounded(8).cursor_pointer().when(entry.selected, (el) => el.bg(colors.selected)).hover((style) => style.bg(colors.hover)).on_click((_event, cx) => actions.onOpen(cx)).on_mouse_down("left", (_event, cx) => actions.onPress(cx)).on_mouse_up("left", (_event, cx) => actions.onDrop(cx)).child(statusMark(colors, entry.status)).child(v_flex2().flex_1().min_w(0).child(h_flex5().gap(6).items_center().child(div4().flex_1().min_w(0).truncate().text_color(entry.selected || needsYou ? colors.foreground : colors.muted).when(needsYou, (el) => el.font_medium()).child(entry.name)).child(div4().flex_none().text_size(10.5).text_color(colors.muted).child(entry.aside))).child(div4().truncate().text_size(11).text_color(colors.muted).child(entry.detail)));
+  const name = fitted(entry.name, entry.quiet && !entry.selected ? colors.muted : colors.foreground);
+  const row = h_flex6().id(entry.id).px(8).py(5).flex_none().gap(7).items_center().rounded(8).cursor_pointer().when(entry.selected, (el) => el.bg(colors.selected)).hover((style) => style.bg(colors.hover)).on_click((_event, cx) => actions.onOpen(cx)).on_mouse_down("left", (_event, cx) => actions.onPress(cx)).on_mouse_up("left", (_event, cx) => actions.onDrop(cx)).child(statusMark(colors, entry.status)).child(v_flex2().flex_1().min_w(0).child(optional(h_flex6().gap(6).items_center().child(entry.detail.yours === null ? name : name.font_medium()), entry.aside, (el, aside) => el.child(div5().flex_none().text_size(TEXT.detail).text_color(colors.dim).child(aside)))).child(toneLine(colors, entry.detail.yours, entry.detail.rest)));
   return withMenu(row, actions.onMenu);
 }
 function threadMark(colors, thread) {
+  if (threadGroup(thread) === "review") {
+    return markBox(svg3(REVIEW_ICON).size(12).text_color(colors.foreground)).id("review-mark").tooltip("Ready for your review");
+  }
   if (thread.agent)
     return statusMark(colors, thread.status ?? "idle");
-  return markBox(svg2(chromeIcon("terminal")).size(11).text_color(colors.dim));
-}
-function threadState(thread, now) {
-  return [groupLabel(threadGroup(thread)), threadMeta(thread, now)].filter(Boolean).join(" · ");
+  return markBox(svg3(chromeIcon("terminal")).size(11).text_color(colors.dim));
 }
 function resolveButton(colors, thread, onResolve) {
   return iconButton(colors, {
@@ -1383,12 +1468,24 @@ function resolveButton(colors, thread, onResolve) {
     onClick: onResolve
   });
 }
+function threadEnd(colors, thread, view, onResolve) {
+  if (view.hovered)
+    return resolveButton(colors, thread, onResolve);
+  const age = threadAge(thread, view.now);
+  return age === null ? null : div5().flex_none().text_size(TEXT.detail).text_color(colors.dim).child(age);
+}
+function threadLines(colors, thread) {
+  const lines = [
+    [threadDetail(thread), colors.muted],
+    [thread.note, thread.status === "blocked" ? colors.foreground : colors.muted]
+  ];
+  return lines.flatMap(([text, tone]) => text === null ? [] : [detailLine().child(fitted(text, tone))]);
+}
 function threadRow(colors, thread, view, actions) {
-  const strong = thread.active || thread.status === "blocked";
-  const trailing = view.hovered ? resolveButton(colors, thread, actions.onResolve) : div4().flex_none().text_size(11).text_color(colors.muted).child(threadMeta(thread, view.now));
-  const row = v_flex2().id(`thread-${thread.key}`).px(10).py(7).flex_none().gap(2).rounded(8).cursor_pointer().when(thread.active, (el) => el.bg(colors.selected)).hover((style) => style.bg(colors.hover)).on_hover((on, cx) => actions.onHover(on, cx)).on_click((_event, cx) => actions.onOpen(cx)).child(h_flex5().h(22).gap(7).items_center().child(threadMark(colors, thread)).child(div4().flex_1().min_w(0).truncate().text_color(strong ? colors.foreground : colors.muted).child(thread.title)).child(trailing));
-  const noted = optional(row, thread.note, (el, note) => el.child(div4().pl(21).truncate().text_size(11.5).text_color(thread.status === "blocked" ? colors.blocked : colors.muted).child(note)));
-  return optional(noted, actions.onMenu, withMenu);
+  const title = fitted(thread.title, thread.resolved && !thread.active ? colors.muted : colors.foreground);
+  const first = h_flex6().h(TITLE_LINE).gap(7).items_center().child(isYourMove(threadGroup(thread)) ? title.font_medium() : title);
+  const row = h_flex6().id(`thread-${thread.key}`).px(10).py(7).flex_none().gap(7).items_start().rounded(8).cursor_pointer().when(thread.active, (el) => el.bg(colors.selected)).hover((style) => style.bg(colors.hover)).on_hover((on, cx) => actions.onHover(on, cx)).on_click((_event, cx) => actions.onOpen(cx)).child(h_flex6().h(TITLE_LINE).flex_none().items_center().child(threadMark(colors, thread))).child(v_flex2().flex_1().min_w(0).child(optional(first, threadEnd(colors, thread, view, actions.onResolve), (el, end) => el.child(end))).children(threadLines(colors, thread)));
+  return optional(row, actions.onMenu, withMenu);
 }
 
 // src/parts/project-list.ts
@@ -1399,11 +1496,11 @@ class ProjectList {
     const scene = readScene();
     const offline = readOffline();
     const rows = scene.projects.map((project) => this.row(colors, scene, project, project.machines.some((machine) => offline.has(machine))));
-    return v_flex3().id("project-list").size_full().min_h(0).px(8).pb(8).gap(1).bg(colors.chrome).text_size(13).overflow_y_scrollbar().on_mouse_up("left", () => this.release()).child(heading(colors, {
+    return v_flex3().id("project-list").size_full().min_h(0).px(8).pb(8).gap(1).bg(colors.chrome).text_size(TEXT.title).overflow_y_scrollbar().on_mouse_up("left", () => this.release()).child(heading(colors, {
       id: "projects",
       label: "Projects",
       action: { id: "new-project", icon: chromeIcon("plus"), tip: "New project", onClick: openNewProjectDialog }
-    })).children(rows).when(rows.length === 0, (el) => el.child(div5().px(8).text_size(12).text_color(colors.muted).child("No project yet. Start one with the + above.")));
+    })).children(rows).when(rows.length === 0, (el) => el.child(div6().px(8).text_size(TEXT.label).text_color(colors.muted).child("No project yet. Start one with the + above.")));
   }
   row(colors, scene, project, offline) {
     const groups = projectThreads(scene.snapshot, project).map(threadGroup);
@@ -1560,7 +1657,7 @@ class RenameProjectDialog {
 }
 
 // src/parts/review.ts
-import { h_flex as h_flex7, InputState as InputState3, TextareaState, v_flex as v_flex6, VirtualListScrollHandle } from "gpui-base";
+import { h_flex as h_flex8, InputState as InputState3, TextareaState, v_flex as v_flex6, VirtualListScrollHandle } from "gpui-base";
 import { closeOverlay as closeOverlay4 } from "herdr";
 
 // src/review/diff.ts
@@ -2267,9 +2364,9 @@ function whereOf(target) {
 }
 
 // src/review/view.ts
-import { div as div6, svg as svg3 } from "gpui-kit";
+import { div as div7, svg as svg4 } from "gpui-kit";
 import {
-  h_flex as h_flex6,
+  h_flex as h_flex7,
   Input as Input2,
   Scrollbar,
   Textarea,
@@ -2449,11 +2546,11 @@ function tint(colors, line) {
   return line.sign === "-" ? `${colors.ansi1}1c` : null;
 }
 function lineNumber(colors, type, number) {
-  return div6().w(numbers(type)).flex_none().text_right().text_color(colors.dim).child(number === null ? "" : String(number));
+  return div7().w(numbers(type)).flex_none().text_right().text_color(colors.dim).child(number === null ? "" : String(number));
 }
 function lineRow(colors, type, row, active) {
   const { line } = row;
-  const face = h_flex6().w_full().h(type.row).flex_none().gap(Math.ceil(2 * type.char)).cursor_pointer().hover((style) => style.bg(colors.hover)).child(h_flex6().h_full().flex_none().child(optional(div6().w(MARK2).h_full().flex_none(), edgeOf(colors, row, active), (el, color) => el.bg(color))).child(lineNumber(colors, type, line.now ?? line.old))).child(codeText(colors, type, row));
+  const face = h_flex7().w_full().h(type.row).flex_none().gap(Math.ceil(2 * type.char)).cursor_pointer().hover((style) => style.bg(colors.hover)).child(h_flex7().h_full().flex_none().child(optional(div7().w(MARK2).h_full().flex_none(), edgeOf(colors, row, active), (el, color) => el.bg(color))).child(lineNumber(colors, type, line.now ?? line.old))).child(codeText(colors, type, row));
   if (active)
     return face.bg(`${colors.accent}26`);
   return optional(face, tint(colors, line), (el, color) => el.bg(color));
@@ -2472,11 +2569,11 @@ function codeText(colors, type, row) {
   const pieces = tokens(row.text, grammarOf(row.anchor.path)).flatMap((piece) => {
     const color = SYNTAX[piece.kind];
     return (type.ligatures ? [piece.text] : apart(piece.text)).map((part) => {
-      const span = div6().flex_none().whitespace_nowrap().child(part || " ");
+      const span = div7().flex_none().whitespace_nowrap().child(part || " ");
       return color ? span.text_color(colors[color]) : span;
     });
   });
-  return h_flex6().flex_1().min_w(0).children(pieces);
+  return h_flex7().flex_1().min_w(0).children(pieces);
 }
 function edgeOf(colors, row, active) {
   if (row.commented || active)
@@ -2488,7 +2585,7 @@ function edgeOf(colors, row, active) {
   return row.line.sign === "-" ? colors.ansi1 : null;
 }
 function foldRow(colors, type, text) {
-  return h_flex6().w_full().h(type.row).flex_none().pl(gutter(type)).items_center().bg(colors.raised).text_size(type.size - 1).text_color(colors.dim).child(text);
+  return h_flex7().w_full().h(type.row).flex_none().pl(gutter(type)).items_center().bg(colors.raised).text_size(type.size - 1).text_color(colors.dim).child(text);
 }
 function edge(colors, card) {
   if (card.stale)
@@ -2496,10 +2593,10 @@ function edge(colors, card) {
   return card.from === "github" ? colors.muted : colors.accent;
 }
 function cardRow(colors, type, row, columns) {
-  return div6().w_full().h(rowHeight(row, type)).flex_none().pl(gutter(type)).py(COMMENT_GAP).cursor_pointer().child(v_flex5().w(Math.ceil(columns * type.char) + 2 * COMMENT_PAD.x).h_full().px(COMMENT_PAD.x).py(COMMENT_PAD.y).rounded(6).bg(colors.raised).border_l(2).border_color(edge(colors, row)).text_color(colors.foreground).children(row.lines.map((line) => div6().h(type.row).flex_none().whitespace_nowrap().when(line.head, (el) => el.text_color(colors.muted)).child(line.text || " "))));
+  return div7().w_full().h(rowHeight(row, type)).flex_none().pl(gutter(type)).py(COMMENT_GAP).cursor_pointer().child(v_flex5().w(Math.ceil(columns * type.char) + 2 * COMMENT_PAD.x).h_full().px(COMMENT_PAD.x).py(COMMENT_PAD.y).rounded(6).bg(colors.raised).border_l(2).border_color(edge(colors, row)).text_color(colors.foreground).children(row.lines.map((line) => div7().h(type.row).flex_none().whitespace_nowrap().when(line.head, (el) => el.text_color(colors.muted)).child(line.text || " "))));
 }
 function plainRow(colors, type, text) {
-  return div6().w_full().h(type.row).flex_none().px(12).truncate().text_color(colors.dim).child(text);
+  return div7().w_full().h(type.row).flex_none().px(12).truncate().text_color(colors.dim).child(text);
 }
 function diffPane(colors, props) {
   const { rows, type } = props;
@@ -2513,20 +2610,20 @@ function diffPane(colors, props) {
     return row.kind === "hunk" ? foldRow(colors, type, row.text) : plainRow(colors, type, row.text);
   };
   const list = v_virtual_list("review-diff", rows.length, props.heights, (index) => rows[index]?.key ?? String(index), (range) => rows.slice(range.start, range.end).map(draw)).track_scroll(props.scroll).on_item_click(props.onPick).size_full();
-  return div6().id("review-diff-box").flex_1().min_h(0).relative().font_family(type.family).text_size(type.size).font_weight(type.weight).on_size_change((size, cx) => props.onWidth(size.width / readZoom(), cx)).on_mouse_down("left", (event) => props.onPress(event.modifiers.shift)).on_scroll_wheel((_event, cx) => props.onScroll(cx)).child(div6().id("review-diff-x").size_full().overflow_x_scrollbar().child(div6().w_full().min_w(Math.ceil(props.widest * type.char) + gutter(type) + DIFF_END).h_full().child(list))).child(Scrollbar.vertical("review-diff").viewport_from_layout().absolute().inset_0()).children(props.shown ? [stickyHead(colors, type, props.shown)] : []);
+  return div7().id("review-diff-box").flex_1().min_h(0).relative().font_family(type.family).text_size(type.size).font_weight(type.weight).on_size_change((size, cx) => props.onWidth(size.width / readZoom(), cx)).on_mouse_down("left", (event) => props.onPress(event.modifiers.shift)).on_scroll_wheel((_event, cx) => props.onScroll(cx)).child(div7().id("review-diff-x").size_full().overflow_x_scrollbar().child(div7().w_full().min_w(Math.ceil(props.widest * type.char) + gutter(type) + DIFF_END).h_full().child(list))).child(Scrollbar.vertical("review-diff").viewport_from_layout().absolute().inset_0()).children(props.shown ? [stickyHead(colors, type, props.shown)] : []);
 }
 function stickyHead(colors, type, file) {
-  return div6().absolute().top(0).left(0).right(0).bg(colors.popover).child(cardHead(colors, type, file));
+  return div7().absolute().top(0).left(0).right(0).bg(colors.popover).child(cardHead(colors, type, file));
 }
 function counts(colors, added, removed) {
-  const count = (amount, sign, color) => div6().flex_none().text_size(11).text_color(color).child(`${sign}${amount}`);
+  const count = (amount, sign, color) => div7().flex_none().text_size(11).text_color(color).child(`${sign}${amount}`);
   return [
     ...added > 0 ? [count(added, "+", colors.ansi2)] : [],
     ...removed > 0 ? [count(removed, "−", colors.ansi1)] : []
   ];
 }
 function badge2(colors, amount, own) {
-  const face = div6().px(5).h(16).flex().flex_none().items_center().rounded(8).text_size(10.5).font_semibold();
+  const face = div7().px(5).h(16).flex().flex_none().items_center().rounded(8).text_size(10.5).font_semibold();
   if (own)
     return face.bg(colors.accent).text_color(colors.background).child(String(amount));
   return face.border_1().border_color(colors.input).text_color(colors.muted).child(String(amount));
@@ -2536,7 +2633,7 @@ function inset(depth) {
   return 8 + depth * 14;
 }
 function folderRow(colors, row, onFold) {
-  return h_flex6().id(`review-folder-${row.path}`).h(TREE_ROW).flex_none().pl(inset(row.depth)).pr(8).gap(6).items_center().rounded(6).cursor_pointer().text_color(colors.muted).hover((style) => style.bg(colors.hover)).on_click((_event, cx) => onFold(cx)).child(svg3(chromeIcon("folder")).size(12).flex_none()).child(div6().min_w(0).truncate().child(row.name)).child(svg3(chromeIcon(row.open ? "chevron-down" : "chevron-right")).size(10).flex_none().text_color(colors.dim));
+  return h_flex7().id(`review-folder-${row.path}`).h(TREE_ROW).flex_none().pl(inset(row.depth)).pr(8).gap(6).items_center().rounded(6).cursor_pointer().text_color(colors.muted).hover((style) => style.bg(colors.hover)).on_click((_event, cx) => onFold(cx)).child(svg4(chromeIcon("folder")).size(12).flex_none()).child(div7().min_w(0).truncate().child(row.name)).child(svg4(chromeIcon(row.open ? "chevron-down" : "chevron-right")).size(10).flex_none().text_color(colors.dim));
 }
 function nameColor(colors, entry) {
   if (entry.gone)
@@ -2548,30 +2645,30 @@ function nameColor(colors, entry) {
 function fileRow(colors, row, open, onOpen) {
   const { entry } = row;
   const { file } = entry;
-  return h_flex6().id(`review-file-${file.path}`).h(TREE_ROW).flex_none().pl(inset(row.depth) + 18).pr(8).gap(8).items_center().rounded(6).cursor_pointer().when(open, (el) => el.bg(colors.selected)).hover((style) => style.bg(colors.hover)).on_click((_event, cx) => onOpen(cx)).child(div6().flex_1().min_w(0).truncate().text_color(nameColor(colors, entry)).child(row.name)).when(entry.discussions.length > 0, (el) => el.child(badge2(colors, entry.discussions.length, false))).when(entry.comments.length > 0, (el) => el.child(badge2(colors, entry.comments.length, true))).children(counts(colors, file.added, file.removed));
+  return h_flex7().id(`review-file-${file.path}`).h(TREE_ROW).flex_none().pl(inset(row.depth) + 18).pr(8).gap(8).items_center().rounded(6).cursor_pointer().when(open, (el) => el.bg(colors.selected)).hover((style) => style.bg(colors.hover)).on_click((_event, cx) => onOpen(cx)).child(div7().flex_1().min_w(0).truncate().text_color(nameColor(colors, entry)).child(row.name)).when(entry.discussions.length > 0, (el) => el.child(badge2(colors, entry.discussions.length, false))).when(entry.comments.length > 0, (el) => el.child(badge2(colors, entry.comments.length, true))).children(counts(colors, file.added, file.removed));
 }
 function fileList(colors, props) {
   const draw = (row) => row.kind === "folder" ? folderRow(colors, row, (cx) => props.onFold(row.path, cx)) : fileRow(colors, row, row.entry.file.path === props.open, (cx) => props.onOpen(row.entry.file.path, cx));
   const filter = Input2.new(props.filter).h(26).flex_none().mx(6).mt(6).px(8).rounded(6).border_1().border_color(colors.border).text_size(12).text_color(colors.foreground);
-  const tree = v_flex5().id("review-files").flex_1().min_h(0).p(6).overflow_y_scrollbar().children(props.rows.map(draw)).when(props.rows.length === 0, (el) => el.child(div6().p(8).text_size(12).text_color(colors.muted).child(props.empty)));
+  const tree = v_flex5().id("review-files").flex_1().min_h(0).p(6).overflow_y_scrollbar().children(props.rows.map(draw)).when(props.rows.length === 0, (el) => el.child(div7().p(8).text_size(12).text_color(colors.muted).child(props.empty)));
   return v_flex5().w(300).h_full().flex_none().border_r(1).border_color(colors.border).text_size(12).child(filter).child(tree);
 }
 function pullTab(colors, pull, shown, onPick) {
-  return h_flex6().id(`review-pull-${pull.number}`).h(24).max_w(340).min_w(0).px(8).gap(6).items_center().rounded(6).text_size(11.5).cursor_pointer().when(shown, (el) => el.bg(colors.selected)).text_color(shown ? colors.foreground : colors.muted).hover((style) => style.bg(colors.hover)).on_click((_event, cx) => onPick(cx)).child(div6().flex_none().font_medium().child(`#${pull.number}`)).child(div6().min_w(0).truncate().child(pull.title)).child(div6().flex_none().text_color(colors.dim).child(stageLabel(pull.stage)));
+  return h_flex7().id(`review-pull-${pull.number}`).h(24).max_w(340).min_w(0).px(8).gap(6).items_center().rounded(6).text_size(11.5).cursor_pointer().when(shown, (el) => el.bg(colors.selected)).text_color(shown ? colors.foreground : colors.muted).hover((style) => style.bg(colors.hover)).on_click((_event, cx) => onPick(cx)).child(div7().flex_none().font_medium().child(`#${pull.number}`)).child(div7().min_w(0).truncate().child(pull.title)).child(div7().flex_none().text_color(colors.dim).child(stageLabel(pull.stage)));
 }
 function pullStrip(colors, props) {
   if (props.choices.length < 2)
     return [];
   const tabs = props.choices.map((pull) => pullTab(colors, pull, pull.url === props.shown?.url, (cx) => props.onPick(pull, cx)));
   return [
-    h_flex6().h(34).flex_none().px(10).gap(4).items_center().border_b(1).border_color(colors.border).children(tabs)
+    h_flex7().h(34).flex_none().px(10).gap(4).items_center().border_b(1).border_color(colors.border).children(tabs)
   ];
 }
 function reviewHead(colors, props) {
   const added = props.files.reduce((sum, file) => sum + file.added, 0);
   const removed = props.files.reduce((sum, file) => sum + file.removed, 0);
-  const bar = h_flex6().h(44).flex_none().px(14).gap(8).items_center().border_b(1).border_color(colors.border).text_size(13).child(svg3(chromeIcon("git-compare")).size(14).flex_none().text_color(colors.muted)).child(div6().flex_none().font_semibold().child("Review")).child(div6().min_w(0).truncate().text_color(colors.muted).child(props.title));
-  return optional(bar, props.range, (el, range) => el.child(div6().flex_none().px(6).py(1).rounded(4).border_1().border_color(colors.border).text_size(11).text_color(colors.muted).child(range))).children(counts(colors, added, removed)).child(div6().flex_1()).child(props.loading ? svg3(chromeIcon("spinner")).size(13).flex_none().text_color(colors.working).spin(900) : iconButton(colors, {
+  const bar = h_flex7().h(44).flex_none().px(14).gap(8).items_center().border_b(1).border_color(colors.border).text_size(13).child(svg4(chromeIcon("git-compare")).size(14).flex_none().text_color(colors.muted)).child(div7().flex_none().font_semibold().child("Review")).child(div7().min_w(0).truncate().text_color(colors.muted).child(props.title));
+  return optional(bar, props.range, (el, range) => el.child(div7().flex_none().px(6).py(1).rounded(4).border_1().border_color(colors.border).text_size(11).text_color(colors.muted).child(range))).children(counts(colors, added, removed)).child(div7().flex_1()).child(props.loading ? svg4(chromeIcon("spinner")).size(13).flex_none().text_color(colors.working).spin(900) : iconButton(colors, {
     id: "review-refresh",
     icon: "mods/projects/refresh.svg",
     tip: "Read the diff again",
@@ -2580,16 +2677,16 @@ function reviewHead(colors, props) {
 }
 function cardHead(colors, type, file) {
   const cut = file.path.lastIndexOf("/");
-  const bar = h_flex6().w_full().h(FILE_HEAD).px(12).gap(8).items_center().bg(colors.raised).border_t(1).border_b(1).border_color(colors.border).text_size(type.size - 1).text_color(colors.foreground).child(div6().flex_none().child(file.path.slice(cut + 1))).child(div6().min_w(0).truncate().text_color(colors.muted).child(file.path.slice(0, cut + 1)));
-  const head = optional(bar, file.from, (el, from) => el.child(div6().min_w(0).truncate().text_color(colors.dim).child(`from ${from}`))).children(counts(colors, file.added, file.removed));
-  return div6().w_full().h(FILE_GAP + FILE_HEAD).flex_none().pt(FILE_GAP).child(head);
+  const bar = h_flex7().w_full().h(FILE_HEAD).px(12).gap(8).items_center().bg(colors.raised).border_t(1).border_b(1).border_color(colors.border).text_size(type.size - 1).text_color(colors.foreground).child(div7().flex_none().child(file.path.slice(cut + 1))).child(div7().min_w(0).truncate().text_color(colors.muted).child(file.path.slice(0, cut + 1)));
+  const head = optional(bar, file.from, (el, from) => el.child(div7().min_w(0).truncate().text_color(colors.dim).child(`from ${from}`))).children(counts(colors, file.added, file.removed));
+  return div7().w_full().h(FILE_GAP + FILE_HEAD).flex_none().pt(FILE_GAP).child(head);
 }
 function composer(colors, props) {
-  return v_flex5().id("review-composer").flex_none().p(10).gap(8).border_t(1).border_color(colors.border).bg(colors.chrome).child(h_flex6().gap(8).items_center().text_size(11.5).child(div6().flex_none().text_color(colors.muted).child(props.where)).child(div6().flex_1().min_w(0).truncate().font_family(props.type.family).text_color(colors.dim).child(props.code.trim()))).child(Textarea.new(props.field).h(96).p(8).rounded(8).border_1().border_color(colors.input).bg(colors.background).text_size(12.8).text_color(colors.foreground)).child(h_flex6().gap(8).justify_end().children(props.buttons.map((button) => textButton(colors, button))));
+  return v_flex5().id("review-composer").flex_none().p(10).gap(8).border_t(1).border_color(colors.border).bg(colors.chrome).child(h_flex7().gap(8).items_center().text_size(11.5).child(div7().flex_none().text_color(colors.muted).child(props.where)).child(div7().flex_1().min_w(0).truncate().font_family(props.type.family).text_color(colors.dim).child(props.code.trim()))).child(Textarea.new(props.field).h(96).p(8).rounded(8).border_1().border_color(colors.input).bg(colors.background).text_size(12.8).text_color(colors.foreground)).child(h_flex7().gap(8).justify_end().children(props.buttons.map((button) => textButton(colors, button))));
 }
 function reviewFoot(colors, props) {
-  const bar = h_flex6().flex_none().p(10).gap(10).items_center().border_t(1).border_color(colors.border).child(Input2.new(props.note).flex_1().min_w(0).h(32).px(10).rounded(8).border_1().border_color(colors.input).bg(colors.background).text_size(12.5).text_color(colors.foreground));
-  return optional(bar, props.error, (el, error) => el.child(div6().max_w(520).text_size(11.5).text_color(colors.blocked).child(error))).child(textButton(colors, props.send));
+  const bar = h_flex7().flex_none().p(10).gap(10).items_center().border_t(1).border_color(colors.border).child(Input2.new(props.note).flex_1().min_w(0).h(32).px(10).rounded(8).border_1().border_color(colors.input).bg(colors.background).text_size(12.5).text_color(colors.foreground));
+  return optional(bar, props.error, (el, error) => el.child(div7().max_w(520).text_size(11.5).text_color(colors.blocked).child(error))).child(textButton(colors, props.send));
 }
 
 // src/parts/review.ts
@@ -2650,7 +2747,7 @@ class ReviewDialog {
     const drawn = this.draw(inTreeOrder(files), type, cx);
     const open = files.some((entry) => entry.file.path === this.open) ? this.open : fileAt(drawn.starts, 0);
     const shown = files.find((entry) => entry.file.path === open)?.file ?? null;
-    return v_flex6().id("review").size_full().bg(colors.popover).text_color(colors.foreground).track_focus(this.handle).child(this.head(colors, thread)).children(this.strip(colors, thread)).child(h_flex7().flex_1().min_h(0).items_start().child(this.tree(colors, files, drawn, open)).child(this.diffSide(colors, type, drawn, shown))).child(this.foot(colors, thread, draft));
+    return v_flex6().id("review").size_full().bg(colors.popover).text_color(colors.foreground).track_focus(this.handle).child(this.head(colors, thread)).children(this.strip(colors, thread)).child(h_flex8().flex_1().min_h(0).items_start().child(this.tree(colors, files, drawn, open)).child(this.diffSide(colors, type, drawn, shown))).child(this.foot(colors, thread, draft));
   }
   close() {
     if (this.sent)
@@ -3038,8 +3135,10 @@ class ReviewDialog {
 }
 
 // src/parts/thread-head.ts
-import { div as div7 } from "gpui-kit";
-import { h_flex as h_flex8 } from "gpui-base";
+import { div as div8 } from "gpui-kit";
+import { h_flex as h_flex9, v_flex as v_flex7 } from "gpui-base";
+var BUTTON = ICON_BUTTON.regular.box;
+var GAP = 6;
 var DRAWERS = [
   { id: "thread-files", tip: "Files of this thread", icon: "mods/files/file.svg" },
   { id: "thread-changes", tip: "Changes of this thread", icon: "mods/changes/changes.svg" }
@@ -3053,14 +3152,28 @@ function drawerButtons(colors, shown) {
     onClick: () => toggleDrawer(drawer.id)
   }));
 }
-function controls(colors, thread) {
-  const rename = iconButton(colors, {
-    id: "rename",
-    icon: chromeIcon("square-pen"),
-    tip: "Rename",
-    onClick: () => renameThread(thread)
+function workButtons(colors, thread) {
+  const review = labelButton(colors, {
+    id: "review",
+    label: "Review",
+    tip: "Review its branch",
+    icon: REVIEW_ICON,
+    raised: true,
+    onClick: () => openReview(thread.key)
   });
-  const resolve = iconButton(colors, {
+  const pull = leadPull(thread.pulls);
+  const link = pull ? [
+    labelButton(colors, {
+      id: "pull-request",
+      label: `#${pull.number}`,
+      tip: `Open pull request #${pull.number} in the browser`,
+      onClick: () => openLink(pull.url)
+    })
+  ] : [];
+  return [...thread.checkout ? [review] : [], ...link];
+}
+function resolveButton2(colors, thread) {
+  return iconButton(colors, {
     id: "resolve",
     icon: chromeIcon("circle-check"),
     tip: resolveTip(thread.resolved),
@@ -3070,22 +3183,21 @@ function controls(colors, thread) {
       showThreadList();
     }
   });
-  const pull = leadPull(thread.pulls);
-  const link = pull ? [
-    iconButton(colors, {
-      id: "pull-request",
-      icon: chromeIcon("git-branch"),
-      tip: `Open pull request #${pull.number}`,
-      onClick: () => openLink(pull.url)
-    })
-  ] : [];
-  const review = iconButton(colors, {
-    id: "review",
-    icon: chromeIcon("git-compare"),
-    tip: "Review its branch",
-    onClick: () => openReview(thread.key)
-  });
-  return [...thread.checkout ? [review] : [], ...link, ...canRename(thread) ? [rename] : [], resolve];
+}
+function controls(colors, thread, drawer) {
+  const groups = [workButtons(colors, thread), drawerButtons(colors, drawer), [resolveButton2(colors, thread)]];
+  return h_flex9().flex_none().gap(10).children(groups.filter((group) => group.length > 0).map((group) => h_flex9().gap(4).children(group)));
+}
+function title2(colors, thread) {
+  const name = div8().min_w(0).truncate().font_medium().text_color(colors.foreground).child(thread.title);
+  if (!canRename(thread))
+    return name;
+  return name.id("thread-title").cursor_pointer().tooltip("Rename thread").on_click(() => renameThread(thread));
+}
+function stateLine(colors, thread) {
+  const { state, rest } = threadSummary(thread, Date.now());
+  const line = toneLine(colors, state, rest).id("thread-state").flex_1().tooltip(joinParts([state, rest]) ?? state);
+  return h_flex9().gap(GAP).child(div8().w(BUTTON).flex_none()).child(markBox()).child(line);
 }
 var threadHead = {
   render() {
@@ -3093,19 +3205,21 @@ var threadHead = {
     const panel = readPanel();
     const { snapshot, projects } = readScene();
     const thread = threadAt(snapshot, projects, panel.thread);
-    const bar = h_flex8().size_full().px(8).gap(6).items_center().bg(colors.chrome).text_size(12.5).child(iconButton(colors, {
+    const name = h_flex9().flex_1().min_w(0).child(thread ? title2(colors, thread) : fitted("This thread has ended.", colors.dim));
+    const first = h_flex9().h(BUTTON).gap(GAP).items_center().child(iconButton(colors, {
       id: "back",
       icon: chromeIcon("chevron-left"),
       tip: "All threads",
       onClick: showThreadList
-    })).child(statusMark(colors, thread?.status ?? null)).child(div7().flex_1().min_w(0).truncate().text_color(thread ? colors.foreground : colors.dim).child(thread?.title ?? "This thread has ended."));
-    return optional(bar, thread, (el, open) => el.child(div7().flex_none().text_size(11).text_color(colors.muted).child(threadState(open, Date.now()))).children([...drawerButtons(colors, panel.drawer), ...controls(colors, open)]));
+    })).child(thread ? threadMark(colors, thread) : markBox()).child(name);
+    const bar = v_flex7().size_full().px(8).py(7).gap(2).bg(colors.chrome).text_size(TEXT.title).child(optional(first, thread, (el, open) => el.child(controls(colors, open, panel.drawer))));
+    return optional(bar, thread, (el, open) => el.child(stateLine(colors, open)));
   }
 };
 
 // src/parts/thread-panel.ts
-import { div as div8 } from "gpui-kit";
-import { v_flex as v_flex7 } from "gpui-base";
+import { div as div9 } from "gpui-kit";
+import { v_flex as v_flex8 } from "gpui-base";
 import { setAgentOrder } from "herdr";
 var AGE_REFRESH = 60000;
 function emptyText2(shown) {
@@ -3131,7 +3245,7 @@ class ThreadPanel {
     const groups = groupThreads(shown ? projectThreads(snapshot, shown) : []);
     const threads = groups.flatMap((group) => group.threads);
     this.publishOrder(agentOrder(snapshot.agents, threads));
-    return v_flex7().id("threads").size_full().min_h(0).px(8).pb(8).bg(colors.chrome).text_size(13).overflow_y_scrollbar().children(groups.flatMap((group) => this.group(colors, group, now))).when(threads.length === 0, (el) => el.child(div8().px(8).pt(12).text_size(12).text_color(colors.muted).child(emptyText2(shown))));
+    return v_flex8().id("threads").size_full().min_h(0).px(8).pb(8).bg(colors.chrome).text_size(TEXT.title).overflow_y_scrollbar().children(groups.flatMap((group) => this.group(colors, group, now))).when(threads.length === 0, (el) => el.child(div9().px(8).pt(12).text_size(TEXT.label).text_color(colors.muted).child(emptyText2(shown))));
   }
   group(colors, group, now) {
     const open = !this.folded.has(group.id);
@@ -3139,7 +3253,6 @@ class ThreadPanel {
       id: group.id,
       label: group.label,
       count: group.threads.length,
-      ...group.id === "waiting" && { tone: colors.blocked },
       fold: { open, onToggle: (cx) => this.toggleFold(group.id, cx) }
     });
     return open ? [head, ...group.threads.map((thread) => this.row(colors, thread, now))] : [head];
@@ -3178,22 +3291,10 @@ class ThreadPanel {
 }
 
 // src/parts/top-bar.ts
-import { h_flex as h_flex9 } from "gpui-base";
-import { window as window3 } from "herdr";
-var WINDOW_BUTTONS = 76;
-var EDGE = 12;
+import { div as div10 } from "gpui-kit";
 var topBar = {
   render() {
-    const colors = readTheme();
-    const frame = window3();
-    const hasWindowButtons = frame?.platform === "macos" && !frame.fullscreen;
-    return h_flex9().size_full().pl(hasWindowButtons ? WINDOW_BUTTONS : EDGE).pr(EDGE).items_center().justify_end().bg(colors.chrome).child(iconButton(colors, {
-      id: "toggle-panel",
-      icon: chromeIcon("panel-right"),
-      tip: "Threads panel",
-      active: !readPanel().hidden,
-      onClick: togglePanel
-    }));
+    return div10().size_full().bg(readTheme().chrome);
   }
 };
 
@@ -3219,6 +3320,7 @@ var PARTS = {
     startBackground(cx);
     return new ProjectList;
   },
+  "project-head": () => projectHead,
   tabs: () => panelTabs,
   threads: (_given, cx) => new ThreadPanel(cx),
   "thread-head": () => threadHead,
@@ -3240,7 +3342,7 @@ class Projects extends View {
     this.part = createPart(readGiven(), cx);
   }
   render(cx) {
-    return this.part?.render(cx) ?? div9();
+    return this.part?.render(cx) ?? div11();
   }
   close() {
     this.part?.close?.();

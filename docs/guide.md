@@ -12,7 +12,8 @@ the name `projects`.
 ## What you see
 
 - **Left:** the list of projects. Each row says who waits for you and who works.
-- **Middle:** the orchestrator of the open project.
+- **Middle:** the orchestrator of the open project, under a header with the
+  project's name.
 - **Right:** a panel with Threads, Files and Changes. A click on a thread opens
   its terminal in the panel.
 - **Thread list:** the threads in groups, such as Ready for review, Waiting on
