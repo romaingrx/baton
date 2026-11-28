@@ -5,9 +5,14 @@
 # shellcheck disable=SC2034  # the scripts that read this file use the values
 
 # The checks that run before a session starts: each is the name of a function
-# of a settings file, or of a program. When one fails, the session does not
-# start, and what the check printed is the reason the person reads.
+# of a settings file, or of a program. A check gets the session's role and its
+# project. When one fails, the session does not start, and what the check
+# printed is the reason the person reads.
 prestart=()
+
+# `true` lets a session start unattended here (start.sh --auto): it then acts
+# without a question to the person.
+allow_auto=false
 
 # More arguments for Claude, before those of the session.
 claude_args=()

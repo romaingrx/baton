@@ -14,7 +14,8 @@ usage: start.sh orchestrator <project> [--cwd <dir>] [--on <machine>] [--auto]
   --cwd <dir>     where the session starts (default: this folder). A thread in a git repository gets its own worktree.
   --on <machine>  start the orchestrator on another machine this core knows (hc machine ls). <dir> is then a path there.
   --title <text>  a thread's name in the thread list (default: its task name).
-  --auto          start it with --permission-mode auto. Only when the user asked for an unattended session.
+  --auto          start it with --permission-mode auto. Only when the user asked for an unattended session,
+                  and only on a machine whose settings allow it (allow_auto).
 
 An orchestrator whose Claude ended is started again in place. Its threads start
 on its own machine: run `start.sh thread` there.
@@ -56,13 +57,15 @@ esac
 cwd=$PWD
 machine=
 title=$task
+# How the session asks before it acts: `asks`, or `auto` for an unattended one.
+permission=asks
 claude_args=()
 while [[ $# -gt 0 ]]; do
   case $1 in
     --cwd) cwd=${2:?--cwd needs a folder}; shift 2 ;;
     --on) machine=${2:?--on needs a machine}; shift 2 ;;
     --title) title=${2:?--title needs a text}; shift 2 ;;
-    --auto) claude_args+=(--permission-mode auto); shift ;;
+    --auto) claude_args+=(--permission-mode auto); permission=auto; shift ;;
     *) usage ;;
   esac
 done
@@ -90,19 +93,22 @@ here() {
 orchestrator=$(here --label "project=$project" --label role=orchestrator | jq -sc '.[0] // empty')
 lead=$(jq -r '.address // empty' <<<"$orchestrator")
 
+# The terminal of an orchestrator whose Claude ended: the new one takes its
+# place. It ends only once the machine's checks passed, further down.
+leftover=
 if [[ $role == orchestrator && -n $lead ]]; then
   [[ $(jq -r '.agent' <<<"$orchestrator") != claude-code ]] || fail "the orchestrator of $project is running already as $lead"
   # A terminal without Claude is a leftover shell, unless it is so new that Claude is still starting.
   age=$(hc get "$lead" --json | jq --argjson now "$(date +%s)" '$now - (.created_ms / 1000 | floor)')
   ((age > starting_seconds)) || fail "the orchestrator of $project is starting as $lead: wait a moment"
-  hc kill "$lead" >/dev/null
-  hc rm "$lead" >/dev/null 2>&1 || true
+  leftover=$lead
 fi
 if [[ $role == thread && -z $lead ]]; then
   fail "no orchestrator of $project runs here: start it first"
 fi
 # hc takes one live terminal of a name. Another one with this name is not ours to end.
-[[ -z $(here | jq -r --arg name "$name" 'select(.name == $name) | .address') ]] || fail "a terminal named $name runs already"
+taken=$(here | jq -r --arg name "$name" --arg leftover "$leftover" 'select(.name == $name and .address != $leftover) | .address')
+[[ -z $taken ]] || fail "a terminal named $name runs already"
 
 # Each machine keeps its copy of this folder under its home. A session finds
 # the scripts and its role there, whatever machine started it.
@@ -119,7 +125,8 @@ in_kit() {
 }
 
 # The machine's own checks, with the settings of the person there (settings.sh).
-said=$(there sh -c "$login_shell 2>&1" sh "$(in_kit preflight.sh)" </dev/null) ||
+# They get what the session is: its role, its project, and how it asks.
+said=$(there sh -c "$login_shell 2>&1" sh "$(in_kit preflight.sh) $role $project $permission" </dev/null) ||
   fail "${said:-the checks before a start failed}${machine:+ (on $machine)}"
 # Checks that pass say nothing. What they said is then a fault in a settings
 # file that did not stop them, such as a line that bash could not run.
@@ -151,6 +158,13 @@ else
 fi
 if [[ -n $space ]]; then
   run_args+=(--label "herdr.space=$space" --label "herdr.tab=tb$name")
+fi
+
+# The terminal of the old orchestrator ends last, once nothing before the new
+# one can fail any more: a start that stops must not leave the project with none.
+if [[ -n $leftover ]]; then
+  hc kill "$leftover" >/dev/null
+  hc rm "$leftover" >/dev/null 2>&1 || true
 fi
 
 # `${a[*]-}` gives an empty array as nothing, also in the bash 3.2 that macOS ships.

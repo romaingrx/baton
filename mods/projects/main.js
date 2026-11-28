@@ -198,6 +198,7 @@ function moveProject(names, moved, target) {
 var MOD = "projects";
 var LABELS = ["project", "role", "task", "title", "state", "report", "report-turn", "handled", "resolved", "pulls"];
 var START_TIMEOUT = 180000;
+var SEND_TIMEOUT = 120000;
 function reportFailure(title, outcome) {
   if (!outcome.ok)
     notify({ title, body: outcome.error, level: "error" });
@@ -239,7 +240,7 @@ function openReview(thread) {
   openOverlay({ mod: MOD, kind: "dialog", modal: true, width: 0.92, height: 0.9, props: { part: "review", thread } });
 }
 function sendToThread(thread, message) {
-  return core(["send", thread, message]);
+  return runProgram(kitScript("tell.sh"), [thread, message], { timeout: SEND_TIMEOUT, name: "tell.sh" });
 }
 function startProject(name, machine, cwd) {
   const args = ["orchestrator", name, "--cwd", cwd, ...machine ? ["--on", machine] : []];
@@ -260,7 +261,7 @@ async function renameProject(project, name) {
   if (!labelled.ok)
     return labelled;
   const lead = leadOf(project);
-  if (!lead)
+  if (!lead || !(lead.agent || lead.status !== null))
     return DONE;
   return sendToThread(lead.address, `The person renamed this project to "${name}". Its memory folder has that name now.`);
 }
