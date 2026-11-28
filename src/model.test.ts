@@ -864,7 +864,7 @@ describe("a thread's pull request", () => {
       number: 7,
       url: "https://example.test/pull/7",
       title: "Fix it",
-      stage: "landing",
+      stage: "landing" as const,
       base: "main",
       head: "fix-it",
     };

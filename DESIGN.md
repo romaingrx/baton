@@ -224,7 +224,10 @@ bun run reload    # install.sh --reload: make Herdr load the mods again
 
 - The type check reads `herdr.d.ts` and `gpui-kit.d.ts` from
   `~/.config/herdr-app`, where the app writes them. It needs the Herdr app on
-  the machine. The other steps do not.
+  the machine. The other steps do not. It checks the tests too, with the
+  types of Bun (`tsconfig.test.json`). The type files stay out of the
+  repository: the app writes them for its own version, and asks that a
+  copy not be committed.
 - `bun run build` changes no file outside the clone. It is safe in a second
   clone or a worktree.
 - Work in a second clone or a worktree, not in the clone that the app runs: a
