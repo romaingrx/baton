@@ -215,6 +215,18 @@ They are the result of experiments with Herdr 0.1.18.
 - **A slow render stops.** Herdr stops a render that takes too long. The review
   draws long diffs, so its code does not use slow regular expressions on each
   line.
+- **Colors of code: a few rules per language, not a parser.** The review
+  colors a line when it is drawn, with the rules of `src/review/model/syntax.ts`.
+  Lezer (`@lezer/javascript` with `@lezer/highlight`) was measured in the
+  app's engine with `herdr-app check`, on the same TypeScript lines:
+  - 400 lines: own rules 9 to 12 ms, Lezer 211 to 225 ms (3 runs each).
+  - 600 lines: Lezer 279 ms. 1,000 lines and more: the app stopped Lezer.
+  - Own rules: 1,000 lines 34 ms, 2,000 lines 74 ms, 5,000 lines 145 ms.
+  - Size: Lezer for JavaScript and TypeScript adds 131 KB minified, with
+    Python and Rust 239 KB. The whole bundle was 131 KB then.
+  A parser needs all lines of a file before the first one shows, and a diff
+  shows only parts of a file. So a parser comes in only with a way to run it
+  in steps, and with these numbers measured again.
 
 ## Develop
 
