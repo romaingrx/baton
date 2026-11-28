@@ -2,7 +2,7 @@ import { div, svg, type Color, type Context, type Element } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import type { Entry } from "./entries";
 import { isYourMove } from "./status";
-import { threadAge, threadDetail, threadGroup, type Thread } from "./threads";
+import { threadAge, threadDetail, type Thread } from "./threads";
 import {
   chromeIcon,
   detailLine,
@@ -91,7 +91,7 @@ export interface ThreadActions {
 
 /** A thread that is ready for a review carries the glyph of the review, in place of its state. */
 export function threadMark(colors: Theme, thread: Thread): Element {
-  if (threadGroup(thread) === "review") {
+  if (thread.group === "review") {
     return markBox(svg(REVIEW_ICON).size(12).text_color(colors.foreground))
       .id("review-mark")
       .tooltip("Ready for your review");
@@ -132,7 +132,7 @@ export function threadRow(colors: Theme, thread: Thread, view: ThreadView, actio
     .h(TITLE_LINE)
     .gap(7)
     .items_center()
-    .child(isYourMove(threadGroup(thread)) ? title.font_medium() : title);
+    .child(isYourMove(thread.group) ? title.font_medium() : title);
   const row = h_flex()
     .id(`thread-${thread.key}`)
     .px(10)

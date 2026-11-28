@@ -5,7 +5,7 @@ import { staleMachines } from "./kit";
 import { MOD } from "./mod";
 import { openNextWait, selectProject, showThreadList, stepProject } from "./navigation";
 import { readPanel } from "./panel";
-import { refreshPulls } from "./pull-reader";
+import { pullPoll } from "./pull-reader";
 import { attemptSync } from "./result";
 import { readScene } from "./snapshot";
 import { waits } from "./waits";
@@ -69,8 +69,9 @@ function watchWaits(cx: AsyncContext): void {
 
 /** Keeps the threads' pull requests up to date while the window is on show. */
 function watchPulls(cx: AsyncContext): void {
+  const poll = pullPoll();
   const look = (): void => {
-    if (window()?.visible) void refreshPulls();
+    if (window()?.visible) reportFailureOf("Could not read the pull requests", poll);
   };
   look();
   cx.timer.every(PULLS_EVERY, look);

@@ -40,7 +40,7 @@ import {
   type ReviewFile,
   type Row,
 } from "./rows";
-import { assemble, builtFrom, fileAt, fileStarts, offsets, rowToReveal, staleFiles } from "./layout";
+import { buildFile, fileAt, listOf, rowToReveal, staleFiles } from "./layout";
 import { isPickable, targetAt, whereOf } from "./target";
 import { fileTree, filterFiles, inTreeOrder } from "./tree";
 
@@ -789,25 +789,23 @@ describe("the review's files in one scroll", () => {
   });
   const files = [entry("a.ts"), entry("b.ts"), { ...entry("gone.ts"), file: { ...only(BINARY), path: "gone.ts" } }];
   const build = (some: readonly ReviewFile[], columns: number, round: number) =>
-    new Map(
-      some.map((file) => [
-        file.file.path,
-        { signature: builtFrom(file, columns, round), rows: fileRows(file, columns) },
-      ]),
-    );
+    new Map(some.map((file) => [file.file.path, buildFile(file, columns, round)]));
   const built = build(files, 60, 1);
-  const rows = assemble(files, built);
+  const heightOf = (row: Row) => (row.kind === "file" ? 40 : 20);
+  const listed = listOf(files, built, heightOf);
+  const { rows } = listed;
 
   test("are one list: each file's opening row, then its own rows, with a key of its own for every row", () => {
     const opens = rows.flatMap((row, index) => (row.kind === "file" ? [`${index} ${row.entry.file.path}`] : []));
     expect(opens).toEqual(["0 a.ts", "10 b.ts", "20 gone.ts"]);
     expect(rows.map((row) => row.key)).toContain(fileKey("b.ts"));
     expect(new Set(rows.map((row) => row.key)).size).toBe(rows.length);
-    expect(assemble([], built)).toEqual([]);
+    expect(listOf([], built, heightOf).rows).toEqual([]);
+    expect(listed.widest).toBe(Math.max(...[...built.values()].map((file) => file.widest)));
   });
 
   test("show a file that is not built yet by its opening row alone", () => {
-    const some = assemble(files, build(files.slice(0, 1), 60, 1));
+    const some = listOf(files, build(files.slice(0, 1), 60, 1), heightOf).rows;
     expect(some.map((row) => row.kind).slice(9)).toEqual(["line", "file", "file"]);
   });
 
@@ -829,7 +827,7 @@ describe("the review's files in one scroll", () => {
   test("ask the list for the row that brings a file's head to the top", () => {
     // Ten rows of 20: a screen of 60 shows three of them.
     const heights = Array.from({ length: 10 }, () => 20);
-    const tops = offsets(heights);
+    const tops = heights.map((_height, index) => index * 20);
     const row = (head: number, scrolled: number) => rowToReveal(tops, heights, head, scrolled, 60);
     // A head over the screen comes to the top by itself.
     expect(row(2, 100)).toBe(2);
@@ -843,9 +841,8 @@ describe("the review's files in one scroll", () => {
   });
 
   test("say which file is on show for how far the list is scrolled", () => {
-    const tops = offsets(rows.map((row) => (row.kind === "file" ? 40 : 20)));
+    const { tops, starts } = listed;
     expect(tops.slice(0, 3)).toEqual([0, 40, 60]);
-    const starts = fileStarts(rows, tops);
     expect(starts).toEqual([
       { path: "a.ts", top: 0 },
       { path: "b.ts", top: 40 + 9 * 20 },

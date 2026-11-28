@@ -1,10 +1,12 @@
 import { anchorKey } from "./draft";
-import { fileKey, type ReviewFile, type Row } from "./rows";
+import { fileKey, fileRows, widest, type ReviewFile, type Row } from "./rows";
 
 /** The rows of one file, with what they were built from. */
 export interface Built {
   readonly signature: string;
   readonly rows: readonly Row[];
+  /** The longest line of the rows, in characters. */
+  readonly widest: number;
 }
 
 /** The rows of the files that are built so far, by the file's path. */
@@ -24,6 +26,12 @@ export function builtFrom(entry: ReviewFile, columns: number, round: number): st
   return JSON.stringify([round, cards ? columns : null, said, entry.discussions.length]);
 }
 
+/** Builds the rows of one file. */
+export function buildFile(entry: ReviewFile, columns: number, round: number): Built {
+  const rows = fileRows(entry, columns);
+  return { signature: builtFrom(entry, columns, round), rows, widest: widest(rows) };
+}
+
 /** The files whose rows are not built yet, or were built from something that changed since. */
 export function staleFiles(
   files: readonly ReviewFile[],
@@ -34,39 +42,54 @@ export function staleFiles(
   return files.filter((entry) => built.get(entry.file.path)?.signature !== builtFrom(entry, columns, round));
 }
 
-/**
- * The rows of a whole review: each file's opening row, then the rows it has
- * so far. A file that is not built yet has its opening row only; one that is
- * built again keeps its old rows until the new ones are there.
- */
-export function assemble(files: readonly ReviewFile[], built: BuiltFiles): Row[] {
-  return files.flatMap((entry): Row[] => [
-    { kind: "file", key: fileKey(entry.file.path), entry },
-    ...(built.get(entry.file.path)?.rows ?? []),
-  ]);
-}
-
-/** Where each row starts in the list, from the rows' heights. */
-export function offsets(heights: readonly number[]): number[] {
-  let top = 0;
-  return heights.map((height) => {
-    const start = top;
-    top += height;
-    return start;
-  });
-}
-
 /** Where a file opens in the list. */
 export interface FileStart {
   readonly path: string;
   readonly top: number;
 }
 
-/** Where each file of the list opens, from the top down. */
-export function fileStarts(rows: readonly Row[], tops: readonly number[]): FileStart[] {
-  return rows.flatMap((row, index) =>
-    row.kind === "file" ? [{ path: row.entry.file.path, top: tops[index] ?? 0 }] : [],
-  );
+/** The whole review as the list draws it. */
+export interface Listed {
+  readonly rows: readonly Row[];
+  /** How high each row is. The app's list takes them as a plain array. */
+  readonly heights: number[];
+  /** Where each row starts in the list. */
+  readonly tops: readonly number[];
+  /** Where each file opens in the list, from the top down. */
+  readonly starts: readonly FileStart[];
+  /** The longest line of the rows, in characters: how wide the diff is. */
+  readonly widest: number;
+}
+
+/**
+ * The rows of a whole review, in one pass: each file's opening row, then the
+ * rows it has so far. A file that is not built yet has its opening row only;
+ * one that is built again keeps its old rows until the new ones are there.
+ */
+export function listOf(files: readonly ReviewFile[], built: BuiltFiles, heightOf: (row: Row) => number): Listed {
+  const list = {
+    rows: [] as Row[],
+    heights: [] as number[],
+    tops: [] as number[],
+    starts: [] as FileStart[],
+    widest: 0,
+  };
+  let top = 0;
+  const add = (row: Row): void => {
+    const height = heightOf(row);
+    list.rows.push(row);
+    list.heights.push(height);
+    list.tops.push(top);
+    top += height;
+  };
+  for (const entry of files) {
+    const own = built.get(entry.file.path);
+    list.starts.push({ path: entry.file.path, top });
+    add({ kind: "file", key: fileKey(entry.file.path), entry });
+    for (const row of own?.rows ?? []) add(row);
+    list.widest = Math.max(list.widest, own?.widest ?? 0);
+  }
+  return list;
 }
 
 /**
