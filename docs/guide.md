@@ -173,10 +173,11 @@ prestart+=(signed_in)
 
 few_threads() {
   [[ $1 == thread ]] || return 0
-  local working
-  working=$(hc ls --json --label role=thread | jq '[.terminals[] | select(.status == "working")] | length')
-  ((working < 3)) || {
-    echo "three threads work already: wait until one ends" >&2
+  local busy
+  busy=$(hc ls --json --label role=thread |
+    jq '[.terminals[] | select(.status == "working" or (.status == null and .turn == 0))] | length') || busy=
+  [[ $busy =~ ^[0-9]+$ ]] && ((busy < 3)) || {
+    echo "three threads work or start already: wait until one stops" >&2
     return 1
   }
 }
@@ -184,6 +185,11 @@ prestart+=(few_threads)
 
 claude_args+=(--model opus)
 ```
+
+A thread that just started has no status yet, so the limit counts it too. And
+it refuses when `hc` gives no number: an empty count would read as zero. Two
+starts at the same moment still both pass, since a check ends before the
+terminal of its session exists.
 
 The checks and Claude run in your login shell on the machine of the session, so
 they have your `PATH`. The login shell must be sh, bash, zsh or fish.
