@@ -11,7 +11,7 @@ import {
   type Drawer,
   type LayoutNode,
 } from "../model/layout-tree";
-import { MOD } from "../../kit/mod";
+import { MOD } from "../mod";
 import { isRecord, parseJson } from "../../kit/parse";
 import { DONE, fail, ok, type Outcome, type Result } from "../../kit/result";
 import { isApplied, saveApplied } from "./store";

@@ -3,7 +3,7 @@
 
 import { appHome } from "herdr";
 import { runProgram } from "../../kit/host";
-import { MOD } from "../../kit/mod";
+import { MOD } from "../mod";
 import type { Outcome } from "../../kit/result";
 
 /** The launcher checks the machine, copies its scripts there and starts Claude: give it time on a slow line. */

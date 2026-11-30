@@ -1,6 +1,6 @@
 import { div, svg, type Context, type Element } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { MOD } from "../../kit/mod";
+import { REVIEW } from "../mod";
 import { chromeIcon, iconButton, optional, spinner, tabFace, type Handler, type Theme } from "../../ui/ui";
 import type { DiffFile } from "../model/diff";
 import type { Layer } from "../request";
@@ -83,7 +83,7 @@ export function reviewHead(colors: Theme, props: ReviewHead): Element {
         ? spinner(colors, 13)
         : iconButton(colors, {
             id: "review-refresh",
-            icon: `mods/${MOD}/refresh.svg`,
+            icon: `mods/${REVIEW}/refresh.svg`,
             tip: "Read the diff again",
             onClick: props.onRefresh,
           }),

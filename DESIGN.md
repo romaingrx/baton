@@ -215,13 +215,25 @@ They are the result of experiments with Herdr 0.1.18.
 - **A slow render stops.** Herdr stops a render that takes too long. The review
   draws long diffs, so its code does not use slow regular expressions on each
   line.
+- **Colors of code: a few rules per language, not a parser.** The review
+  colors a line when it is drawn, with the rules of `src/review/model/syntax.ts`.
+  Lezer (`@lezer/javascript` with `@lezer/highlight`) was measured in the
+  app's engine with `herdr-app check`, on the same TypeScript lines:
+  - 400 lines: own rules 9 to 12 ms, Lezer 211 to 225 ms (3 runs each).
+  - 600 lines: Lezer 279 ms. 1,000 lines and more: the app stopped Lezer.
+  - Own rules: 1,000 lines 34 ms, 2,000 lines 74 ms, 5,000 lines 145 ms.
+  - Size: Lezer for JavaScript and TypeScript adds 131 KB minified, with
+    Python and Rust 239 KB. The whole bundle was 131 KB then.
+  A parser needs all lines of a file before the first one shows, and a diff
+  shows only parts of a file. So a parser comes in only with a way to run it
+  in steps, and with these numbers measured again.
 
 ## Develop
 
-The source is TypeScript in `src`. Herdr loads only `mods/projects/main.js`,
-which is in the repository so that an install needs no build. The entry of a
-mod is `src/mods/<name>.ts`, and `bun run bundle` builds `mods/<name>/main.js`
-from it.
+The source is TypeScript in `src`. Herdr loads only the bundle of each mod,
+`mods/<name>/main.js`, which is in the repository so that an install needs no
+build. The entry of a mod is `src/mods/<name>.ts`, and `bun run bundle` builds
+its bundle from it.
 
 ```sh
 bun install
@@ -250,9 +262,9 @@ bun run reload    # install.sh --reload: make Herdr load the mods again
   git tag v0.2.0 origin/main
   git push origin v0.2.0
   ```
-- Commit `mods/projects/main.js` with the source that built it. A check on each
-  pull request builds it again and compares. Git shows no diff of it and does
-  not merge it: after a conflict, run `bun run bundle`.
+- Commit each `mods/<name>/main.js` with the source that built it. A check on
+  each pull request builds them again and compares. Git shows no diff of
+  them and does not merge them: after a conflict, run `bun run bundle`.
 
 ## Code
 
@@ -265,19 +277,19 @@ bun run reload    # install.sh --reload: make Herdr load the mods again
 - The source has these folders. The linter (`.oxlintrc.json`) refuses an
   import across a line that this list draws.
   - `src/kit`: results, parsers, text, the calls to the machine and the app
-    (`host.ts`) and the mod's name. It knows no review and no project.
+    (`host.ts`). It knows no review and no project.
   - `src/ui`: the theme, buttons, the frame of a dialog and the `Part`
     interface. It knows no review and no project.
-  - `src/review`: the review of a pull request. `request.ts` is what another
-    part of the mod gives to open one, and `dialog.ts` is its part. `model`
-    holds its data logic, `host` its reads and writes, `view` its drawing.
-    It imports nothing from `src/projects`.
+  - `src/review`: the review of a pull request, the `review` mod.
+    `request.ts` is what another mod gives to open one, `open.ts` opens it,
+    and `dialog.ts` is the dialog. `model` holds its data logic, `host` its
+    reads and writes, `view` its drawing. It imports nothing from
+    `src/projects`.
   - `src/projects`: the project list and the thread panel. `model` holds the
     data logic, `host` what reads and changes the app, `view` the rows of the
     lists and `parts` one file for each part. From `src/review` it imports
-    `request.ts` only.
-  - `src/mods`: the entry of each mod. The entry of `projects` also registers
-    the review's part, so it imports `src/review/dialog.ts` too.
+    `request.ts` and `open.ts` only.
+  - `src/mods`: the entry of each mod: `projects.ts` and `review.ts`.
   - `src/test`: the fixtures that tests share, and the tests of the kit's
     scripts, of `install.sh` and of `update.sh`.
   - A `model` folder imports no `herdr` code (its types only), no `gpui`, and
@@ -289,8 +301,10 @@ bun run reload    # install.sh --reload: make Herdr load the mods again
   commands that Herdr can refuse, and each of its functions returns a `Result`.
   `result.ts` alone catches. Only a bug or a broken setup throws.
 - `src/projects/host/store.ts` owns the shared keys of `projects`, and
-  `src/review/host/store.ts` those of the review: each key is read with its
-  parser and written in that module only.
+  `src/review/host/store.ts` those of `review`: each key is read with its
+  parser and written in that module only. The drafts of reviews moved from
+  `projects.reviews` to `review.drafts`: they are read from the old key until
+  the first save, which empties it.
 - Work that nothing waits for (a `cx.spawn` task, a notice after a click) runs
   its step through `settle` or `settleSync`. A bug there has nobody above to
   show it, so it becomes a failure, and no "Reading…" or "Sending…" stays for

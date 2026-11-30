@@ -3,7 +3,7 @@
 // another form is read as nothing rather than trusted.
 
 import { setShared, shared } from "herdr";
-import { MOD } from "../../kit/mod";
+import { MOD } from "../mod";
 import { parseOrder, renameInOrder } from "../model/projects";
 import { parsePulls, type Pulls } from "../model/pulls";
 import { parseViews, withRename, withView, type Views } from "../model/views";

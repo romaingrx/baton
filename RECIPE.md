@@ -101,7 +101,10 @@ of a pull request, and 10.5px in a badge.
 - **Mod `projects`** (`mods/projects`), one bundle. A block or an overlay picks
   a part with `props.part`: `top`, `projects`, `project-head`, `tabs`,
   `threads`, `thread-head`, and the overlays `new-project`, the project's
-  menu, the rename dialog and the review.
+  menu and the rename dialog.
+- **Mod `review`** (`mods/review`), one bundle: the review of a thread's
+  branch, over the window. `projects` opens it with
+  `openOverlay({ mod: "review", props: { request } })`.
 - **Shipped mods:** `files`, `changes`, `workspace-status`, and the icons of
   `workspace-chrome`.
 - **`herdr` functions:** `terminals`, `agents`, `spaces`, `panes`, `machines`,
@@ -142,7 +145,7 @@ of a pull request, and 10.5px in a badge.
 
 ## Done when
 
-- `herdr-app check mods/projects` passes.
+- `herdr-app check mods/projects` and `herdr-app check mods/review` pass.
 - `herdr-app do layout.switch '{"name":"projects"}'` shows the three columns.
 - The `+` starts a project: a row appears, and its orchestrator is in the
   middle.

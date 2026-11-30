@@ -46,7 +46,7 @@
           "error",
           {
             "patterns": [
-              { "group": ["**/review/**", "!**/review/request"], "message": "projects imports only review/request from review." }
+              { "group": ["**/review/**", "!**/review/request", "!**/review/open"], "message": "projects imports from review only its request and its opener." }
             ]
           }
         ]
@@ -59,11 +59,19 @@
           "error",
           {
             "patterns": [
-              {
-                "group": ["**/review/**", "!**/review/request", "!**/review/dialog"],
-                "message": "A mod imports from review only review/request, and review/dialog to register the review's part until review is a mod of its own."
-              }
+              { "group": ["**/review/**", "!**/review/request", "!**/review/open"], "message": "A mod's entry imports from review only its request and its opener: the review mod's own entry is the one that imports more." }
             ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/mods/review.ts"],
+      "rules": {
+        "eslint/no-restricted-imports": [
+          "error",
+          {
+            "patterns": [{ "group": ["**/projects/**"], "message": "review never imports projects." }]
           }
         ]
       }
@@ -102,7 +110,7 @@
               { "name": "gpui-base", "message": "A model is pure: it never draws." }
             ],
             "patterns": [
-              { "group": ["**/review/**", "!**/review/request"], "message": "projects imports only review/request from review." },
+              { "group": ["**/review/**", "!**/review/request"], "message": "A model of projects imports from review only its request." },
               {
                 "group": ["**/host", "**/host/**", "**/view/**", "**/parts/**", "**/ui/**", "**/dialog"],
                 "message": "A model is pure: it never imports host, view, parts, ui or dialog code."

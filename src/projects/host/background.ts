@@ -4,7 +4,7 @@ import { putKit } from "./agent";
 import { reportFailure, reportFailureOf } from "../../kit/notices";
 import { openNewProjectDialog, openReview } from "./overlays";
 import { staleMachines } from "../model/agent-kit";
-import { MOD } from "../../kit/mod";
+import { MOD } from "../mod";
 import { openNextWait, selectProject, showThreadList, stepProject } from "./navigation";
 import { readPanel } from "./panel";
 import { pullPoll } from "./pull-reader";
