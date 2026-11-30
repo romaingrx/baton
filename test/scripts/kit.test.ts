@@ -59,8 +59,8 @@ function claude(help: readonly string[] = HELP, code = 0): string[] {
  * program as the terminal `t9` and keeps what it printed in `$HOME/started`.
  * `send` writes each of its arguments to `$HOME/sends`, and refuses as many
  * times as `$HOME/refuse-sends` says, as the real one does when the status
- * changed. A send that it takes prints `$HOME/send-result`: what became of
- * the message. `read` gives the screen in `$HOME/screen`.
+ * changed. A send that it takes prints `$HOME/send-result`. `read` gives the
+ * screen in `$HOME/screen`.
  */
 const HC = [
   "#!/bin/sh",
@@ -127,8 +127,7 @@ function program(home: string, name: string, lines: readonly string[]): void {
 
 /**
  * A home with stand-ins for `claude`, `gh` and `hc`, whose login shell finds
- * them. Its `uname` says Linux, also where the tests run on a Mac: a test
- * that needs a Mac makes one (`mac`).
+ * them. Its `uname` says Linux, so awake.sh does nothing. `mac` makes a Mac.
  */
 function emptyMachine(prefix = "kit-"): string {
   const home = mkdtempSync(join(tmpdir(), prefix));
@@ -179,7 +178,7 @@ function kit(home: string, script: string, ...args: string[]): Ran {
   return runIn(home, [join(home, KIT, script), ...args]);
 }
 
-/** Runs a script of the kit as a program of the terminal `address` does: `hc` names the terminal for it. */
+/** Runs a script of the kit in the terminal `address`: `hc` sets `HC_TERMINAL_ID` there. */
 function kitInTerminal(home: string, address: string, script: string, ...args: string[]): Ran {
   return ranWith([join(home, KIT, script), ...args], { ...environment(home), HC_TERMINAL_ID: address });
 }
@@ -765,12 +764,12 @@ describe("tell.sh", () => {
     expect(sent(home)).toEqual(["send", "--if", "working", "--", "t2", "go on"]);
   });
 
-  /** What `hc send` prints for a message it typed: whether the session started on it within a few seconds. */
+  /** What `hc send` prints after it typed a message. `started` says if the session started on it. */
   const typed = (started: boolean | null) => `${JSON.stringify({ started, status: "done", turn: 4 })}\n`;
 
   const NOT_TAKEN = (address: string) =>
-    `tell: the message to ${address} is typed, but the session did not start on it: something on its ` +
-    "screen took the keys, such as a dialog. Send it again only after the person closed that. The screen now:\n";
+    `tell: hc typed the message to ${address}, but the session did not start on it. Something on its screen ` +
+    "took the keys, for example a dialog. Send the message again only after the person closed it. The screen now:\n";
 
   test.each([
     [true, "started on it"],
@@ -999,8 +998,8 @@ describe("launch.sh", () => {
 
   test("starts awake.sh for the session's terminal and the process of Claude, and does not wait for it", () => {
     const home = machine();
-    // Each stand-in waits for the other one: a launch.sh that waited for awake.sh would never start Claude.
-    // The file keeps the mode of the script it replaces.
+    // Each stand-in waits for the other one. If launch.sh waited for awake.sh, Claude would never start.
+    // The file keeps the mode of the script that it replaces.
     write(
       join(home, KIT, "awake.sh"),
       '#!/bin/sh\necho "$*" >"$HOME/awake"\nuntil [ -e "$HOME/claude-started" ]; do sleep 0.05; done\n',
@@ -1021,29 +1020,29 @@ describe("awake.sh", () => {
   const event = (type: string, data: object) =>
     JSON.stringify({ jsonrpc: "2.0", method: "event", params: { data, seq: 2, terminal: "t7", type } });
   const statusOf = (state: string | null) => (state === null ? null : { app: "claude-code", state });
-  /** The first line of `hc events`: the terminal as it is. */
+  /** The first line of `hc events`: the terminal as it is now. */
   const terminal = (state: string | null) =>
     JSON.stringify({ channel: null, seq: 1, terminals: [{ address: "t7", status: statusOf(state) }] });
   /** A line of `hc events` for a new status. */
   const status = (state: string | null) => event("status", { reported: true, status: statusOf(state) });
-  /** A line of `hc events` that is no change of the status. */
+  /** A line of `hc events` that has no status. */
   const TURN = event("turn", { state: "done", turn: 4 });
   /** The line that `hc events` writes every 15 seconds. */
   const HEARTBEAT = JSON.stringify({ jsonrpc: "2.0", method: "heartbeat", params: { seq: 3 } });
 
-  /** Where `hc events` gives no more lines until `caffeinate` wrote this many: awake.sh then acted on the lines before. */
+  /** `hc events` waits here until `caffeinate` wrote this many lines. awake.sh then acted on the lines before. */
   const holds = (lines: number) => `holds ${lines}`;
-  /** Where `hc events` ends, as when its core starts again. The next `hc events` gives the lines after this one. */
+  /** `hc events` ends here, as when its core restarts. The next `hc events` gives the lines after this one. */
   const HC_ENDS = "hc ends";
-  /** Where the terminal closes: awake.sh gets the signal of it, and `hc events` runs on until it is ended. */
+  /** The terminal closes here: awake.sh gets the signal. `hc events` continues until awake.sh ends it. */
   const TERMINAL_CLOSES = "terminal closes";
-  /** Where Claude ends. Each list of lines ends with it, and with one more line for awake.sh to see it by. */
+  /** Claude ends here. `mac` adds this line, then a heartbeat that shows the end to awake.sh. */
   const CLAUDE_ENDS = "claude ends";
 
   /**
-   * A stand-in for `hc` that knows `events` alone: it gives the lines of
-   * `$HOME/changes`, and does what the lines above say. It writes each call
-   * to `$HOME/hc-calls`, and `$HOME/events-ended` when it is ended.
+   * A stand-in for `hc` that knows only `events`. It gives the lines of
+   * `$HOME/changes`, and obeys the lines above. It writes each call to
+   * `$HOME/hc-calls`, and `$HOME/events-ended` when awake.sh ends it.
    */
   const HC_EVENTS = [
     "#!/bin/sh",
@@ -1070,16 +1069,16 @@ describe("awake.sh", () => {
       try {
         process.kill(claude);
       } catch {
-        // It ended in the test.
+        // Claude ended in the test.
       }
     }
   });
 
   /**
-   * A Mac with a session at the terminal `t7`, where `hc events` gives these
-   * lines and Claude then ends. Its process is in `$HOME/claude`.
-   * - `caffeinate` writes a line to `$HOME/held` when it starts, and one when it is ended.
-   * - `sleep 15`, the wait of awake.sh before it asks `hc` again, takes no time and is written to `$HOME/waits`.
+   * A Mac with a session in the terminal `t7`. `hc events` gives these lines,
+   * then Claude ends. The process of Claude is in `$HOME/claude`.
+   * - `caffeinate` writes a line to `$HOME/held` at its start, and one at its end.
+   * - `sleep 15` is the wait of awake.sh before a new `hc events`. It takes no time, and writes to `$HOME/waits`.
    */
   function mac(...changes: string[]): string {
     const home = machine();
@@ -1096,7 +1095,7 @@ describe("awake.sh", () => {
       'if [ "$1" = 15 ]; then echo "$1" >>"$HOME/waits"; exit 0; fi',
       'exec /bin/sleep "$@"',
     ]);
-    // No child of the tests: a process that ended would stay, for `kill -0`, until the tests look at it.
+    // Not a child of the tests: `kill -0` sees an ended child as alive until its parent reads its end.
     const started = Bun.spawnSync(["sh", "-c", "sleep 60 >/dev/null 2>&1 & echo $!"]);
     const claude = Number(started.stdout.toString());
     sessions.push(claude);
@@ -1114,13 +1113,13 @@ describe("awake.sh", () => {
   /** The process of Claude on a Mac. */
   const claudeOf = (home: string) => Number(readFileSync(join(home, "claude"), "utf8"));
 
-  /** Runs awake.sh for the session of a Mac, or for one whose Claude has the process `claude`. */
+  /** Runs awake.sh for the session of a Mac, or for the process `claude`. */
   function awake(home: string, claude = claudeOf(home)): Ran {
     const env = { ...environment(home), TMPDIR: join(home, "tmp") };
     return ranWith([join(home, KIT, "awake.sh"), "t7", String(claude)], env);
   }
 
-  /** What `caffeinate` wrote for one hold of the Mac, from its start to its end. */
+  /** The two lines that `caffeinate` writes for one hold of the Mac. */
   const hold = (home: string) => [`held -i -w ${claudeOf(home)}`, "released"];
 
   test("holds the Mac with one caffeinate from the start of the work to its end", () => {

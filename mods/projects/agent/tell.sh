@@ -28,14 +28,14 @@ fi
   exit 1
 }
 
-# Says that a session did not start on a message that hc typed, with what its
-# screen shows, and ends the script.
+# Reports a message that hc typed, but that the session did not start on.
+# Prints the last lines of its screen, then ends the script.
 not_taken() {
   local screen
-  # A line of the screen with no letter and no digit is a rule or a blank.
+  # Keep only the lines with a letter or a digit.
   screen=$(hc read "$address" 2>/dev/null | grep '[[:alnum:]]' | tail -n 15) || true
   {
-    echo "tell: the message to $address is typed, but the session did not start on it: something on its screen took the keys, such as a dialog. Send it again only after the person closed that. The screen now:"
+    echo "tell: hc typed the message to $address, but the session did not start on it. Something on its screen took the keys, for example a dialog. Send the message again only after the person closed it. The screen now:"
     printf '%s\n' "${screen:-(hc cannot read the screen)}"
   } >&2
   exit 1
@@ -51,10 +51,9 @@ not_taken() {
 # - hc takes no other status as a condition. A session that finished its turn
 #   (done) or that stopped on an error gets the message after the look alone:
 #   that minute stays open for it.
-# hc does not see each dialog of Claude: where it sees none, it types, and the
-# dialog takes the keys. So hc waits a few seconds for the session to start on
-# the message, and prints `"started":false` when it did not. A line of hc that
-# is no JSON says nothing, and so does an hc that prints no such word.
+# hc does not see each dialog of Claude. It types there, and the dialog takes
+# the keys. hc then prints `"started":false`: the session did not start on the
+# message in a few seconds. Output of hc without that word is not a failure.
 mismatch=10
 for attempt in first last; do
   # What `hc ls` says about the terminal: its program, a tab, and its status.

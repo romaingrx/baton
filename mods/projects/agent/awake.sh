@@ -1,34 +1,31 @@
 #!/usr/bin/env bash
-# Keeps a Mac awake while a session is at work: a Mac that goes to sleep stops
-# the turn of each session on it.
-# - Claude Code holds the Mac awake itself, with a `caffeinate` that it
-#   replaces every four minutes. For the second between two of them nothing
-#   holds the Mac: one that the person left for longer than its sleep time
-#   starts its sleep then.
-# - This script holds the Mac with one `caffeinate` for as long as the session
-#   has the status `working`, and with none while it rests: a session that
-#   waits for days keeps no Mac awake.
-# - It reads the status from the lines of `hc events`. hc writes one every 15
-#   seconds when nothing changes: the script starts no program for it.
-# - A lid that closes sends the Mac to sleep all the same.
-# launch.sh alone runs it: awake.sh <address> <process of Claude>
+# Keeps a Mac awake while a session works. A Mac that sleeps stops the turn of
+# each session on it.
+# - Claude Code replaces its own `caffeinate` every four minutes. For about a
+#   second, nothing keeps the Mac awake. A Mac on battery can start its sleep
+#   in that second.
+# - This script holds one `caffeinate` while the status of the session is
+#   `working`. It holds none while the session rests.
+# - It reads the status from `hc events`.
+# - A closed lid sends the Mac to sleep all the same.
+# Only launch.sh runs it: awake.sh <address> <process of Claude>
 set -euo pipefail
 
-# Only macOS has this `caffeinate`: another system has nothing to keep awake.
+# Only macOS has this `caffeinate`.
 [[ $(uname) == Darwin ]] || exit 0
 
 readonly address=$1 claude=$2
-# How long the script waits before it asks hc again, after hc ended its lines.
+# The wait before a new `hc events`, after hc ended the last one.
 readonly again_seconds=15
 
 # The folder of the pipe, the `hc events` that writes to it, and the
-# `caffeinate` that holds the Mac now: each is empty when there is none.
+# `caffeinate` that holds the Mac. Each is empty when there is none.
 folder=
 changes=
 holder=
 
-# Ends a program that this script started, and waits for its end: without the
-# wait, that end would be news that bash prints later.
+# Ends a program of this script and waits for it. Without the wait, bash
+# prints a line about its end later.
 end() {
   kill "$1" 2>/dev/null || true
   wait "$1" 2>/dev/null || true
@@ -47,28 +44,28 @@ leave() {
   [[ -z $folder ]] || rm -rf -- "$folder"
 }
 trap leave EXIT
-# A terminal that closes ends this script with a signal: it leaves all the same.
+# A terminal that closes sends a signal. The script then leaves as usual.
 trap exit HUP TERM
 
 alive() {
   kill -0 "$claude" 2>/dev/null
 }
 
-# Reads the lines of hc until they end, or until Claude ended. hc gives the
-# terminal as it is now, then one line for each change of it.
+# Reads the lines of hc until they end, or until Claude ended. The first line
+# is the terminal as it is now. Each other line is one change.
 follow() {
   local change state
   while read -r change; do
-    # A line after the end of Claude is about the shell that took its place.
+    # After Claude ended, a line is about the shell that replaced it.
     alive || return 0
+    # hc writes a heartbeat every 15 seconds. No program starts for it.
     [[ $change != *'"method":"heartbeat"'* ]] || continue
-    # The status is in the first line, and in each change of the status. A
-    # line without one, or one that jq cannot read, gives no word.
+    # Only the first line and a change of status have a status.
     state=$(jq -rR 'fromjson? | objects | .terminals[]?.status?.state?, (.params | select(.type? == "status") | .data?.status?.state?)' <<<"$change") || continue
     case $state in
       "") ;;
       working)
-        # `-w` ends the `caffeinate` with Claude, also when this script is gone.
+        # `-w` ends the `caffeinate` with Claude, also if this script is gone.
         [[ -n $holder ]] || {
           caffeinate -i -w "$claude" &
           holder=$!
@@ -79,8 +76,8 @@ follow() {
   done
 }
 
-# The lines come through a pipe with a name: the `hc events` that writes them
-# has a number then, and this script can end it.
+# A pipe with a name: the script then knows the process of `hc events`, and
+# can end it.
 folder=$(mktemp -d "${TMPDIR:-/tmp}/baton-awake.XXXXXX")
 readonly pipe=$folder/changes
 mkfifo "$pipe"
@@ -89,10 +86,10 @@ while alive; do
   hc events --terminal "$address" --json >"$pipe" 2>/dev/null &
   changes=$!
   follow <"$pipe"
-  # Without the lines of hc, nothing says that the session is still at work.
+  # Without the lines of hc, the status is unknown: hold nothing.
   release
   hang_up
-  # hc ends its lines when its core starts again, as after an update: the
-  # programs of its terminals run on, and the new core has their status.
+  # hc ends its lines when its core restarts, for example after an update.
+  # The sessions continue, so the script asks hc again.
   ! alive || sleep "$again_seconds"
 done
