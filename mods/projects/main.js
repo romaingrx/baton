@@ -772,9 +772,6 @@ function checkout(seat, shared) {
     return null;
   return { folder: cwd, branch };
 }
-function threadGroup(thread) {
-  return groupOf(thread.status, thread.resolved, leadPull(thread.pulls)?.stage);
-}
 function threadAge(thread, now) {
   return thread.since === null ? null : age(now - thread.since);
 }
@@ -782,17 +779,26 @@ function threadDetail(thread) {
   return joinParts([thread.aside, thread.kit, stackLabel(thread.pulls)]);
 }
 function threadSummary(thread, now) {
-  return { state: groupLabel(threadGroup(thread)), rest: joinParts([threadAge(thread, now), threadDetail(thread)]) };
+  return { state: groupLabel(thread.group), rest: joinParts([threadAge(thread, now), threadDetail(thread)]) };
+}
+var placesOf = new WeakMap;
+function places(snapshot) {
+  const known = placesOf.get(snapshot);
+  if (known)
+    return known;
+  const found = { seated: seats(snapshot), shared: sharedFolders(snapshot) };
+  placesOf.set(snapshot, found);
+  return found;
 }
 function projectThreads(snapshot, project) {
-  const seated = seats(snapshot);
-  const shared = sharedFolders(snapshot);
+  const { seated, shared } = places(snapshot);
   const spread = project.machines.length > 1;
   const lead = leadOf(project);
   const beside = lead !== undefined && seated.has(lead.address);
   return threadsOf(project).map((member) => {
     const seat = seated.get(member.address);
     const refs = refsOf(member.address, member.declared);
+    const pulls = stackOf(refs, snapshot.pulls);
     return {
       key: member.address,
       project: project.name,
@@ -809,8 +815,9 @@ function projectThreads(snapshot, project) {
       since: changedAt(member, seat),
       checkout: checkout(seat, shared),
       refs,
-      pulls: stackOf(refs, snapshot.pulls),
-      opens: seat && !beside ? "pane" : "panel"
+      pulls,
+      opens: seat && !beside ? "pane" : "panel",
+      group: groupOf(member.status, member.resolved, leadPull(pulls)?.stage)
     };
   });
 }
@@ -822,7 +829,7 @@ function threadAt(snapshot, projects, address) {
   return owner && projectThreads(snapshot, owner).find((thread) => thread.key === address);
 }
 function projectHome(snapshot, project) {
-  const seated = seats(snapshot);
+  const { seated } = places(snapshot);
   return project.members.find((member) => seated.has(member.address))?.address ?? null;
 }
 function middleSession(snapshot, projects) {
@@ -854,7 +861,7 @@ function longestFirst(a, b) {
 var QUEUES = ["review", "waiting", "finished"];
 function groupThreads(threads) {
   return GROUPS.map((group) => {
-    const members = threads.filter((thread) => threadGroup(thread) === group.id);
+    const members = threads.filter((thread) => thread.group === group.id);
     return { ...group, threads: QUEUES.includes(group.id) ? members.sort(longestFirst) : members };
   }).filter((group) => group.threads.length > 0);
 }
@@ -964,41 +971,76 @@ import { setShared as setShared3 } from "herdr";
 // src/pull-asks.ts
 var NO_PULL = /no pull requests found|Could not resolve to a PullRequest/;
 function askOf(thread, ref) {
-  const on = machineOf(thread.key);
+  const where = { key: refKey(ref), on: machineOf(thread.key), since: thread.since };
   if (ref.kind === "declared")
-    return { key: refKey(ref), args: [ref.url], cwd: null, on };
-  return thread.checkout ? { key: refKey(ref), args: [], cwd: thread.checkout.folder, on } : null;
+    return { ...where, args: [ref.url], cwd: null, branch: null };
+  const { checkout } = thread;
+  return checkout ? { ...where, args: [], cwd: checkout.folder, branch: checkout.branch } : null;
 }
 function pullAsks(threads) {
   const asks = threads.flatMap((thread) => thread.refs.map((ref) => askOf(thread, ref)));
   const byKey = new Map(asks.filter((ask) => ask !== null).map((ask) => [ask.key, ask]));
   return [...byKey.values()];
 }
-function pullAnswer(printed, known) {
+var UNKNOWN = { kind: "unknown" };
+function pullAnswer(printed) {
   if (!printed.ok)
-    return NO_PULL.test(printed.error) ? null : known;
+    return NO_PULL.test(printed.error) ? { kind: "none" } : UNKNOWN;
   const read = parseJson(printed.value);
-  return (read.ok ? parsePull(read.value) : null) ?? known;
+  const pull = read.ok ? parsePull(read.value) : null;
+  return pull ? { kind: "pull", pull } : UNKNOWN;
+}
+function afterAnswer(answer, known) {
+  if (answer.kind === "pull")
+    return answer.pull;
+  return answer.kind === "none" ? null : known;
+}
+var ASK_AGAIN_AFTER = 5;
+function isDue(ask, known, miss, round) {
+  if (ask.branch === null && known?.stage === "merged")
+    return false;
+  if (miss === undefined || miss.branch !== ask.branch || miss.since !== ask.since)
+    return true;
+  return round - miss.round >= ASK_AGAIN_AFTER;
 }
 
 // src/pull-reader.ts
 var PULL_TIMEOUT = 20000;
-async function readPull(ask, known) {
-  const kept = known[ask.key] ?? null;
-  const read = await attempt(async () => {
-    const options = { ...ask.cwd !== null && { cwd: ask.cwd }, on: ask.on, timeout: PULL_TIMEOUT };
+async function readPull(ask) {
+  const options = { ...ask.cwd !== null && { cwd: ask.cwd }, on: ask.on, timeout: PULL_TIMEOUT };
+  const read = await settle(async () => {
     const printed = await runProgram("gh", ["pr", "view", ...ask.args, "--json", PULL_FIELDS], options);
-    return pullAnswer(printed, kept);
+    return ok(pullAnswer(printed));
   });
-  return read.ok ? read.value : kept;
+  return read.ok ? read.value : UNKNOWN;
 }
-async function refreshPulls() {
-  const { snapshot, projects } = readScene();
-  const open = projects.flatMap((project) => projectThreads(snapshot, project)).filter((thread) => !thread.resolved);
-  const read = await Promise.all(pullAsks(open).map(async (ask) => [ask.key, await readPull(ask, snapshot.pulls)]));
-  const pulls = Object.fromEntries(read.filter(([, pull]) => pull !== null));
-  if (JSON.stringify(pulls) !== JSON.stringify(snapshot.pulls))
-    setShared3(PULLS, pulls);
+function pullPoll() {
+  const misses = new Map;
+  let round = 0;
+  const answer = async (ask, known) => {
+    if (!isDue(ask, known, misses.get(ask.key), round))
+      return known;
+    const answered = await readPull(ask);
+    if (answered.kind === "none")
+      misses.set(ask.key, { round, branch: ask.branch, since: ask.since });
+    if (answered.kind === "pull")
+      misses.delete(ask.key);
+    return afterAnswer(answered, known);
+  };
+  return async () => {
+    round++;
+    const { snapshot, projects } = readScene();
+    const open = projects.flatMap((project) => projectThreads(snapshot, project)).filter((thread) => !thread.resolved);
+    const asks = pullAsks(open);
+    for (const key of misses.keys())
+      if (!asks.some((ask) => ask.key === key))
+        misses.delete(key);
+    const read = await Promise.all(asks.map(async (ask) => [ask.key, await answer(ask, snapshot.pulls[ask.key] ?? null)]));
+    const pulls = Object.fromEntries(read.filter(([, pull]) => pull !== null));
+    if (JSON.stringify(pulls) !== JSON.stringify(snapshot.pulls))
+      setShared3(PULLS, pulls);
+    return DONE;
+  };
 }
 
 // src/background.ts
@@ -1040,9 +1082,10 @@ function watchWaits(cx) {
   cx.timer.every(LOOK_EVERY, look);
 }
 function watchPulls(cx) {
+  const poll = pullPoll();
   const look = () => {
     if (window()?.visible)
-      refreshPulls();
+      reportFailureOf("Could not read the pull requests", poll);
   };
   look();
   cx.timer.every(PULLS_EVERY, look);
@@ -1456,7 +1499,7 @@ function entryRow(colors, entry, actions) {
   return withMenu(row, actions.onMenu);
 }
 function threadMark(colors, thread) {
-  if (threadGroup(thread) === "review") {
+  if (thread.group === "review") {
     return markBox(svg3(REVIEW_ICON).size(12).text_color(colors.foreground)).id("review-mark").tooltip("Ready for your review");
   }
   if (thread.agent)
@@ -1487,7 +1530,7 @@ function threadLines(colors, thread) {
 }
 function threadRow(colors, thread, view, actions) {
   const title = fitted(thread.title, thread.resolved && !thread.active ? colors.muted : colors.foreground);
-  const first = h_flex5().h(TITLE_LINE).gap(7).items_center().child(isYourMove(threadGroup(thread)) ? title.font_medium() : title);
+  const first = h_flex5().h(TITLE_LINE).gap(7).items_center().child(isYourMove(thread.group) ? title.font_medium() : title);
   const row = h_flex5().id(`thread-${thread.key}`).px(10).py(7).flex_none().gap(7).items_start().rounded(8).cursor_pointer().when(thread.active, (el) => el.bg(colors.selected)).hover((style) => style.bg(colors.hover)).on_hover((on, cx) => actions.onHover(on, cx)).on_click((_event, cx) => actions.onOpen(cx)).child(h_flex5().h(TITLE_LINE).flex_none().items_center().child(threadMark(colors, thread))).child(v_flex2().flex_1().min_w(0).child(optional(first, threadEnd(colors, thread, view, actions.onResolve), (el, end) => el.child(end))).children(threadLines(colors, thread)));
   return optional(row, actions.onMenu, withMenu);
 }
@@ -1507,7 +1550,7 @@ class ProjectList {
     })).children(rows).when(rows.length === 0, (el) => el.child(div5().px(8).text_size(TEXT.label).text_color(colors.muted).child("No project yet. Start one with the + above.")));
   }
   row(colors, scene, project, offline) {
-    const groups = projectThreads(scene.snapshot, project).map(threadGroup);
+    const groups = projectThreads(scene.snapshot, project).map((thread) => thread.group);
     const entry = projectEntry(project, { selected: project === scene.shown, offline, groups });
     return entryRow(colors, entry, {
       onOpen: () => openProject(scene, project),
@@ -1743,6 +1786,13 @@ function closeFile(file) {
     removed: count2(lines, "-")
   };
 }
+function readOutsideHunk(file, line) {
+  const sizes = line.startsWith("@@") ? HUNK.exec(line) : null;
+  if (sizes)
+    return openHunk(file, sizes);
+  readHeader(file, line);
+  return null;
+}
 function parseDiff(text) {
   const files = [];
   let at = { old: 0, now: 0, oldLeft: 0, nowLeft: 0 };
@@ -1750,23 +1800,21 @@ function parseDiff(text) {
 `)) {
     const file = files[files.length - 1];
     const hunk = file?.hunks[file.hunks.length - 1];
-    const sizes = HUNK.exec(line);
     if (hunk && (at.oldLeft > 0 || at.nowLeft > 0))
       readLine(hunk.lines, line, at);
     else if (line.startsWith(FILE))
       files.push(openFile(line));
-    else if (file && sizes)
-      at = openHunk(file, sizes);
     else if (file)
-      readHeader(file, line);
+      at = readOutsideHunk(file, line) ?? at;
   }
   return files.map(closeFile);
 }
 function parseBranchDiff(output) {
-  const [base = "", ...diff] = output.split(`
+  const end = output.indexOf(`
 `);
-  return { base, files: parseDiff(diff.join(`
-`)) };
+  if (end < 0)
+    return { base: output, files: [] };
+  return { base: output.slice(0, end), files: parseDiff(output.slice(end + 1)) };
 }
 
 // src/review/draft.ts
@@ -2236,25 +2284,36 @@ function builtFrom(entry, columns, round) {
   const cards = said.length + entry.discussions.length > 0;
   return JSON.stringify([round, cards ? columns : null, said, entry.discussions.length]);
 }
+function buildFile(entry, columns, round) {
+  const rows = fileRows(entry, columns);
+  return { signature: builtFrom(entry, columns, round), rows, widest: widest(rows) };
+}
 function staleFiles(files, built, columns, round) {
   return files.filter((entry) => built.get(entry.file.path)?.signature !== builtFrom(entry, columns, round));
 }
-function assemble(files, built) {
-  return files.flatMap((entry) => [
-    { kind: "file", key: fileKey(entry.file.path), entry },
-    ...built.get(entry.file.path)?.rows ?? []
-  ]);
-}
-function offsets(heights) {
+function listOf(files, built, heightOf) {
+  const rows = [];
+  const heights = [];
+  const tops = [];
+  const starts = [];
+  let longest = 0;
   let top = 0;
-  return heights.map((height) => {
-    const start = top;
+  const add = (row) => {
+    const height = heightOf(row);
+    rows.push(row);
+    heights.push(height);
+    tops.push(top);
     top += height;
-    return start;
-  });
-}
-function fileStarts(rows, tops) {
-  return rows.flatMap((row, index) => row.kind === "file" ? [{ path: row.entry.file.path, top: tops[index] ?? 0 }] : []);
+  };
+  for (const entry of files) {
+    const own = built.get(entry.file.path);
+    starts.push({ path: entry.file.path, top });
+    add({ kind: "file", key: fileKey(entry.file.path), entry });
+    for (const row of own?.rows ?? [])
+      add(row);
+    longest = Math.max(longest, own?.widest ?? 0);
+  }
+  return { rows, heights, tops, starts, widest: longest };
 }
 function fileAt(starts, scrolled) {
   const [first] = starts;
@@ -2534,9 +2593,6 @@ function rowHeight(row, type) {
     return FILE_GAP + FILE_HEAD;
   return row.kind === "card" ? row.lines.length * type.row + 2 * (COMMENT_GAP + COMMENT_PAD.y) : type.row;
 }
-function rowHeights(rows, type) {
-  return rows.map((row) => rowHeight(row, type));
-}
 function tint(colors, line) {
   if (line.sign === "+")
     return `${colors.ansi2}1c`;
@@ -2562,15 +2618,24 @@ var SYNTAX = {
   type: "ansi3",
   constant: "ansi6"
 };
+var piecesOf = new WeakMap;
+function pieces(row) {
+  const known = piecesOf.get(row);
+  if (known)
+    return known;
+  const cut = tokens(row.text, grammarOf(row.anchor.path));
+  piecesOf.set(row, cut);
+  return cut;
+}
 function codeText(colors, type, row) {
-  const pieces = tokens(row.text, grammarOf(row.anchor.path)).flatMap((piece) => {
+  const parts = pieces(row).flatMap((piece) => {
     const color = SYNTAX[piece.kind];
     return (type.ligatures ? [piece.text] : apart(piece.text)).map((part) => {
       const span = div6().flex_none().whitespace_nowrap().child(part || " ");
       return color ? span.text_color(colors[color]) : span;
     });
   });
-  return h_flex6().flex_1().min_w(0).children(pieces);
+  return h_flex6().flex_1().min_w(0).children(parts);
 }
 function edgeOf(colors, row, active) {
   if (row.commented || active)
@@ -2680,7 +2745,23 @@ function reviewFoot(colors, props) {
   return optional(bar, props.error, (el, error) => el.child(div6().max_w(520).text_size(11.5).text_color(colors.blocked).child(error))).child(textButton(colors, props.send));
 }
 
+// src/memo.ts
+function remember2(compute, keyOf = (...args) => args) {
+  let last = null;
+  return (...args) => {
+    const key = keyOf(...args);
+    if (last && sameParts(last.key, key))
+      return last.value;
+    last = { key, value: compute(...args) };
+    return last.value;
+  };
+}
+function sameParts(a, b) {
+  return a.length === b.length && a.every((part, index) => Object.is(part, b[index]));
+}
+
 // src/parts/review.ts
+var NO_FILES = [];
 var SHOW_EVERY = 150;
 var FIRST_WIDTH = 900;
 var ADDRESS = "Address this comment.";
@@ -2713,6 +2794,9 @@ class ReviewDialog {
   version = 0;
   building = false;
   drawn = null;
+  checked = [];
+  ordered = remember2((files, comments, discussions) => inTreeOrder(reviewFiles(files, comments, discussions)), (files, comments, discussions) => [files, JSON.stringify(comments), discussions]);
+  treeRows = remember2((files, typed, folded) => fileTree(filterFiles(files, typed), folded));
   constructor(overlay, thread, cx) {
     this.overlay = overlay;
     this.thread = thread;
@@ -2733,8 +2817,8 @@ class ReviewDialog {
     if (thread && this.round === 0)
       this.load(cx);
     const draft = readDraft(this.key());
-    const files = reviewFiles(this.changed(), draft.comments, this.discussions);
-    const drawn = this.draw(inTreeOrder(files), type, cx);
+    const files = this.ordered(this.changed(), draft.comments, this.discussions);
+    const drawn = this.draw(files, type, cx);
     const open = files.some((entry) => entry.file.path === this.open) ? this.open : fileAt(drawn.starts, 0);
     const shown = files.find((entry) => entry.file.path === open)?.file ?? null;
     return v_flex6().id("review").size_full().bg(colors.popover).text_color(colors.foreground).track_focus(this.handle).child(this.head(colors, thread)).children(this.strip(colors, thread)).child(h_flex7().flex_1().min_h(0).items_start().child(this.tree(colors, files, drawn, open)).child(this.diffSide(colors, type, drawn, shown))).child(this.foot(colors, thread, draft));
@@ -2750,7 +2834,7 @@ class ReviewDialog {
     return threadAt(snapshot, projects, this.thread);
   }
   changed() {
-    return this.diff?.files ?? [];
+    return this.diff?.files ?? NO_FILES;
   }
   head(colors, thread) {
     return reviewHead(colors, {
@@ -2771,7 +2855,7 @@ class ReviewDialog {
   }
   tree(colors, files, drawn, open) {
     return fileList(colors, {
-      rows: fileTree(filterFiles(files, this.filter.value()), this.folded),
+      rows: this.treeRows(files, this.filter.value(), this.folded),
       filter: this.filter,
       onFold: (path, cx) => this.fold(path, cx),
       open,
@@ -2904,7 +2988,11 @@ class ReviewDialog {
   }
   build(files, columns, cx) {
     const { round } = this;
-    const stale = this.building ? [] : staleFiles(files, this.built, columns, round);
+    const key = [files, columns, round];
+    if (this.building || sameParts(key, this.checked))
+      return;
+    this.checked = key;
+    const stale = staleFiles(files, this.built, columns, round);
     if (stale.length === 0)
       return;
     this.building = true;
@@ -2914,13 +3002,11 @@ class ReviewDialog {
         for (const entry of stale) {
           if (round !== this.round)
             break;
-          const rows = attemptSync(() => fileRows(entry, columns));
-          if (!rows.ok)
-            this.error = `${entry.file.path}: ${rows.error}`;
-          this.built.set(entry.file.path, {
-            signature: builtFrom(entry, columns, round),
-            rows: rows.ok ? rows.value : []
-          });
+          const made = attemptSync(() => buildFile(entry, columns, round));
+          if (!made.ok)
+            this.error = `${entry.file.path}: ${made.error}`;
+          const failed = { signature: builtFrom(entry, columns, round), rows: [], widest: 0 };
+          this.built.set(entry.file.path, made.ok ? made.value : failed);
           this.version++;
           if (Date.now() - shown >= SHOW_EVERY) {
             shown = Date.now();
@@ -2938,10 +3024,7 @@ class ReviewDialog {
     const signature = `${this.version} ${files.length} ${type.size} ${columns}`;
     if (this.drawn?.signature === signature)
       return this.drawn;
-    const rows = assemble(files, this.built);
-    const heights = rowHeights(rows, type);
-    const tops = offsets(heights);
-    this.drawn = { signature, rows, columns, heights, tops, starts: fileStarts(rows, tops), widest: widest(rows) };
+    this.drawn = { signature, columns, ...listOf(files, this.built, (row) => rowHeight(row, type)) };
     return this.drawn;
   }
   follow(drawn, cx) {
@@ -2984,7 +3067,8 @@ class ReviewDialog {
       this.error = read.error;
   }
   show(drawn, path, cx) {
-    const head = drawn.rows.findIndex((row) => row.key === fileKey(path));
+    const key = fileKey(path);
+    const head = drawn.rows.findIndex((row) => row.key === key);
     if (head < 0)
       return;
     this.open = path;
@@ -3037,8 +3121,10 @@ class ReviewDialog {
     saveDraft(this.key(), withComment(withoutComment(draft, from), to.anchor, { ...written, code: to.code }));
   }
   fold(path, cx) {
-    if (!this.folded.delete(path))
-      this.folded.add(path);
+    const folded = new Set(this.folded);
+    if (!folded.delete(path))
+      folded.add(path);
+    this.folded = folded;
     cx.notify();
   }
   keepTyped(chosen) {

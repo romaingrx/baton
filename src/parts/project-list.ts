@@ -7,7 +7,7 @@ import type { Project } from "../projects";
 import { entryRow } from "../rows";
 import type { Scene } from "../scene";
 import { readOffline, readScene } from "../snapshot";
-import { projectThreads, threadGroup } from "../threads";
+import { projectThreads } from "../threads";
 import { chromeIcon, heading, readTheme, TEXT, type Theme } from "../ui";
 import type { Part } from "./part";
 
@@ -59,7 +59,7 @@ export class ProjectList implements Part {
   }
 
   private row(colors: Theme, scene: Scene, project: Project, offline: boolean): Element {
-    const groups = projectThreads(scene.snapshot, project).map(threadGroup);
+    const groups = projectThreads(scene.snapshot, project).map((thread) => thread.group);
     const entry = projectEntry(project, { selected: project === scene.shown, offline, groups });
     return entryRow(colors, entry, {
       onOpen: () => openProject(scene, project),

@@ -20,33 +20,23 @@ import {
   withPosted,
   type About,
   type Anchor,
+  type Comment,
   type Draft,
   type Posting,
   type Span,
 } from "../review/draft";
 import { postReply, readBranchDiff, readDiscussions } from "../review/reader";
 import {
-  assemble,
+  buildFile,
   builtFrom,
   fileAt,
-  fileStarts,
-  offsets,
+  listOf,
   rowToReveal,
   staleFiles,
   type Built,
-  type FileStart,
+  type Listed,
 } from "../review/layout";
-import {
-  fileKey,
-  fileRows,
-  quoteOf,
-  reviewFiles,
-  spanBetween,
-  spanRows,
-  widest,
-  type ReviewFile,
-  type Row,
-} from "../review/rows";
+import { fileKey, quoteOf, reviewFiles, spanBetween, spanRows, type ReviewFile, type Row } from "../review/rows";
 import { fileTree, filterFiles, inTreeOrder } from "../review/tree";
 import { readDraft, saveDraft } from "../review/store";
 import { isPickable, targetAt, whereOf, type Target } from "../review/target";
@@ -59,27 +49,24 @@ import {
   readType,
   reviewFoot,
   reviewHead,
-  rowHeights,
+  rowHeight,
   type Type,
 } from "../review/view";
 import { readScene } from "../snapshot";
 import { threadAt, type Thread } from "../threads";
 import { readTheme, type TextButton, type Theme } from "../ui";
+import { remember, sameParts } from "../memo";
 import type { Part } from "./part";
 
 /** The list of the whole review as it is drawn, kept until a file is built, a file comes or goes, or the type changes. */
-interface Drawn {
+interface Drawn extends Listed {
   readonly signature: string;
-  readonly rows: readonly Row[];
   /** How many characters of a card fit on one line. */
   readonly columns: number;
-  readonly heights: number[];
-  /** Where each row starts in the list. */
-  readonly tops: readonly number[];
-  /** Where each file opens in the list. */
-  readonly starts: readonly FileStart[];
-  readonly widest: number;
 }
+
+/** The files of a diff that has none, or that is not read yet. */
+const NO_FILES: readonly DiffFile[] = [];
 
 /** How often the list shows what is built so far, while files are still being built, in ms. */
 const SHOW_EVERY = 150;
@@ -125,7 +112,7 @@ export class ReviewDialog implements Part {
   /** The path of the file the diff is scrolled to; the first file while null. */
   private open: string | null = null;
   /** The folders of the file tree that the person folded. */
-  private readonly folded = new Set<string>();
+  private folded: ReadonlySet<string> = new Set();
   private target: Target | null = null;
   /** Whether Shift was held at the last press on the diff. */
   private shift = false;
@@ -137,6 +124,18 @@ export class ReviewDialog implements Part {
   /** Set while a task builds rows. */
   private building = false;
   private drawn: Drawn | null = null;
+  /** What the files to build were last checked for: the files, their width and the read. */
+  private checked: readonly unknown[] = [];
+  /** The files of the review in the order of the tree, kept while the diff, the comments and the discussions stay. */
+  private readonly ordered = remember(
+    (files: readonly DiffFile[], comments: readonly Comment[], discussions: readonly Discussion[]) =>
+      inTreeOrder(reviewFiles(files, comments, discussions)),
+    (files, comments, discussions) => [files, JSON.stringify(comments), discussions],
+  );
+  /** The rows of the tree, kept while the files, the filter and the folds stay. */
+  private readonly treeRows = remember((files: readonly ReviewFile[], typed: string, folded: ReadonlySet<string>) =>
+    fileTree(filterFiles(files, typed), folded),
+  );
 
   constructor(
     private readonly overlay: string,
@@ -160,8 +159,8 @@ export class ReviewDialog implements Part {
     const thread = this.find();
     if (thread && this.round === 0) this.load(cx);
     const draft = readDraft(this.key());
-    const files = reviewFiles(this.changed(), draft.comments, this.discussions);
-    const drawn = this.draw(inTreeOrder(files), type, cx);
+    const files = this.ordered(this.changed(), draft.comments, this.discussions);
+    const drawn = this.draw(files, type, cx);
     // The file on show is the one the diff is scrolled to: the first one before any scroll.
     const open = files.some((entry) => entry.file.path === this.open) ? this.open : fileAt(drawn.starts, 0);
     const shown = files.find((entry) => entry.file.path === open)?.file ?? null;
@@ -198,7 +197,7 @@ export class ReviewDialog implements Part {
 
   /** The files the branch changed: none before its diff is read. */
   private changed(): readonly DiffFile[] {
-    return this.diff?.files ?? [];
+    return this.diff?.files ?? NO_FILES;
   }
 
   /** The top row: the thread's name, what is compared, and how much changed. */
@@ -225,7 +224,7 @@ export class ReviewDialog implements Part {
   /** The left side: the files of the review as a tree, under a filter. */
   private tree(colors: Theme, files: readonly ReviewFile[], drawn: Drawn, open: string | null): Element {
     return fileList(colors, {
-      rows: fileTree(filterFiles(files, this.filter.value()), this.folded),
+      rows: this.treeRows(files, this.filter.value(), this.folded),
       filter: this.filter,
       onFold: (path, cx) => this.fold(path, cx),
       open,
@@ -385,7 +384,10 @@ export class ReviewDialog implements Part {
    */
   private build(files: readonly ReviewFile[], columns: number, cx: Context): void {
     const { round } = this;
-    const stale = this.building ? [] : staleFiles(files, this.built, columns, round);
+    const key = [files, columns, round];
+    if (this.building || sameParts(key, this.checked)) return;
+    this.checked = key;
+    const stale = staleFiles(files, this.built, columns, round);
     if (stale.length === 0) return;
     this.building = true;
     cx.spawn(async (task) => {
@@ -395,12 +397,10 @@ export class ReviewDialog implements Part {
           // Another pull request or a fresh read: these files are of a diff that is no longer on show.
           if (round !== this.round) break;
           // A bug in the rows of one file leaves that file with its head alone, and says so: the others are still built.
-          const rows = attemptSync(() => fileRows(entry, columns));
-          if (!rows.ok) this.error = `${entry.file.path}: ${rows.error}`;
-          this.built.set(entry.file.path, {
-            signature: builtFrom(entry, columns, round),
-            rows: rows.ok ? rows.value : [],
-          });
+          const made = attemptSync(() => buildFile(entry, columns, round));
+          if (!made.ok) this.error = `${entry.file.path}: ${made.error}`;
+          const failed = { signature: builtFrom(entry, columns, round), rows: [], widest: 0 };
+          this.built.set(entry.file.path, made.ok ? made.value : failed);
           this.version++;
           if (Date.now() - shown >= SHOW_EVERY) {
             shown = Date.now();
@@ -420,10 +420,7 @@ export class ReviewDialog implements Part {
   private drawnOf(files: readonly ReviewFile[], columns: number, type: Type): Drawn {
     const signature = `${this.version} ${files.length} ${type.size} ${columns}`;
     if (this.drawn?.signature === signature) return this.drawn;
-    const rows = assemble(files, this.built);
-    const heights = rowHeights(rows, type);
-    const tops = offsets(heights);
-    this.drawn = { signature, rows, columns, heights, tops, starts: fileStarts(rows, tops), widest: widest(rows) };
+    this.drawn = { signature, columns, ...listOf(files, this.built, (row) => rowHeight(row, type)) };
     return this.drawn;
   }
 
@@ -486,7 +483,8 @@ export class ReviewDialog implements Part {
 
   /** A click on a file in the tree: the diff goes to that file's head. */
   private show(drawn: Drawn, path: string, cx: Context): void {
-    const head = drawn.rows.findIndex((row) => row.key === fileKey(path));
+    const key = fileKey(path);
+    const head = drawn.rows.findIndex((row) => row.key === key);
     if (head < 0) return;
     this.open = path;
     const scrolled = this.scroll.offset().y;
@@ -548,7 +546,9 @@ export class ReviewDialog implements Part {
   }
 
   private fold(path: string, cx: Context): void {
-    if (!this.folded.delete(path)) this.folded.add(path);
+    const folded = new Set(this.folded);
+    if (!folded.delete(path)) folded.add(path);
+    this.folded = folded;
     cx.notify();
   }
 

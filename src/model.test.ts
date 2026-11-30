@@ -15,7 +15,7 @@ import {
   waitingOn,
   type Project,
 } from "./projects";
-import { pullAnswer, pullAsks } from "./pull-asks";
+import { afterAnswer, ASK_AGAIN_AFTER, isDue, pullAnswer, pullAsks } from "./pull-asks";
 import {
   leadPull,
   MAX_DECLARED,
@@ -47,7 +47,6 @@ import {
   threadAt,
   threadAge,
   threadDetail,
-  threadGroup,
   threadSummary,
   type Snapshot,
   type Thread,
@@ -156,7 +155,7 @@ function snapshot(overrides: Partial<Snapshot>): Snapshot {
 
 /** Whose move each thread of a project is, as the project's row counts them. */
 function groupsOf(project: Project, scene: Snapshot = snapshot({})): Group[] {
-  return projectThreads(scene, project).map(threadGroup);
+  return projectThreads(scene, project).map((thread) => thread.group);
 }
 
 function only(terminals: Terminal[]): Project {
@@ -878,13 +877,30 @@ describe("a thread's pull request", () => {
   test("is the one gh printed; a read that fails keeps what was known, unless gh says there is none", () => {
     const known = pull(7, "review");
     const printed = JSON.stringify({ ...known, stage: undefined, state: "MERGED" });
-    expect(pullAnswer(ok(printed), known)?.stage).toBe("merged");
-    expect(pullAnswer(ok("<html>"), known)).toBe(known);
-    expect(pullAnswer(ok('{"number": "7"}'), known)).toBe(known);
-    expect(pullAnswer(fail("the machine is away"), known)).toBe(known);
-    expect(pullAnswer(fail("the machine is away"), null)).toBeNull();
-    expect(pullAnswer(fail('no pull requests found for branch "b7"'), known)).toBeNull();
-    expect(pullAnswer(fail("GraphQL: Could not resolve to a PullRequest with the number of 7."), known)).toBeNull();
+    const kept = (printed: Parameters<typeof pullAnswer>[0], before: typeof known | null) =>
+      afterAnswer(pullAnswer(printed), before);
+    expect(kept(ok(printed), known)?.stage).toBe("merged");
+    expect(kept(ok("<html>"), known)).toBe(known);
+    expect(kept(ok('{"number": "7"}'), known)).toBe(known);
+    expect(kept(fail("the machine is away"), known)).toBe(known);
+    expect(kept(fail("the machine is away"), null)).toBeNull();
+    expect(pullAnswer(fail("the machine is away")).kind).toBe("unknown");
+    expect(pullAnswer(fail('no pull requests found for branch "b7"')).kind).toBe("none");
+    expect(kept(fail("GraphQL: Could not resolve to a PullRequest with the number of 7."), known)).toBeNull();
+  });
+
+  test("is asked for again only when it can have changed", () => {
+    const branch = { key: "t3", args: [], cwd: "/work", on: null, branch: "fix", since: 5 };
+    const link = "https://example.test/o/r/pull/7";
+    const declared = { key: link, args: [link], cwd: null, on: null, branch: null, since: 5 };
+    expect(isDue(declared, pull(7, "review"), undefined, 3)).toBe(true);
+    expect(isDue(declared, pull(7, "merged"), undefined, 3)).toBe(false);
+    expect(isDue(branch, pull(7, "merged"), undefined, 3)).toBe(true);
+    const miss = { round: 2, branch: "fix", since: 5 };
+    expect(isDue(branch, null, miss, 3)).toBe(false);
+    expect(isDue(branch, null, { ...miss, branch: "main" }, 3)).toBe(true);
+    expect(isDue(branch, null, { ...miss, since: 4 }, 3)).toBe(true);
+    expect(isDue(branch, null, miss, 2 + ASK_AGAIN_AFTER)).toBe(true);
   });
 
   test("moves a thread that rests to Ready for review or Landing; an agent at work says more", () => {
@@ -1017,9 +1033,9 @@ describe("the pull requests a thread declares", () => {
       ],
     });
     expect(pullAsks(projectThreads(scene, only(members)))).toEqual([
-      { key: url(1), args: [url(1)], cwd: null, on: "box" },
-      { key: url(2), args: [url(2)], cwd: null, on: null },
-      { key: "t3", args: [], cwd: "/work/three", on: null },
+      { key: url(1), args: [url(1)], cwd: null, on: "box", branch: null, since: null },
+      { key: url(2), args: [url(2)], cwd: null, on: null, branch: null, since: null },
+      { key: "t3", args: [], cwd: "/work/three", on: null, branch: "fix", since: null },
     ]);
   });
 });
@@ -1060,8 +1076,8 @@ describe("a stack of pull requests", () => {
         only(members),
       );
     };
-    expect(scene("idle").map(threadGroup)).toEqual(["review"]);
-    expect(scene("working").map(threadGroup)).toEqual(["working"]);
+    expect(scene("idle").map((thread) => thread.group)).toEqual(["review"]);
+    expect(scene("working").map((thread) => thread.group)).toEqual(["working"]);
   });
 
   test("leaves out the ones that can no longer change", () => {

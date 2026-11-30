@@ -30,7 +30,7 @@ import {
 } from "../ui";
 import type { DiffFile, DiffLine } from "./diff";
 import type { Card, LineRow, ReviewFile, Row } from "./rows";
-import { apart, grammarOf, tokens, type TokenKind } from "./syntax";
+import { apart, grammarOf, tokens, type Token, type TokenKind } from "./syntax";
 import type { TreeRow } from "./tree";
 
 /** The type the diff is set in: the terminals' font, and the room one character and one row take. */
@@ -109,14 +109,10 @@ export function commentColumns(width: number, type: Type): number {
 const FILE_GAP = 10;
 const FILE_HEAD = 32;
 
-function rowHeight(row: Row, type: Type): number {
+/** How high a row of a review is, for a type: the list places its rows by these. */
+export function rowHeight(row: Row, type: Type): number {
   if (row.kind === "file") return FILE_GAP + FILE_HEAD;
   return row.kind === "card" ? row.lines.length * type.row + 2 * (COMMENT_GAP + COMMENT_PAD.y) : type.row;
-}
-
-/** How high each row of a review is, for a type: the list places its rows by these. */
-export function rowHeights(rows: readonly Row[], type: Type): number[] {
-  return rows.map((row) => rowHeight(row, type));
 }
 
 function tint(colors: Theme, line: DiffLine): Color | null {
@@ -168,9 +164,20 @@ const SYNTAX: Readonly<Record<TokenKind, keyof Theme | null>> = {
   constant: "ansi6",
 };
 
+/** The pieces of each line, kept with its row: a render draws the same rows again and again. */
+const piecesOf = new WeakMap<LineRow, readonly Token[]>();
+
+function pieces(row: LineRow): readonly Token[] {
+  const known = piecesOf.get(row);
+  if (known) return known;
+  const cut = tokens(row.text, grammarOf(row.anchor.path));
+  piecesOf.set(row, cut);
+  return cut;
+}
+
 /** The text of a line, each piece in the color of what it is. */
 function codeText(colors: Theme, type: Type, row: LineRow): Element {
-  const pieces = tokens(row.text, grammarOf(row.anchor.path)).flatMap((piece) => {
+  const parts = pieces(row).flatMap((piece) => {
     const color = SYNTAX[piece.kind];
     // App text joins marks such as `=>` and has no switch for it: drawn apart, they stay as the terminal shows them.
     return (type.ligatures ? [piece.text] : apart(piece.text)).map((part) => {
@@ -181,7 +188,7 @@ function codeText(colors: Theme, type: Type, row: LineRow): Element {
       return color ? span.text_color(colors[color]) : span;
     });
   });
-  return h_flex().flex_1().min_w(0).children(pieces);
+  return h_flex().flex_1().min_w(0).children(parts);
 }
 
 /**
@@ -258,7 +265,7 @@ function plainRow(colors: Theme, type: Type, text: string): Element {
 
 export interface DiffPane {
   readonly rows: readonly Row[];
-  /** How high each row is, from `rowHeights`. */
+  /** How high each row is, from `rowHeight`. */
   readonly heights: number[];
   /** The longest line of the rows, in characters. */
   readonly widest: number;

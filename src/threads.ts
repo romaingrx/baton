@@ -54,6 +54,8 @@ export interface Thread {
   readonly pulls: Stack;
   /** Where a click shows it: in its own pane in the middle, or in the right panel. */
   readonly opens: "pane" | "panel";
+  /** Whose move it is. */
+  readonly group: Group;
 }
 
 export interface ThreadGroup {
@@ -155,11 +157,6 @@ function checkout(seat: Seat | undefined, shared: ReadonlySet<string>): Thread["
   return { folder: cwd, branch };
 }
 
-/** Whose move a thread is. */
-export function threadGroup(thread: Thread): Group {
-  return groupOf(thread.status, thread.resolved, leadPull(thread.pulls)?.stage);
-}
-
 /** How long a thread has been in its state. */
 export function threadAge(thread: Thread, now: number): string | null {
   return thread.since === null ? null : age(now - thread.since);
@@ -179,13 +176,29 @@ export interface ThreadSummary {
 }
 
 export function threadSummary(thread: Thread, now: number): ThreadSummary {
-  return { state: groupLabel(threadGroup(thread)), rest: joinParts([threadAge(thread, now), threadDetail(thread)]) };
+  return { state: groupLabel(thread.group), rest: joinParts([threadAge(thread, now), threadDetail(thread)]) };
+}
+
+/** Where the sessions of a snapshot sit, and the folders they share. */
+interface Places {
+  readonly seated: ReadonlyMap<string, Seat>;
+  readonly shared: ReadonlySet<string>;
+}
+
+/** The places of each snapshot, worked out once: a render asks for the threads of every project. */
+const placesOf = new WeakMap<Snapshot, Places>();
+
+function places(snapshot: Snapshot): Places {
+  const known = placesOf.get(snapshot);
+  if (known) return known;
+  const found = { seated: seats(snapshot), shared: sharedFolders(snapshot) };
+  placesOf.set(snapshot, found);
+  return found;
 }
 
 /** The threads of a project. Its orchestrator is not one of them: it is the project's own session. */
 export function projectThreads(snapshot: Snapshot, project: Project): Thread[] {
-  const seated = seats(snapshot);
-  const shared = sharedFolders(snapshot);
+  const { seated, shared } = places(snapshot);
   const spread = project.machines.length > 1;
   // With the orchestrator in the middle, a thread opens beside it; without one, in its own pane.
   const lead = leadOf(project);
@@ -193,6 +206,7 @@ export function projectThreads(snapshot: Snapshot, project: Project): Thread[] {
   return threadsOf(project).map((member) => {
     const seat = seated.get(member.address);
     const refs = refsOf(member.address, member.declared);
+    const pulls = stackOf(refs, snapshot.pulls);
     return {
       key: member.address,
       project: project.name,
@@ -209,8 +223,9 @@ export function projectThreads(snapshot: Snapshot, project: Project): Thread[] {
       since: changedAt(member, seat),
       checkout: checkout(seat, shared),
       refs,
-      pulls: stackOf(refs, snapshot.pulls),
+      pulls,
       opens: seat && !beside ? "pane" : "panel",
+      group: groupOf(member.status, member.resolved, leadPull(pulls)?.stage),
     };
   });
 }
@@ -228,7 +243,7 @@ export function threadAt(snapshot: Snapshot, projects: readonly Project[], addre
 
 /** The terminal a click on a project goes to: its orchestrator, else its first session, when that one has a pane. */
 export function projectHome(snapshot: Snapshot, project: Project): string | null {
-  const seated = seats(snapshot);
+  const { seated } = places(snapshot);
   return project.members.find((member) => seated.has(member.address))?.address ?? null;
 }
 
@@ -292,7 +307,7 @@ const QUEUES: readonly Group[] = ["review", "waiting", "finished"];
 /** The groups that have threads, in the order a person acts on them. */
 export function groupThreads(threads: readonly Thread[]): ThreadGroup[] {
   return GROUPS.map((group) => {
-    const members = threads.filter((thread) => threadGroup(thread) === group.id);
+    const members = threads.filter((thread) => thread.group === group.id);
     return { ...group, threads: QUEUES.includes(group.id) ? members.sort(longestFirst) : members };
   }).filter((group) => group.threads.length > 0);
 }

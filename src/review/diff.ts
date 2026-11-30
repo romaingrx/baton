@@ -174,6 +174,14 @@ function closeFile(file: OpenFile): DiffFile {
   };
 }
 
+/** Reads a line between the hunks of a file: one that opens a hunk gives where that hunk stands. */
+function readOutsideHunk(file: OpenFile, line: string): Cursor | null {
+  const sizes = line.startsWith("@@") ? HUNK.exec(line) : null;
+  if (sizes) return openHunk(file, sizes);
+  readHeader(file, line);
+  return null;
+}
+
 /**
  * Reads what `git diff` prints. A hunk's header says how many lines it has on
  * each side, and the lines are counted against it: a removed line that reads
@@ -185,17 +193,16 @@ export function parseDiff(text: string): DiffFile[] {
   for (const line of text.split("\n")) {
     const file = files[files.length - 1];
     const hunk = file?.hunks[file.hunks.length - 1];
-    const sizes = HUNK.exec(line);
     if (hunk && (at.oldLeft > 0 || at.nowLeft > 0)) readLine(hunk.lines, line, at);
     else if (line.startsWith(FILE)) files.push(openFile(line));
-    else if (file && sizes) at = openHunk(file, sizes);
-    else if (file) readHeader(file, line);
+    else if (file) at = readOutsideHunk(file, line) ?? at;
   }
   return files.map(closeFile);
 }
 
 /** Reads what the diff script prints: the base it found on the first line, then the diff. */
 export function parseBranchDiff(output: string): BranchDiff {
-  const [base = "", ...diff] = output.split("\n");
-  return { base, files: parseDiff(diff.join("\n")) };
+  const end = output.indexOf("\n");
+  if (end < 0) return { base: output, files: [] };
+  return { base: output.slice(0, end), files: parseDiff(output.slice(end + 1)) };
 }
