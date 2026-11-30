@@ -13,23 +13,24 @@ export interface Built {
 export type BuiltFiles = ReadonlyMap<string, Built>;
 
 /**
- * What a file's rows are built from, as one word: the read of the diff they
- * are of (`round`), what is said about the file, and the width its cards are
- * cut to. A file without a card is the same at any width, so a change of the
- * width builds only the files that have one.
+ * What a file's rows are built from, as one word: the diff they are of
+ * (`edition`, which moves each time another diff shows), what is said about
+ * the file, and the width its cards are cut to. A file without a card is the
+ * same at any width, so a change of the width builds only the files that have
+ * one.
  */
-export function builtFrom(entry: ReviewFile, columns: number, round: number): string {
+export function builtFrom(entry: ReviewFile, columns: number, edition: number): string {
   const said = entry.comments.map(
     (comment) => `${anchorKey(comment)} ${comment.start?.line} ${comment.about?.post} ${comment.body}`,
   );
   const cards = said.length + entry.discussions.length > 0;
-  return JSON.stringify([round, cards ? columns : null, said, entry.discussions.length]);
+  return JSON.stringify([edition, cards ? columns : null, said, entry.discussions.length]);
 }
 
 /** Builds the rows of one file. */
-export function buildFile(entry: ReviewFile, columns: number, round: number): Built {
+export function buildFile(entry: ReviewFile, columns: number, edition: number): Built {
   const rows = fileRows(entry, columns);
-  return { signature: builtFrom(entry, columns, round), rows, widest: widest(rows) };
+  return { signature: builtFrom(entry, columns, edition), rows, widest: widest(rows) };
 }
 
 /** The files whose rows are not built yet, or were built from something that changed since. */
@@ -37,9 +38,9 @@ export function staleFiles(
   files: readonly ReviewFile[],
   built: BuiltFiles,
   columns: number,
-  round: number,
+  edition: number,
 ): ReviewFile[] {
-  return files.filter((entry) => built.get(entry.file.path)?.signature !== builtFrom(entry, columns, round));
+  return files.filter((entry) => built.get(entry.file.path)?.signature !== builtFrom(entry, columns, edition));
 }
 
 /** Where a file opens in the list. */

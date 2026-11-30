@@ -1,5 +1,5 @@
 // src/mods/projects.ts
-import { View, div as div10 } from "gpui-kit";
+import { View, div as div15 } from "gpui-kit";
 import { props } from "herdr";
 
 // src/background.ts
@@ -1784,7 +1784,7 @@ class RenameProjectDialog {
 }
 
 // src/parts/review.ts
-import { h_flex as h_flex7, InputState as InputState3, TextareaState, v_flex as v_flex6, VirtualListScrollHandle } from "gpui-base";
+import { h_flex as h_flex11, InputState as InputState3, TextareaState, v_flex as v_flex8, VirtualListScrollHandle } from "gpui-base";
 import { closeOverlay as closeOverlay4 } from "herdr";
 
 // src/review/diff.ts
@@ -2391,17 +2391,17 @@ function fileKey(path) {
 }
 
 // src/review/layout.ts
-function builtFrom(entry, columns, round) {
+function builtFrom(entry, columns, edition) {
   const said = entry.comments.map((comment) => `${anchorKey(comment)} ${comment.start?.line} ${comment.about?.post} ${comment.body}`);
   const cards = said.length + entry.discussions.length > 0;
-  return JSON.stringify([round, cards ? columns : null, said, entry.discussions.length]);
+  return JSON.stringify([edition, cards ? columns : null, said, entry.discussions.length]);
 }
-function buildFile(entry, columns, round) {
+function buildFile(entry, columns, edition) {
   const rows = fileRows(entry, columns);
-  return { signature: builtFrom(entry, columns, round), rows, widest: widest(rows) };
+  return { signature: builtFrom(entry, columns, edition), rows, widest: widest(rows) };
 }
-function staleFiles(files, built, columns, round) {
-  return files.filter((entry) => built.get(entry.file.path)?.signature !== builtFrom(entry, columns, round));
+function staleFiles(files, built, columns, edition) {
+  return files.filter((entry) => built.get(entry.file.path)?.signature !== builtFrom(entry, columns, edition));
 }
 function listOf(files, built, heightOf) {
   const rows = [];
@@ -2443,6 +2443,165 @@ function rowToReveal(tops, heights, head, scrolled, screen) {
   while (last + 1 < tops.length && fits(last + 1))
     last++;
   return last;
+}
+
+// src/review/session.ts
+var NOTHING_READ = { diff: null, discussions: [] };
+var UNREAD = { kind: "unread" };
+function roundOf(state) {
+  return state.kind === "unread" ? 0 : state.round;
+}
+function startRead(state, last) {
+  return { kind: "reading", round: roundOf(state) + 1, last, diff: null, discussions: null };
+}
+function valueOr(answer, before) {
+  return answer?.ok ? answer.value : before;
+}
+function failureOf(reading) {
+  if (reading.diff?.ok === false)
+    return reading.diff.error;
+  return reading.discussions?.ok === false ? reading.discussions.error : null;
+}
+function contentsOf(state) {
+  if (state.kind === "unread")
+    return NOTHING_READ;
+  if (state.kind === "failed")
+    return state.last;
+  if (state.kind === "read")
+    return { diff: state.diff, discussions: state.discussions };
+  return {
+    diff: valueOr(state.diff, state.last.diff),
+    discussions: valueOr(state.discussions, state.last.discussions)
+  };
+}
+function ended(reading) {
+  const { round, diff, discussions } = reading;
+  if (!diff || !discussions)
+    return reading;
+  const failed = (why) => ({ kind: "failed", round, why, last: contentsOf(reading) });
+  if (!diff.ok)
+    return failed(diff.error);
+  if (!discussions.ok)
+    return failed(discussions.error);
+  return { kind: "read", round, diff: diff.value, discussions: discussions.value };
+}
+function withDiff(state, round, diff) {
+  if (state.kind !== "reading" || state.round !== round)
+    return state;
+  return ended({ ...state, diff });
+}
+function withDiscussions(state, round, discussions) {
+  if (state.kind !== "reading" || state.round !== round)
+    return state;
+  return ended({ ...state, discussions });
+}
+function showsAnotherDiff(before, after) {
+  return contentsOf(before).diff !== contentsOf(after).diff;
+}
+function failedRead(state, round, why) {
+  if (state.kind === "unread" || state.round !== round)
+    return state;
+  return { kind: "failed", round, why, last: contentsOf(state) };
+}
+function isReading(state) {
+  return state.kind === "reading";
+}
+function readFailure(state) {
+  if (state.kind === "failed")
+    return state.why;
+  return state.kind === "reading" ? failureOf(state) : null;
+}
+function layerKey(layer) {
+  return layer?.url ?? "";
+}
+function lastRead(kept, layer) {
+  return kept.get(layerKey(layer)) ?? NOTHING_READ;
+}
+function emptyText2(state) {
+  const { diff } = contentsOf(state);
+  const why = readFailure(state);
+  if (why !== null && !diff)
+    return why;
+  if (!diff)
+    return isReading(state) ? "Reading the branch…" : "No branch to review.";
+  return `Nothing changed against ${diff.base}.`;
+}
+var NOT_SENT = { kind: "idle" };
+var SENDING = { kind: "sending" };
+function sendFailed(why) {
+  return { kind: "failed", why };
+}
+function footError(read, broken, send) {
+  if (send.kind === "failed")
+    return send.why;
+  const why = contentsOf(read).diff ? readFailure(read) : null;
+  return why ?? broken;
+}
+function sendLabel(draft, send) {
+  if (send.kind === "sending")
+    return "Sending…";
+  const comments = draft.comments.length;
+  const replies = duePosts(draft).length;
+  if (comments === 0)
+    return "Send review";
+  return replies > 0 ? `Send review · ${comments} · ${replies} to GitHub` : `Send review · ${comments}`;
+}
+function sendDisabled(draft, note, send) {
+  return send.kind === "sending" || isEmpty(withNote(draft, note));
+}
+var DELETE = { id: "review-delete", label: "Delete", primary: false, action: { kind: "delete" } };
+var ADDRESS = {
+  id: "review-address",
+  label: "Ask to address it",
+  primary: false,
+  action: { kind: "address" }
+};
+var CANCEL = { id: "review-cancel", label: "Cancel", primary: false, action: { kind: "cancel" } };
+function keep(label, post, primary) {
+  return { id: `review-keep-${post}`, label, primary, action: { kind: "keep", post } };
+}
+function composerButtons(target) {
+  const first = target.written ? [DELETE] : [];
+  if (target.about && target.about.post !== "done") {
+    const ask = target.written ? [] : [ADDRESS];
+    return [...ask, ...first, CANCEL, keep("To the thread only", "none", false), keep("Reply on GitHub", "due", true)];
+  }
+  return [...first, CANCEL, keep(target.written ? "Save" : "Comment", "none", true)];
+}
+function answerOf(stored, live) {
+  return stored?.about ?? live;
+}
+function movedAnswer(stored, live) {
+  const kept = stored?.about;
+  if (kept?.post === "done")
+    return kept;
+  return kept && kept.discussion === live?.discussion ? kept : live;
+}
+function postingOf(stored, chosen) {
+  const before = stored?.about?.post ?? "none";
+  return before === "done" ? before : chosen ?? before;
+}
+function keptComment(target, body, stored, chosen) {
+  const about = answerOf(stored, target.about);
+  return { code: target.code, body, about: about && { ...about, post: postingOf(stored, chosen) } };
+}
+async function postReplies(courier, layer) {
+  for (const comment of duePosts(courier.read())) {
+    if (!comment.about || !layer)
+      continue;
+    const posted = await courier.post(layer, comment.about, comment.body);
+    if (!posted.ok)
+      return posted;
+    courier.save(withPosted(courier.read(), comment));
+  }
+  return DONE;
+}
+async function sendReview(courier, layer, paths) {
+  const posted = await postReplies(courier, layer);
+  if (!posted.ok) {
+    return fail(`${posted.error}. Nothing went to the thread: send again, or keep that answer for the thread only.`);
+  }
+  return courier.send(reviewMessage(courier.read(), paths, layer));
 }
 
 // src/review/tree.ts
@@ -2532,17 +2691,16 @@ function whereOf(target) {
   return target.about ? `${lines} · in answer to @${target.about.author} on GitHub` : lines;
 }
 
-// src/review/view.ts
-import { div as div6, svg as svg4 } from "gpui-kit";
-import {
-  h_flex as h_flex6,
-  Input as Input2,
-  Scrollbar,
-  Textarea,
-  v_flex as v_flex5,
-  v_virtual_list
-} from "gpui-base";
-import { settings } from "herdr";
+// src/review/view/composer.ts
+import { div as div6 } from "gpui-kit";
+import { h_flex as h_flex6, Textarea, v_flex as v_flex5 } from "gpui-base";
+function composer(colors, props) {
+  return v_flex5().id("review-composer").flex_none().p(10).gap(8).border_t(1).border_color(colors.border).bg(colors.chrome).child(h_flex6().gap(8).items_center().text_size(11.5).child(div6().flex_none().text_color(colors.muted).child(props.where)).child(div6().flex_1().min_w(0).truncate().font_family(props.type.family).text_color(colors.dim).child(props.code.trim()))).child(fieldFace(colors, Textarea.new(props.field).h(96).p(8))).child(buttonRow(colors, props.buttons));
+}
+
+// src/review/view/diff.ts
+import { div as div8 } from "gpui-kit";
+import { h_flex as h_flex7, Scrollbar, v_flex as v_flex6, v_virtual_list } from "gpui-base";
 
 // src/review/syntax.ts
 function words(list) {
@@ -2660,7 +2818,51 @@ function apart(text) {
   return [...pieces, text.slice(from)];
 }
 
-// src/review/view.ts
+// src/review/view/counts.ts
+import { div as div7 } from "gpui-kit";
+function counts(colors, added, removed) {
+  const count = (amount, sign, color) => div7().flex_none().text_size(11).text_color(color).child(`${sign}${amount}`);
+  return [
+    ...added > 0 ? [count(added, "+", colors.ansi2)] : [],
+    ...removed > 0 ? [count(removed, "−", colors.ansi1)] : []
+  ];
+}
+
+// src/review/view/metrics.ts
+var NUMBER_DIGITS = 4;
+var MARK2 = 3;
+var COMMENT_GAP = 4;
+var COMMENT_PAD = { x: 10, y: 6 };
+var DIFF_END = 16;
+var FILE_GAP = 10;
+var FILE_HEAD = 32;
+function numbers(type) {
+  return Math.ceil((NUMBER_DIGITS + 1) * type.char);
+}
+function codeGap(type) {
+  return Math.ceil(2 * type.char);
+}
+function gutter(type) {
+  return MARK2 + numbers(type) + codeGap(type);
+}
+function commentColumns(width, type) {
+  const room = width - gutter(type) - 2 * COMMENT_PAD.x - DIFF_END;
+  return Math.max(24, Math.floor(room / type.char));
+}
+function cardWidth(columns, type) {
+  return Math.ceil(columns * type.char) + 2 * COMMENT_PAD.x;
+}
+function diffWidth(widest, type) {
+  return Math.ceil(widest * type.char) + gutter(type) + DIFF_END;
+}
+function rowHeight(row, type) {
+  if (row.kind === "file")
+    return FILE_GAP + FILE_HEAD;
+  return row.kind === "card" ? row.lines.length * type.row + 2 * (COMMENT_GAP + COMMENT_PAD.y) : type.row;
+}
+
+// src/review/view/type.ts
+import { settings } from "herdr";
 var FALLBACK_FONT = "JetBrains Mono";
 var FALLBACK_SIZE = 13;
 var FALLBACK_WEIGHT = 500;
@@ -2683,39 +2885,19 @@ function readType() {
 function readZoom() {
   return numberOr(settings().zoom, 1);
 }
-var NUMBER_DIGITS = 4;
-var MARK2 = 3;
-var COMMENT_GAP = 4;
-var COMMENT_PAD = { x: 10, y: 6 };
-var DIFF_END = 16;
-function numbers(type) {
-  return Math.ceil((NUMBER_DIGITS + 1) * type.char);
-}
-function gutter(type) {
-  return MARK2 + numbers(type) + Math.ceil(2 * type.char);
-}
-function commentColumns(width, type) {
-  const room = width - gutter(type) - 2 * COMMENT_PAD.x - DIFF_END;
-  return Math.max(24, Math.floor(room / type.char));
-}
-var FILE_GAP = 10;
-var FILE_HEAD = 32;
-function rowHeight(row, type) {
-  if (row.kind === "file")
-    return FILE_GAP + FILE_HEAD;
-  return row.kind === "card" ? row.lines.length * type.row + 2 * (COMMENT_GAP + COMMENT_PAD.y) : type.row;
-}
+
+// src/review/view/diff.ts
 function tint(colors, line) {
   if (line.sign === "+")
     return `${colors.ansi2}1c`;
   return line.sign === "-" ? `${colors.ansi1}1c` : null;
 }
 function lineNumber(colors, type, number) {
-  return div6().w(numbers(type)).flex_none().text_right().text_color(colors.dim).child(number === null ? "" : String(number));
+  return div8().w(numbers(type)).flex_none().text_right().text_color(colors.dim).child(number === null ? "" : String(number));
 }
 function lineRow(colors, type, row, active) {
   const { line } = row;
-  const face = h_flex6().w_full().h(type.row).flex_none().gap(Math.ceil(2 * type.char)).cursor_pointer().hover((style) => style.bg(colors.hover)).child(h_flex6().h_full().flex_none().child(optional(div6().w(MARK2).h_full().flex_none(), edgeOf(colors, row, active), (el, color) => el.bg(color))).child(lineNumber(colors, type, line.now ?? line.old))).child(codeText(colors, type, row));
+  const face = h_flex7().w_full().h(type.row).flex_none().gap(codeGap(type)).cursor_pointer().hover((style) => style.bg(colors.hover)).child(h_flex7().h_full().flex_none().child(optional(div8().w(MARK2).h_full().flex_none(), edgeOf(colors, row, active), (el, color) => el.bg(color))).child(lineNumber(colors, type, line.now ?? line.old))).child(codeText(colors, type, row));
   if (active)
     return face.bg(`${colors.accent}26`);
   return optional(face, tint(colors, line), (el, color) => el.bg(color));
@@ -2743,11 +2925,11 @@ function codeText(colors, type, row) {
   const parts = pieces(row).flatMap((piece) => {
     const color = SYNTAX[piece.kind];
     return (type.ligatures ? [piece.text] : apart(piece.text)).map((part) => {
-      const span = div6().flex_none().whitespace_nowrap().child(part || " ");
+      const span = div8().flex_none().whitespace_nowrap().child(part || " ");
       return color ? span.text_color(colors[color]) : span;
     });
   });
-  return h_flex6().flex_1().min_w(0).children(parts);
+  return h_flex7().flex_1().min_w(0).children(parts);
 }
 function edgeOf(colors, row, active) {
   if (row.commented || active)
@@ -2759,7 +2941,7 @@ function edgeOf(colors, row, active) {
   return row.line.sign === "-" ? colors.ansi1 : null;
 }
 function foldRow(colors, type, text) {
-  return h_flex6().w_full().h(type.row).flex_none().pl(gutter(type)).items_center().bg(colors.raised).text_size(type.size - 1).text_color(colors.dim).child(text);
+  return h_flex7().w_full().h(type.row).flex_none().pl(gutter(type)).items_center().bg(colors.raised).text_size(type.size - 1).text_color(colors.dim).child(text);
 }
 function edge(colors, card) {
   if (card.stale)
@@ -2767,10 +2949,19 @@ function edge(colors, card) {
   return card.from === "github" ? colors.muted : colors.accent;
 }
 function cardRow(colors, type, row, columns) {
-  return div6().w_full().h(rowHeight(row, type)).flex_none().pl(gutter(type)).py(COMMENT_GAP).cursor_pointer().child(v_flex5().w(Math.ceil(columns * type.char) + 2 * COMMENT_PAD.x).h_full().px(COMMENT_PAD.x).py(COMMENT_PAD.y).rounded(6).bg(colors.raised).border_l(2).border_color(edge(colors, row)).text_color(colors.foreground).children(row.lines.map((line) => div6().h(type.row).flex_none().whitespace_nowrap().when(line.head, (el) => el.text_color(colors.muted)).child(line.text || " "))));
+  return div8().w_full().h(rowHeight(row, type)).flex_none().pl(gutter(type)).py(COMMENT_GAP).cursor_pointer().child(v_flex6().w(cardWidth(columns, type)).h_full().px(COMMENT_PAD.x).py(COMMENT_PAD.y).rounded(6).bg(colors.raised).border_l(2).border_color(edge(colors, row)).text_color(colors.foreground).children(row.lines.map((line) => div8().h(type.row).flex_none().whitespace_nowrap().when(line.head, (el) => el.text_color(colors.muted)).child(line.text || " "))));
 }
 function plainRow(colors, type, text) {
-  return div6().w_full().h(type.row).flex_none().px(12).truncate().text_color(colors.dim).child(text);
+  return div8().w_full().h(type.row).flex_none().px(12).truncate().text_color(colors.dim).child(text);
+}
+function cardHead(colors, type, file) {
+  const cut = file.path.lastIndexOf("/");
+  const bar = h_flex7().w_full().h(FILE_HEAD).px(12).gap(8).items_center().bg(colors.raised).border_t(1).border_b(1).border_color(colors.border).text_size(type.size - 1).text_color(colors.foreground).child(div8().flex_none().child(file.path.slice(cut + 1))).child(div8().min_w(0).truncate().text_color(colors.muted).child(file.path.slice(0, cut + 1)));
+  const head = optional(bar, file.from, (el, from) => el.child(div8().min_w(0).truncate().text_color(colors.dim).child(`from ${from}`))).children(counts(colors, file.added, file.removed));
+  return div8().w_full().h(FILE_GAP + FILE_HEAD).flex_none().pt(FILE_GAP).child(head);
+}
+function stickyHead(colors, type, file) {
+  return div8().absolute().top(0).left(0).right(0).bg(colors.popover).child(cardHead(colors, type, file));
 }
 function diffPane(colors, props) {
   const { rows, type } = props;
@@ -2784,24 +2975,52 @@ function diffPane(colors, props) {
     return row.kind === "hunk" ? foldRow(colors, type, row.text) : plainRow(colors, type, row.text);
   };
   const list = v_virtual_list("review-diff", rows.length, props.heights, (index) => rows[index]?.key ?? String(index), (range) => rows.slice(range.start, range.end).map(draw)).track_scroll(props.scroll).on_item_click(props.onPick).size_full();
-  return div6().id("review-diff-box").flex_1().min_h(0).relative().font_family(type.family).text_size(type.size).font_weight(type.weight).on_size_change((size, cx) => props.onWidth(size.width / readZoom(), cx)).on_mouse_down("left", (event) => props.onPress(event.modifiers.shift)).on_scroll_wheel((_event, cx) => props.onScroll(cx)).child(div6().id("review-diff-x").size_full().overflow_x_scrollbar().child(div6().w_full().min_w(Math.ceil(props.widest * type.char) + gutter(type) + DIFF_END).h_full().child(list))).child(Scrollbar.vertical("review-diff").viewport_from_layout().absolute().inset_0()).children(props.shown ? [stickyHead(colors, type, props.shown)] : []);
+  return div8().id("review-diff-box").flex_1().min_h(0).relative().font_family(type.family).text_size(type.size).font_weight(type.weight).on_size_change((size, cx) => props.onWidth(size.width / readZoom(), cx)).on_mouse_down("left", (event) => props.onPress(event.modifiers.shift)).on_scroll_wheel((_event, cx) => props.onScroll(cx)).child(div8().id("review-diff-x").size_full().overflow_x_scrollbar().child(div8().w_full().min_w(diffWidth(props.widest, type)).h_full().child(list))).child(Scrollbar.vertical("review-diff").viewport_from_layout().absolute().inset_0()).children(props.shown ? [stickyHead(colors, type, props.shown)] : []);
 }
-function stickyHead(colors, type, file) {
-  return div6().absolute().top(0).left(0).right(0).bg(colors.popover).child(cardHead(colors, type, file));
+
+// src/review/view/foot.ts
+import { div as div9 } from "gpui-kit";
+import { h_flex as h_flex8, Input as Input2 } from "gpui-base";
+function reviewFoot(colors, props) {
+  const bar = h_flex8().flex_none().p(10).gap(10).items_center().border_t(1).border_color(colors.border).child(fieldFace(colors, Input2.new(props.note).flex_1().min_w(0).h(32).px(10)));
+  return optional(bar, props.error, (el, error) => el.child(div9().max_w(520).text_size(11.5).text_color(colors.blocked).child(error))).child(textButton(colors, props.send));
 }
-function counts(colors, added, removed) {
-  const count = (amount, sign, color) => div6().flex_none().text_size(11).text_color(color).child(`${sign}${amount}`);
+
+// src/review/view/head.ts
+import { div as div10, svg as svg4 } from "gpui-kit";
+import { h_flex as h_flex9 } from "gpui-base";
+function pullTab(colors, pull, shown, onPick) {
+  return tabFace(colors, `review-pull-${pull.number}`, shown).max_w(340).min_w(0).text_size(11.5).on_click((_event, cx) => onPick(cx)).child(div10().flex_none().font_medium().child(`#${pull.number}`)).child(div10().min_w(0).truncate().child(pull.title)).child(div10().flex_none().text_color(colors.dim).child(pull.state));
+}
+function pullStrip(colors, props) {
+  if (props.choices.length < 2)
+    return [];
+  const tabs = props.choices.map((pull) => pullTab(colors, pull, pull.url === props.shown?.url, (cx) => props.onPick(pull, cx)));
   return [
-    ...added > 0 ? [count(added, "+", colors.ansi2)] : [],
-    ...removed > 0 ? [count(removed, "−", colors.ansi1)] : []
+    h_flex9().h(34).flex_none().px(10).gap(4).items_center().border_b(1).border_color(colors.border).children(tabs)
   ];
 }
+function reviewHead(colors, props) {
+  const added = props.files.reduce((sum, file) => sum + file.added, 0);
+  const removed = props.files.reduce((sum, file) => sum + file.removed, 0);
+  const bar = h_flex9().h(44).flex_none().px(14).gap(8).items_center().border_b(1).border_color(colors.border).text_size(13).child(svg4(chromeIcon("git-compare")).size(14).flex_none().text_color(colors.muted)).child(div10().flex_none().font_semibold().child("Review")).child(div10().min_w(0).truncate().text_color(colors.muted).child(props.title));
+  return optional(bar, props.range, (el, range) => el.child(div10().flex_none().px(6).py(1).rounded(4).border_1().border_color(colors.border).text_size(11).text_color(colors.muted).child(range))).children(counts(colors, added, removed)).child(div10().flex_1()).child(props.loading ? spinner(colors, 13) : iconButton(colors, {
+    id: "review-refresh",
+    icon: `mods/${MOD}/refresh.svg`,
+    tip: "Read the diff again",
+    onClick: props.onRefresh
+  })).child(iconButton(colors, { id: "review-close", icon: chromeIcon("x"), tip: "Close", onClick: props.onClose }));
+}
+
+// src/review/view/tree.ts
+import { div as div11, svg as svg5 } from "gpui-kit";
+import { h_flex as h_flex10, Input as Input3, v_flex as v_flex7 } from "gpui-base";
 var TREE_ROW = 24;
 function inset(depth) {
   return 8 + depth * 14;
 }
 function folderRow(colors, row, onFold) {
-  return h_flex6().id(`review-folder-${row.path}`).h(TREE_ROW).flex_none().pl(inset(row.depth)).pr(8).gap(6).items_center().rounded(6).cursor_pointer().text_color(colors.muted).hover((style) => style.bg(colors.hover)).on_click((_event, cx) => onFold(cx)).child(svg4(chromeIcon("folder")).size(12).flex_none()).child(div6().min_w(0).truncate().child(row.name)).child(svg4(chromeIcon(row.open ? "chevron-down" : "chevron-right")).size(10).flex_none().text_color(colors.dim));
+  return h_flex10().id(`review-folder-${row.path}`).h(TREE_ROW).flex_none().pl(inset(row.depth)).pr(8).gap(6).items_center().rounded(6).cursor_pointer().text_color(colors.muted).hover((style) => style.bg(colors.hover)).on_click((_event, cx) => onFold(cx)).child(svg5(chromeIcon("folder")).size(12).flex_none()).child(div11().min_w(0).truncate().child(row.name)).child(svg5(chromeIcon(row.open ? "chevron-down" : "chevron-right")).size(10).flex_none().text_color(colors.dim));
 }
 function nameColor(colors, entry) {
   if (entry.gone)
@@ -2813,48 +3032,13 @@ function nameColor(colors, entry) {
 function fileRow(colors, row, open, onOpen) {
   const { entry } = row;
   const { file } = entry;
-  return h_flex6().id(`review-file-${file.path}`).h(TREE_ROW).flex_none().pl(inset(row.depth) + 18).pr(8).gap(8).items_center().rounded(6).cursor_pointer().when(open, (el) => el.bg(colors.selected)).hover((style) => style.bg(colors.hover)).on_click((_event, cx) => onOpen(cx)).child(div6().flex_1().min_w(0).truncate().text_color(nameColor(colors, entry)).child(row.name)).when(entry.discussions.length > 0, (el) => el.child(countPill(colors, entry.discussions.length, null))).when(entry.comments.length > 0, (el) => el.child(countPill(colors, entry.comments.length, colors.accent))).children(counts(colors, file.added, file.removed));
+  return h_flex10().id(`review-file-${file.path}`).h(TREE_ROW).flex_none().pl(inset(row.depth) + 18).pr(8).gap(8).items_center().rounded(6).cursor_pointer().when(open, (el) => el.bg(colors.selected)).hover((style) => style.bg(colors.hover)).on_click((_event, cx) => onOpen(cx)).child(div11().flex_1().min_w(0).truncate().text_color(nameColor(colors, entry)).child(row.name)).when(entry.discussions.length > 0, (el) => el.child(countPill(colors, entry.discussions.length, null))).when(entry.comments.length > 0, (el) => el.child(countPill(colors, entry.comments.length, colors.accent))).children(counts(colors, file.added, file.removed));
 }
 function fileList(colors, props) {
   const draw = (row) => row.kind === "folder" ? folderRow(colors, row, (cx) => props.onFold(row.path, cx)) : fileRow(colors, row, row.entry.file.path === props.open, (cx) => props.onOpen(row.entry.file.path, cx));
-  const filter = Input2.new(props.filter).h(26).flex_none().mx(6).mt(6).px(8).rounded(6).border_1().border_color(colors.border).text_size(12).text_color(colors.foreground);
-  const tree = v_flex5().id("review-files").flex_1().min_h(0).p(6).overflow_y_scrollbar().children(props.rows.map(draw)).when(props.rows.length === 0, (el) => el.child(div6().p(8).text_size(12).text_color(colors.muted).child(props.empty)));
-  return v_flex5().w(300).h_full().flex_none().border_r(1).border_color(colors.border).text_size(12).child(filter).child(tree);
-}
-function pullTab(colors, pull, shown, onPick) {
-  return tabFace(colors, `review-pull-${pull.number}`, shown).max_w(340).min_w(0).text_size(11.5).on_click((_event, cx) => onPick(cx)).child(div6().flex_none().font_medium().child(`#${pull.number}`)).child(div6().min_w(0).truncate().child(pull.title)).child(div6().flex_none().text_color(colors.dim).child(pull.state));
-}
-function pullStrip(colors, props) {
-  if (props.choices.length < 2)
-    return [];
-  const tabs = props.choices.map((pull) => pullTab(colors, pull, pull.url === props.shown?.url, (cx) => props.onPick(pull, cx)));
-  return [
-    h_flex6().h(34).flex_none().px(10).gap(4).items_center().border_b(1).border_color(colors.border).children(tabs)
-  ];
-}
-function reviewHead(colors, props) {
-  const added = props.files.reduce((sum, file) => sum + file.added, 0);
-  const removed = props.files.reduce((sum, file) => sum + file.removed, 0);
-  const bar = h_flex6().h(44).flex_none().px(14).gap(8).items_center().border_b(1).border_color(colors.border).text_size(13).child(svg4(chromeIcon("git-compare")).size(14).flex_none().text_color(colors.muted)).child(div6().flex_none().font_semibold().child("Review")).child(div6().min_w(0).truncate().text_color(colors.muted).child(props.title));
-  return optional(bar, props.range, (el, range) => el.child(div6().flex_none().px(6).py(1).rounded(4).border_1().border_color(colors.border).text_size(11).text_color(colors.muted).child(range))).children(counts(colors, added, removed)).child(div6().flex_1()).child(props.loading ? spinner(colors, 13) : iconButton(colors, {
-    id: "review-refresh",
-    icon: `mods/${MOD}/refresh.svg`,
-    tip: "Read the diff again",
-    onClick: props.onRefresh
-  })).child(iconButton(colors, { id: "review-close", icon: chromeIcon("x"), tip: "Close", onClick: props.onClose }));
-}
-function cardHead(colors, type, file) {
-  const cut = file.path.lastIndexOf("/");
-  const bar = h_flex6().w_full().h(FILE_HEAD).px(12).gap(8).items_center().bg(colors.raised).border_t(1).border_b(1).border_color(colors.border).text_size(type.size - 1).text_color(colors.foreground).child(div6().flex_none().child(file.path.slice(cut + 1))).child(div6().min_w(0).truncate().text_color(colors.muted).child(file.path.slice(0, cut + 1)));
-  const head = optional(bar, file.from, (el, from) => el.child(div6().min_w(0).truncate().text_color(colors.dim).child(`from ${from}`))).children(counts(colors, file.added, file.removed));
-  return div6().w_full().h(FILE_GAP + FILE_HEAD).flex_none().pt(FILE_GAP).child(head);
-}
-function composer(colors, props) {
-  return v_flex5().id("review-composer").flex_none().p(10).gap(8).border_t(1).border_color(colors.border).bg(colors.chrome).child(h_flex6().gap(8).items_center().text_size(11.5).child(div6().flex_none().text_color(colors.muted).child(props.where)).child(div6().flex_1().min_w(0).truncate().font_family(props.type.family).text_color(colors.dim).child(props.code.trim()))).child(fieldFace(colors, Textarea.new(props.field).h(96).p(8))).child(buttonRow(colors, props.buttons));
-}
-function reviewFoot(colors, props) {
-  const bar = h_flex6().flex_none().p(10).gap(10).items_center().border_t(1).border_color(colors.border).child(fieldFace(colors, Input2.new(props.note).flex_1().min_w(0).h(32).px(10)));
-  return optional(bar, props.error, (el, error) => el.child(div6().max_w(520).text_size(11.5).text_color(colors.blocked).child(error))).child(textButton(colors, props.send));
+  const filter = Input3.new(props.filter).h(26).flex_none().mx(6).mt(6).px(8).rounded(6).border_1().border_color(colors.border).text_size(12).text_color(colors.foreground);
+  const tree = v_flex7().id("review-files").flex_1().min_h(0).p(6).overflow_y_scrollbar().children(props.rows.map(draw)).when(props.rows.length === 0, (el) => el.child(div11().p(8).text_size(12).text_color(colors.muted).child(props.empty)));
+  return v_flex7().w(300).h_full().flex_none().border_r(1).border_color(colors.border).text_size(12).child(filter).child(tree);
 }
 
 // src/memo.ts
@@ -2876,7 +3060,7 @@ function sameParts(a, b) {
 var NO_FILES = [];
 var SHOW_EVERY = 150;
 var FIRST_WIDTH = 900;
-var ADDRESS = "Address this comment.";
+var ADDRESS2 = "Address this comment.";
 
 class ReviewDialog {
   overlay;
@@ -2885,18 +3069,15 @@ class ReviewDialog {
     placeholder: "Write a comment. Shift-click another line to comment on all the lines between.",
     rows: 4
   });
-  note;
+  note = InputState3.new({ placeholder: "A word on the whole branch (optional)" });
   filter = InputState3.new({ placeholder: "Filter files…" });
   scroll = VirtualListScrollHandle.new();
   handle;
   subject;
-  diff = null;
-  discussions = [];
-  round = 0;
-  loading = false;
-  error = null;
-  sending = false;
-  sent = false;
+  reading = UNREAD;
+  kept = new Map;
+  sending = NOT_SENT;
+  broken = null;
   open = null;
   folded = new Set;
   target = null;
@@ -2904,6 +3085,7 @@ class ReviewDialog {
   width = FIRST_WIDTH;
   built = new Map;
   version = 0;
+  edition = 0;
   building = false;
   drawn = null;
   checked = [];
@@ -2914,7 +3096,6 @@ class ReviewDialog {
     this.request = request;
     this.subject = request.layers.find((layer) => layer.number === request.opens) ?? null;
     this.handle = cx.focus_handle();
-    this.note = InputState3.new({ placeholder: "A word on the whole branch (optional)" });
     this.note.set_value(readDraft(this.key()).note);
     this.note.on("change", (_event, change) => change.notify());
     this.filter.on("change", (_event, change) => change.notify());
@@ -2923,35 +3104,30 @@ class ReviewDialog {
       if (event.secondary)
         this.keepComment(submit);
     });
+    this.load(cx, NOTHING_READ);
   }
   render(cx) {
     const colors = readTheme();
     const type = readType();
-    if (this.round === 0)
-      this.load(cx);
     const draft = readDraft(this.key());
-    const files = this.ordered(this.changed(), draft.comments, this.discussions);
+    const contents = contentsOf(this.reading);
+    const files = this.ordered(contents.diff?.files ?? NO_FILES, draft.comments, contents.discussions);
     const drawn = this.draw(files, type, cx);
     const open = files.some((entry) => entry.file.path === this.open) ? this.open : fileAt(drawn.starts, 0);
     const shown = files.find((entry) => entry.file.path === open)?.file ?? null;
-    return v_flex6().id("review").size_full().bg(colors.popover).text_color(colors.foreground).track_focus(this.handle).child(this.head(colors)).children(this.strip(colors)).child(h_flex7().flex_1().min_h(0).items_start().child(this.tree(colors, files, drawn, open)).child(this.diffSide(colors, type, drawn, shown))).child(this.foot(colors, draft));
+    return v_flex8().id("review").size_full().bg(colors.popover).text_color(colors.foreground).track_focus(this.handle).child(this.head(colors, contents)).children(this.strip(colors)).child(h_flex11().flex_1().min_h(0).items_start().child(this.tree(colors, files, drawn, open)).child(this.diffSide(colors, type, drawn, shown))).child(this.foot(colors, draft));
   }
   close() {
-    if (this.sent)
-      return;
     this.keepTyped();
     this.keepNote();
   }
-  changed() {
-    return this.diff?.files ?? NO_FILES;
-  }
-  head(colors) {
+  head(colors, contents) {
     return reviewHead(colors, {
       title: this.request.title,
-      range: rangeLabel(this.subject, this.request.branch, this.diff?.base),
-      files: this.changed(),
-      loading: this.loading,
-      onRefresh: (cx) => this.load(cx),
+      range: rangeLabel(this.subject, this.request.branch, contents.diff?.base),
+      files: contents.diff?.files ?? NO_FILES,
+      loading: isReading(this.reading),
+      onRefresh: (cx) => this.load(cx, contentsOf(this.reading)),
       onClose: () => closeOverlay4(this.overlay)
     });
   }
@@ -2968,14 +3144,14 @@ class ReviewDialog {
       filter: this.filter,
       onFold: (path, cx) => this.fold(path, cx),
       open,
-      empty: this.emptyText(),
+      empty: emptyText2(this.reading),
       onOpen: (path, cx) => this.show(drawn, path, cx)
     });
   }
   foot(colors, draft) {
     return reviewFoot(colors, {
       note: this.note,
-      error: this.diff ? this.error : null,
+      error: footError(this.reading, this.broken, this.sending),
       send: this.sendButton(draft)
     });
   }
@@ -2987,35 +3163,24 @@ class ReviewDialog {
   key() {
     return draftKey(this.request.sendTo.terminal, this.subject);
   }
-  turnTo(layer) {
+  turn(layer, cx) {
+    if (layer.url === this.subject?.url)
+      return;
     this.keepTyped();
     this.keepNote();
     this.subject = layer;
-    this.diff = null;
-    this.discussions = [];
     this.open = null;
     this.target = null;
-    this.built.clear();
+    if (this.sending.kind === "failed")
+      this.sending = NOT_SENT;
     this.version++;
     this.scroll.scroll_to_item(0);
     this.field.set_value("");
     this.note.set_value(readDraft(this.key()).note);
-  }
-  turn(layer, cx) {
-    if (layer.url === this.subject?.url)
-      return;
-    this.turnTo(layer);
-    this.load(cx);
-  }
-  emptyText() {
-    if (this.error && !this.diff)
-      return this.error;
-    if (!this.diff)
-      return this.loading ? "Reading the branch…" : "No branch to review.";
-    return `Nothing changed against ${this.diff.base}.`;
+    this.load(cx, lastRead(this.kept, layer));
   }
   diffSide(colors, type, drawn, shown) {
-    const side = v_flex6().flex_1().min_w(0).h_full();
+    const side = v_flex8().flex_1().min_w(0).h_full();
     if (drawn.rows.length === 0)
       return side;
     const { target } = this;
@@ -3047,48 +3212,29 @@ class ReviewDialog {
     }));
   }
   composerButtons(target) {
-    const remove = {
-      id: "review-delete",
-      label: "Delete",
-      onClick: (cx) => this.removeComment(target.anchor, cx)
-    };
-    const address = { id: "review-address", label: "Ask to address it", onClick: (cx) => this.address(cx) };
-    const cancel = { id: "review-cancel", label: "Cancel", onClick: (cx) => this.closeComposer(cx) };
-    const keep = (label, post, primary) => ({
-      id: `review-keep-${post}`,
+    return composerButtons(target).map(({ id, label, primary, action }) => ({
+      id,
       label,
       primary,
-      onClick: (cx) => this.keepComment(cx, post)
-    });
-    const first = target.written ? [remove] : [];
-    if (target.about) {
-      const ask = target.written ? [] : [address];
-      return [
-        ...ask,
-        ...first,
-        cancel,
-        keep("To the thread only", "none", false),
-        keep("Reply on GitHub", "due", true)
-      ];
-    }
-    return [...first, cancel, keep(target.written ? "Save" : "Comment", "none", true)];
+      onClick: (cx) => this.act(action, target, cx)
+    }));
   }
-  sendLabel(draft) {
-    const comments = draft.comments.length;
-    const replies = duePosts(draft).length;
-    if (this.sending)
-      return "Sending…";
-    if (comments === 0)
-      return "Send review";
-    return replies > 0 ? `Send review · ${comments} · ${replies} to GitHub` : `Send review · ${comments}`;
+  act(action, target, cx) {
+    if (action.kind === "delete")
+      this.removeComment(target.anchor, cx);
+    else if (action.kind === "address")
+      this.address(cx);
+    else if (action.kind === "keep")
+      this.keepComment(cx, action.post);
+    else
+      this.closeComposer(cx);
   }
   sendButton(draft) {
-    const empty = isEmpty(withNote(draft, this.note.value()));
     return {
       id: "review-send",
-      label: this.sendLabel(draft),
+      label: sendLabel(draft, this.sending),
       primary: true,
-      disabled: empty || this.sending,
+      disabled: sendDisabled(draft, this.note.value(), this.sending),
       onClick: (cx) => this.send(cx)
     };
   }
@@ -3096,12 +3242,13 @@ class ReviewDialog {
     return this.built.get(path)?.rows ?? [];
   }
   build(files, columns, cx) {
-    const { round } = this;
-    const key = [files, columns, round];
+    const { edition } = this;
+    const key = [files, columns, edition];
     if (this.building || sameParts(key, this.checked))
       return;
     this.checked = key;
-    const stale = staleFiles(files, this.built, columns, round);
+    const { built } = this;
+    const stale = staleFiles(files, built, columns, edition);
     if (stale.length === 0)
       return;
     this.building = true;
@@ -3109,13 +3256,13 @@ class ReviewDialog {
       let shown = Date.now();
       try {
         for (const entry of stale) {
-          if (round !== this.round)
+          if (edition !== this.edition)
             break;
-          const made = attemptSync(() => buildFile(entry, columns, round));
+          const made = attemptSync(() => buildFile(entry, columns, edition));
           if (!made.ok)
-            this.error = `${entry.file.path}: ${made.error}`;
-          const failed = { signature: builtFrom(entry, columns, round), rows: [], widest: 0 };
-          this.built.set(entry.file.path, made.ok ? made.value : failed);
+            this.broken = `${entry.file.path}: ${made.error}`;
+          const failed = { signature: builtFrom(entry, columns, edition), rows: [], widest: 0 };
+          built.set(entry.file.path, made.ok ? made.value : failed);
           this.version++;
           if (Date.now() - shown >= SHOW_EVERY) {
             shown = Date.now();
@@ -3143,32 +3290,30 @@ class ReviewDialog {
     this.open = path;
     cx.notify();
   }
-  load(cx) {
+  keepRead(state) {
+    if (showsAnotherDiff(this.reading, state))
+      this.edition++;
+    this.reading = state;
+    this.kept.set(layerKey(this.subject), contentsOf(state));
+  }
+  load(cx, last) {
     const { subject } = this;
     const { place, branch } = this.request;
-    const round = ++this.round;
-    const latest = () => this.round === round;
-    this.loading = true;
-    this.error = null;
+    const reading = startRead(this.reading, last);
+    const { round } = reading;
+    this.broken = null;
+    this.keepRead(reading);
     cx.spawn(async (task) => {
-      const show = () => task.notify();
+      const arrive = (next) => {
+        const moved = attemptSync(() => next(this.reading));
+        this.keepRead(moved.ok ? moved.value : failedRead(this.reading, round, moved.error));
+        task.notify();
+      };
       await Promise.all([
-        this.read(() => readBranchDiff(place, branch, subject), (diff) => this.diff = diff, latest).then(show),
-        this.read(() => readDiscussions(place, subject), (discussions) => this.discussions = discussions, latest).then(show)
+        settle(() => readBranchDiff(place, branch, subject)).then((diff) => arrive((state) => withDiff(state, round, diff))),
+        settle(() => readDiscussions(place, subject)).then((found) => arrive((state) => withDiscussions(state, round, found)))
       ]);
-      if (latest())
-        this.loading = false;
-      task.notify();
     });
-  }
-  async read(reading, keep, latest) {
-    const read = await settle(reading);
-    if (!latest())
-      return;
-    if (read.ok)
-      keep(read.value);
-    else
-      this.error = read.error;
   }
   show(drawn, path, cx) {
     const key = fileKey(path);
@@ -3196,7 +3341,7 @@ class ReviewDialog {
       return;
     this.keepTyped();
     const written = commentAt(readDraft(this.key()), row.anchor);
-    this.target = targetAt(own, row.anchor, written, this.aboutAt(row.anchor));
+    this.target = targetAt(own, row.anchor, written, answerOf(written, this.aboutAt(row.anchor)));
     this.field.set_value(written?.body ?? "");
     this.field.focus();
     cx.notify();
@@ -3206,15 +3351,19 @@ class ReviewDialog {
     if (!target || target.pivot.path !== anchor.path)
       return false;
     const span = spanBetween(rows, target.pivot, anchor);
-    this.target = { ...target, anchor: span, code: quoteOf(spanRows(rows, span)), about: this.aboutAt(span) };
-    if (target.written && anchorKey(span) !== anchorKey(target.anchor))
+    const stored = target.written ? commentAt(readDraft(this.key()), target.anchor) : undefined;
+    const live = this.aboutAt(span);
+    const moved = target.written && anchorKey(span) !== anchorKey(target.anchor);
+    const about = moved ? movedAnswer(stored, live) : answerOf(stored, live);
+    this.target = { ...target, anchor: span, code: quoteOf(spanRows(rows, span)), about };
+    if (moved)
       this.moveComment(target.anchor, this.target);
     this.field.focus();
     cx.notify();
     return true;
   }
   aboutAt(anchor) {
-    const [discussion] = discussionsAt(this.discussions, anchor);
+    const [discussion] = discussionsAt(contentsOf(this.reading).discussions, anchor);
     return discussion ? aboutOf(discussion) : null;
   }
   moveComment(from, to) {
@@ -3222,7 +3371,7 @@ class ReviewDialog {
     const written = commentAt(draft, from);
     if (!written)
       return;
-    saveDraft(this.key(), withComment(withoutComment(draft, from), to.anchor, { ...written, code: to.code }));
+    saveDraft(this.key(), withComment(withoutComment(draft, from), to.anchor, { ...written, code: to.code, about: to.about }));
   }
   fold(path, cx) {
     const folded = new Set(this.folded);
@@ -3233,16 +3382,14 @@ class ReviewDialog {
   }
   keepTyped(chosen) {
     const { target } = this;
-    if (!target || this.field.value().trim() === "")
+    const body = this.field.value();
+    if (!target || body.trim() === "")
       return;
     const draft = readDraft(this.key());
-    const post = chosen ?? commentAt(draft, target.anchor)?.about?.post ?? "none";
-    const about = target.about && { ...target.about, post };
-    saveDraft(this.key(), withComment(draft, target.anchor, { code: target.code, body: this.field.value(), about }));
+    const kept = keptComment(target, body, commentAt(draft, target.anchor), chosen);
+    saveDraft(this.key(), withComment(draft, target.anchor, kept));
   }
   keepNote() {
-    if (this.sent || this.round === 0)
-      return;
     const draft = readDraft(this.key());
     if (draft.note === this.note.value())
       return;
@@ -3253,26 +3400,8 @@ class ReviewDialog {
     this.closeComposer(cx);
   }
   address(cx) {
-    this.field.set_value(ADDRESS);
+    this.field.set_value(ADDRESS2);
     this.keepComment(cx, "none");
-  }
-  async postReplies(key, layer) {
-    for (const comment of duePosts(readDraft(key))) {
-      if (!comment.about || !layer)
-        continue;
-      const posted = await postReply(this.request.place, layer, comment.about, comment.body);
-      if (!posted.ok)
-        return posted;
-      saveDraft(key, withPosted(readDraft(key), comment));
-    }
-    return DONE;
-  }
-  async deliver(key, layer, paths) {
-    const posted = await this.postReplies(key, layer);
-    if (!posted.ok) {
-      return fail(`${posted.error}. Nothing went to the thread: send again, or keep that answer for the thread only.`);
-    }
-    return deliver(this.request.sendTo, reviewMessage(readDraft(key), paths, layer));
   }
   removeComment(anchor, cx) {
     saveDraft(this.key(), withoutComment(readDraft(this.key()), anchor));
@@ -3284,8 +3413,26 @@ class ReviewDialog {
     this.handle.focus();
     cx.notify();
   }
+  courier(key) {
+    const { place, sendTo } = this.request;
+    return {
+      read: () => readDraft(key),
+      save: (draft) => saveDraft(key, draft),
+      post: (layer, about, body) => postReply(place, layer, about, body),
+      send: (message) => deliver(sendTo, message)
+    };
+  }
+  clearSent(key) {
+    saveDraft(key, NO_DRAFT);
+    this.sending = NOT_SENT;
+    if (key !== this.key())
+      return;
+    this.target = null;
+    this.field.set_value("");
+    this.note.set_value("");
+  }
   send(cx) {
-    if (this.sending)
+    if (this.sending.kind === "sending")
       return;
     this.keepTyped();
     this.keepNote();
@@ -3293,19 +3440,16 @@ class ReviewDialog {
     const { subject } = this;
     if (isEmpty(readDraft(key)))
       return;
-    const paths = this.changed().map((file) => file.path);
-    this.sending = true;
-    this.error = null;
+    const paths = (contentsOf(this.reading).diff?.files ?? NO_FILES).map((file) => file.path);
+    this.sending = SENDING;
     cx.spawn(async (task) => {
-      const delivered = await settle(() => this.deliver(key, subject, paths));
+      const delivered = await settle(() => sendReview(this.courier(key), subject, paths));
       if (delivered.ok) {
-        this.sent = true;
-        saveDraft(key, NO_DRAFT);
+        this.clearSent(key);
         closeOverlay4(this.overlay);
         return;
       }
-      this.error = delivered.error;
-      this.sending = false;
+      this.sending = key === this.key() ? sendFailed(delivered.error) : NOT_SENT;
       task.notify();
     });
     cx.notify();
@@ -3355,8 +3499,8 @@ function parseRequest(value) {
 }
 
 // src/parts/thread-head.ts
-import { div as div7 } from "gpui-kit";
-import { h_flex as h_flex8, v_flex as v_flex7 } from "gpui-base";
+import { div as div12 } from "gpui-kit";
+import { h_flex as h_flex12, v_flex as v_flex9 } from "gpui-base";
 var BUTTON = ICON_BUTTON.regular.box;
 var GAP = 6;
 var DRAWERS = [
@@ -3406,10 +3550,10 @@ function resolveButton2(colors, thread) {
 }
 function controls(colors, thread, drawer) {
   const groups = [workButtons(colors, thread), drawerButtons(colors, drawer), [resolveButton2(colors, thread)]];
-  return h_flex8().flex_none().gap(10).children(groups.filter((group) => group.length > 0).map((group) => h_flex8().gap(4).children(group)));
+  return h_flex12().flex_none().gap(10).children(groups.filter((group) => group.length > 0).map((group) => h_flex12().gap(4).children(group)));
 }
 function title2(colors, thread) {
-  const name = div7().min_w(0).truncate().font_medium().text_color(colors.foreground).child(thread.title);
+  const name = div12().min_w(0).truncate().font_medium().text_color(colors.foreground).child(thread.title);
   if (!canRename(thread))
     return name;
   return name.id("thread-title").cursor_pointer().tooltip("Rename thread").on_click(() => renameThread(thread));
@@ -3417,7 +3561,7 @@ function title2(colors, thread) {
 function stateLine(colors, thread) {
   const { state, rest } = threadSummary(thread, Date.now());
   const line = toneLine(colors, state, rest).id("thread-state").flex_1().tooltip(joinParts([state, rest]) ?? state);
-  return h_flex8().gap(GAP).child(div7().w(BUTTON).flex_none()).child(markBox()).child(line);
+  return h_flex12().gap(GAP).child(div12().w(BUTTON).flex_none()).child(markBox()).child(line);
 }
 var threadHead = {
   render() {
@@ -3425,24 +3569,24 @@ var threadHead = {
     const panel = readPanel();
     const { snapshot, projects } = readScene();
     const thread = threadAt(snapshot, projects, panel.thread);
-    const name = h_flex8().flex_1().min_w(0).child(thread ? title2(colors, thread) : fitted("This thread has ended.", colors.dim));
-    const first = h_flex8().h(BUTTON).gap(GAP).items_center().child(iconButton(colors, {
+    const name = h_flex12().flex_1().min_w(0).child(thread ? title2(colors, thread) : fitted("This thread has ended.", colors.dim));
+    const first = h_flex12().h(BUTTON).gap(GAP).items_center().child(iconButton(colors, {
       id: "back",
       icon: chromeIcon("chevron-left"),
       tip: "All threads",
       onClick: showThreadList
     })).child(thread ? threadMark(colors, thread) : markBox()).child(name);
-    const bar = v_flex7().size_full().px(8).py(7).gap(2).bg(colors.chrome).text_size(TEXT.title).child(optional(first, thread, (el, open) => el.child(controls(colors, open, panel.drawer))));
+    const bar = v_flex9().size_full().px(8).py(7).gap(2).bg(colors.chrome).text_size(TEXT.title).child(optional(first, thread, (el, open) => el.child(controls(colors, open, panel.drawer))));
     return optional(bar, thread, (el, open) => el.child(stateLine(colors, open)));
   }
 };
 
 // src/parts/thread-panel.ts
-import { div as div8 } from "gpui-kit";
-import { v_flex as v_flex8 } from "gpui-base";
+import { div as div13 } from "gpui-kit";
+import { v_flex as v_flex10 } from "gpui-base";
 import { setAgentOrder } from "herdr";
 var AGE_REFRESH = 60000;
-function emptyText2(shown) {
+function emptyText3(shown) {
   if (!shown)
     return "Pick a project on the left.";
   const lead = leadOf(shown);
@@ -3466,7 +3610,7 @@ class ThreadPanel {
     const groups = groupThreads(shown ? projectThreads(snapshot, shown) : []);
     const threads = groups.flatMap((group) => group.threads);
     this.publishOrder(agentOrder(snapshot.agents, threads));
-    return v_flex8().id("threads").size_full().min_h(0).px(8).pb(8).bg(colors.chrome).text_size(TEXT.title).overflow_y_scrollbar().children(groups.flatMap((group) => this.group(colors, group, now))).when(threads.length === 0, (el) => el.child(div8().px(8).pt(12).text_size(TEXT.label).text_color(colors.muted).child(emptyText2(shown))));
+    return v_flex10().id("threads").size_full().min_h(0).px(8).pb(8).bg(colors.chrome).text_size(TEXT.title).overflow_y_scrollbar().children(groups.flatMap((group) => this.group(colors, group, now))).when(threads.length === 0, (el) => el.child(div13().px(8).pt(12).text_size(TEXT.label).text_color(colors.muted).child(emptyText3(shown))));
   }
   group(colors, group, now) {
     const open = !this.folded.has(group.id);
@@ -3512,10 +3656,10 @@ class ThreadPanel {
 }
 
 // src/parts/top-bar.ts
-import { div as div9 } from "gpui-kit";
+import { div as div14 } from "gpui-kit";
 var topBar = {
   render() {
-    return div9().size_full().bg(readTheme().chrome);
+    return div14().size_full().bg(readTheme().chrome);
   }
 };
 
@@ -3562,7 +3706,7 @@ class Projects extends View {
     this.part = createPart(readGiven(), cx);
   }
   render(cx) {
-    return this.part?.render(cx) ?? div10();
+    return this.part?.render(cx) ?? div15();
   }
   close() {
     this.part?.close?.();

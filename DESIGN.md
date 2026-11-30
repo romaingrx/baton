@@ -66,7 +66,9 @@ of a thread's state and pull requests: when the terminal ends, they are gone.
     (its number, its title and where it stands). The review is of one layer,
     with its own draft, and a layer that is not checked out is read from its
     branch. A pull request of another repository than the folder's is read
-    from GitHub with `gh pr diff`: only what it committed shows.
+    from GitHub with `gh pr diff`: only what it committed shows. A layer
+    picked again shows what was last read of it at once, and is read again
+    behind it.
   - The review gets all it reads when it opens (`src/review/request.ts`): the
     folder and its machine, the branch, the pull requests and the terminal
     that gets the comments. It reads nothing of the thread list. A pull
