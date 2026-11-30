@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { projectsOf } from "../../../src/projects/model/projects";
-import { nextWait, waits } from "../../../src/projects/model/waits";
+import { projectsOf } from "@baton/projects/model/projects";
+import { nextWait, waits } from "@baton/projects/model/waits";
 import { terminal, snapshot } from "../../fixtures/projects";
 
 describe("the sessions that wait on the person", () => {

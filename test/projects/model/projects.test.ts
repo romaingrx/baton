@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { projectEntry } from "../../../src/projects/model/entries";
-import { KIT_VERSION } from "../../../src/projects/model/agent-kit";
+import { projectEntry } from "@baton/projects/model/entries";
+import { KIT_VERSION } from "@baton/projects/model/agent-kit";
 import {
   moveProject,
   nameProblem,
@@ -11,11 +11,11 @@ import {
   shownProject,
   waitingOn,
   type Project,
-} from "../../../src/projects/model/projects";
-import { buildScene } from "../../../src/projects/model/scene";
-import type { Group } from "../../../src/projects/model/status";
-import type { Terminal } from "../../../src/projects/model/terminal";
-import { withRename } from "../../../src/projects/model/views";
+} from "@baton/projects/model/projects";
+import { buildScene } from "@baton/projects/model/scene";
+import type { Group } from "@baton/projects/model/status";
+import type { Terminal } from "@baton/projects/model/terminal";
+import { withRename } from "@baton/projects/model/views";
 import { terminal, snapshot, groupsOf, only } from "../../fixtures/projects";
 
 describe("projects", () => {

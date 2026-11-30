@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { age } from "../../src/kit/time";
+import { age } from "@baton/kit/time";
 
 describe("age", () => {
   test("rounds down to minutes, hours, then days", () => {

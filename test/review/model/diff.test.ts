@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { holdsRepository } from "../../../src/kit/github";
-import { parseRequest } from "../../../src/review/request";
-import { baseRefs, parseBranchDiff, parseDiff, rangeLabel, reviewRange } from "../../../src/review/model/diff";
+import { holdsRepository } from "@baton/kit/github";
+import { parseRequest } from "@baton/review/request";
+import { baseRefs, parseBranchDiff, parseDiff, rangeLabel, reviewRange } from "@baton/review/model/diff";
 import { MODIFIED, ADDED, DELETED, RENAMED, BINARY, LAYER, only } from "../../fixtures/review";
 
 describe("a branch's diff", () => {

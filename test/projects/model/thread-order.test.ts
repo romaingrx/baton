@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentInfo } from "herdr";
-import { GROUPS, isYourMove } from "../../../src/projects/model/status";
-import { agentOrder, groupThreads } from "../../../src/projects/model/thread-order";
-import { threadAge, threadDetail, threadSummary } from "../../../src/projects/model/thread-summary";
-import { projectThreads } from "../../../src/projects/model/threads";
+import { GROUPS, isYourMove } from "@baton/projects/model/status";
+import { agentOrder, groupThreads } from "@baton/projects/model/thread-order";
+import { threadAge, threadDetail, threadSummary } from "@baton/projects/model/thread-summary";
+import { projectThreads } from "@baton/projects/model/threads";
 import { terminal, pull, snapshot, only } from "../../fixtures/projects";
 
 describe("the thread list", () => {

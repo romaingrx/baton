@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { KIT_VERSION, staleMachines } from "../../../src/projects/model/agent-kit";
-import type { Terminal } from "../../../src/projects/model/terminal";
-import { threadDetail } from "../../../src/projects/model/thread-summary";
-import { projectThreads } from "../../../src/projects/model/threads";
+import { KIT_VERSION, staleMachines } from "@baton/projects/model/agent-kit";
+import type { Terminal } from "@baton/projects/model/terminal";
+import { threadDetail } from "@baton/projects/model/thread-summary";
+import { projectThreads } from "@baton/projects/model/threads";
 import { terminal, snapshot, only } from "../../fixtures/projects";
 
 describe("the kit of a thread's session", () => {

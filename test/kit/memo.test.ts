@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { remember } from "../../src/kit/memo";
+import { remember } from "@baton/kit/memo";
 
 describe("a remembered value", () => {
   test("is computed again only when a part of its key changed", () => {

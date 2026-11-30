@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { parseTerminal } from "../../../src/projects/model/terminal";
+import { parseTerminal } from "@baton/projects/model/terminal";
 
 describe("parseTerminal", () => {
   test("reads the labels and the report of a live terminal", () => {

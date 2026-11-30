@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { projectEntry } from "../../../src/projects/model/entries";
-import { placeOf } from "../../../src/kit/github";
-import { reviewOf } from "../../../src/projects/model/review-of";
-import { afterAnswer, ASK_AGAIN_AFTER, isDue, pullAnswer, pullAsks } from "../../../src/projects/model/pull-asks";
+import { projectEntry } from "@baton/projects/model/entries";
+import { placeOf } from "@baton/kit/github";
+import { reviewOf } from "@baton/projects/model/review-of";
+import { afterAnswer, ASK_AGAIN_AFTER, isDue, pullAnswer, pullAsks } from "@baton/projects/model/pull-asks";
 import {
   leadPull,
   MAX_DECLARED,
@@ -17,12 +17,12 @@ import {
   stackOf,
   stageLabel,
   type Pull,
-} from "../../../src/projects/model/pulls";
-import { fail, ok } from "../../../src/kit/result";
-import { groupOf } from "../../../src/projects/model/status";
-import { parseTerminal } from "../../../src/projects/model/terminal";
-import { groupThreads } from "../../../src/projects/model/thread-order";
-import { projectThreads } from "../../../src/projects/model/threads";
+} from "@baton/projects/model/pulls";
+import { fail, ok } from "@baton/kit/result";
+import { groupOf } from "@baton/projects/model/status";
+import { parseTerminal } from "@baton/projects/model/terminal";
+import { groupThreads } from "@baton/projects/model/thread-order";
+import { projectThreads } from "@baton/projects/model/threads";
 import { terminal, pull, tab, pane, space, snapshot, groupsOf, only } from "../../fixtures/projects";
 
 describe("a thread's pull request", () => {

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { Card } from "../../../src/review/model/rows";
-import { cardWidth, commentColumns, diffWidth, gutter, rowHeight, type Type } from "../../../src/review/view/metrics";
+import type { Card } from "@baton/review/model/rows";
+import { cardWidth, commentColumns, diffWidth, gutter, rowHeight, type Type } from "@baton/review/view/metrics";
 
 const TYPE: Type = { family: "JetBrains Mono", size: 10, weight: 500, ligatures: false, row: 13, char: 6.4 };
 

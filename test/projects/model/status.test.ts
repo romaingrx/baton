@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { groupOf, mostUrgent, parseReported, parseStatus, withReport } from "../../../src/projects/model/status";
+import { groupOf, mostUrgent, parseReported, parseStatus, withReport } from "@baton/projects/model/status";
 
 describe("status", () => {
   test("an error counts as blocked, an unknown word as no status", () => {

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import type { Anchor } from "../../../src/review/model/draft";
-import { fileRows, reviewFiles } from "../../../src/review/model/rows";
-import { isPickable, targetAt, whereOf } from "../../../src/review/model/target";
+import type { Anchor } from "@baton/review/model/draft";
+import { fileRows, reviewFiles } from "@baton/review/model/rows";
+import { isPickable, targetAt, whereOf } from "@baton/review/model/target";
 import { MODIFIED, only, ABOUT, comment, discussion } from "../../fixtures/review";
 
 describe("the lines a comment is written on", () => {

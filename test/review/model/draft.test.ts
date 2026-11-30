@@ -16,8 +16,8 @@ import {
   withPosted,
   type Span,
   type Draft,
-} from "../../../src/review/model/draft";
-import { aboutOf } from "../../../src/review/model/discussions";
+} from "@baton/review/model/draft";
+import { aboutOf } from "@baton/review/model/discussions";
 import { LAYER, ABOUT, comment } from "../../fixtures/review";
 
 describe("a draft review", () => {

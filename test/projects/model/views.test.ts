@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { parseViews, rememberedThread, withView } from "../../../src/projects/model/views";
+import { parseViews, rememberedThread, withView } from "@baton/projects/model/views";
 
 describe("what each project has open", () => {
   test("a project remembers its thread while that thread is still its own", () => {

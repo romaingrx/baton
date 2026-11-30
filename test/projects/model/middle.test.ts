@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { projectsOf } from "../../../src/projects/model/projects";
-import { middleSession } from "../../../src/projects/model/middle";
+import { projectsOf } from "@baton/projects/model/projects";
+import { middleSession } from "@baton/projects/model/middle";
 import { terminal, tab, pane, space, snapshot } from "../../fixtures/projects";
 
 describe("the header over the middle", () => {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { joinParts } from "../../src/kit/text";
+import { joinParts } from "@baton/kit/text";
 
 describe("the parts of a line", () => {
   test("are joined by a dot, without the ones that are missing", () => {

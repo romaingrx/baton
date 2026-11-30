@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { aboutOf, discussionsAt, parseDiscussions, type Discussion } from "../../../src/review/model/discussions";
+import { aboutOf, discussionsAt, parseDiscussions, type Discussion } from "@baton/review/model/discussions";
 import { ABOUT, discussion } from "../../fixtures/review";
 
 describe("the discussions of a pull request on GitHub", () => {

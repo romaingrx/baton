@@ -13,8 +13,8 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { KIT_VERSION, kitMark, LABELS } from "../../src/projects/model/agent-kit";
-import { MAX_DECLARED } from "../../src/projects/model/pulls";
+import { KIT_VERSION, kitMark, LABELS } from "@baton/projects/model/agent-kit";
+import { MAX_DECLARED } from "@baton/projects/model/pulls";
 
 const AGENT = join(import.meta.dir, "../../mods/projects/agent");
 /** Where the kit is on a machine, under its home. `put.sh` owns the path, and a test checks it. */

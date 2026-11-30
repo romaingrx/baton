@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { apart, grammarOf, tokens } from "../../../src/review/model/syntax";
+import { apart, grammarOf, tokens } from "@baton/review/model/syntax";
 
 /** The pieces of a line of a file, as `kind:text` words; a plain piece is its text alone. */
 function pieces(path: string, line: string): string[] {

@@ -299,7 +299,8 @@ bun run reload    # install.sh --reload: make Herdr load the mods again
   the test of `src/review/model/draft.ts` is `test/review/model/draft.test.ts`.
   `test/fixtures` holds what tests share, and `test/scripts` the tests of the
   kit's scripts, of `install.sh` and of `update.sh`.
-- A step that can fail for a reason that is not a bug (a program is not
+  A test imports the code it tests as `@baton/<path>`, for `src/<path>`: the
+  alias is in `tsconfig.json`, and Bun reads it there.- A step that can fail for a reason that is not a bug (a program is not
   installed, a machine is away, GitHub refuses) returns a `Result`
   (`src/kit/result.ts`), and the caller decides once what the person sees.
 - `src/kit/host.ts` is the boundary: it runs programs, `hc` and the app

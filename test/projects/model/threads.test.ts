@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { projectFootprint } from "../../../src/projects/model/footprint";
-import { projectHome, projectThreads, threadAt, type Thread } from "../../../src/projects/model/threads";
+import { projectFootprint } from "@baton/projects/model/footprint";
+import { projectHome, projectThreads, threadAt, type Thread } from "@baton/projects/model/threads";
 import { terminal, tab, pane, space, snapshot, only } from "../../fixtures/projects";
 
 function byTitle(threads: Thread[], title: string): Thread {

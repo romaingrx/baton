@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { buildScene, usualFolder } from "../../../src/projects/model/scene";
+import { buildScene, usualFolder } from "@baton/projects/model/scene";
 import { terminal, tab, pane, space, snapshot } from "../../fixtures/projects";
 
 describe("scene", () => {

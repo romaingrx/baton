@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { parseJson } from "../../src/kit/parse";
-import { ok } from "../../src/kit/result";
+import { parseJson } from "@baton/kit/parse";
+import { ok } from "@baton/kit/result";
 
 describe("the JSON a program printed", () => {
   test("is read, with its fields still to be checked", () => {

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import installed from "../../../layouts/projects.json";
 import shipped from "../../../mods/projects/layout.json";
-import { findNode, withThread, type LayoutNode } from "../../../src/projects/model/layout-tree";
+import { findNode, withThread, type LayoutNode } from "@baton/projects/model/layout-tree";
 
 describe("withThread", () => {
   const base: LayoutNode = {

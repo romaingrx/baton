@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { ReviewFile } from "../../../src/review/model/rows";
-import { fileTree, filterFiles, inTreeOrder } from "../../../src/review/model/tree";
+import type { ReviewFile } from "@baton/review/model/rows";
+import { fileTree, filterFiles, inTreeOrder } from "@baton/review/model/tree";
 import { MODIFIED, only } from "../../fixtures/review";
 
 describe("the tree of a review's files", () => {

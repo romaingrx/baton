@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { fail, ok, type Outcome } from "../../../src/kit/result";
-import type { BranchDiff } from "../../../src/review/model/diff";
-import type { Discussion } from "../../../src/review/model/discussions";
+import { fail, ok, type Outcome } from "@baton/kit/result";
+import type { BranchDiff } from "@baton/review/model/diff";
+import type { Discussion } from "@baton/review/model/discussions";
 import {
   NO_DRAFT,
   withComment,
@@ -10,8 +10,8 @@ import {
   type Comment,
   type Draft,
   type Span,
-} from "../../../src/review/model/draft";
-import type { Layer } from "../../../src/review/request";
+} from "@baton/review/model/draft";
+import type { Layer } from "@baton/review/request";
 import {
   answerOf,
   composerButtons,
@@ -42,7 +42,7 @@ import {
   type Contents,
   type Courier,
   type ReadState,
-} from "../../../src/review/model/session";
+} from "@baton/review/model/session";
 
 const LAYER: Layer = {
   number: 136,

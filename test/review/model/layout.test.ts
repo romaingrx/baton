@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { fileKey, type ReviewFile, type Row } from "../../../src/review/model/rows";
-import { buildFile, fileAt, listOf, rowToReveal, staleFiles } from "../../../src/review/model/layout";
+import { fileKey, type ReviewFile, type Row } from "@baton/review/model/rows";
+import { buildFile, fileAt, listOf, rowToReveal, staleFiles } from "@baton/review/model/layout";
 import { MODIFIED, BINARY, comment, only } from "../../fixtures/review";
 
 describe("the review's files in one scroll", () => {

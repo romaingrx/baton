@@ -7,7 +7,7 @@ import {
   type About,
   type Anchor,
   type Span,
-} from "../../../src/review/model/draft";
+} from "@baton/review/model/draft";
 import {
   fileRows,
   lineKey,
@@ -22,7 +22,7 @@ import {
   widest,
   wrap,
   type Row,
-} from "../../../src/review/model/rows";
+} from "@baton/review/model/rows";
 import { MODIFIED, RENAMED, BINARY, only, ABOUT, comment, discussion } from "../../fixtures/review";
 
 function texts(rows: readonly Row[]): string[] {

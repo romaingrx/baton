@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { outputOf } from "../../src/kit/exit";
-import { fail, ok } from "../../src/kit/result";
+import { outputOf } from "@baton/kit/exit";
+import { fail, ok } from "@baton/kit/result";
 
 describe("the run of a program", () => {
   const ended = (code: number, stdout: string, stderr: string) => ok({ code, stdout, stderr });

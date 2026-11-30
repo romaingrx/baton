@@ -1,7 +1,7 @@
-import type { Layer } from "../../src/review/request";
-import { parseDiff, type DiffFile } from "../../src/review/model/diff";
-import type { About, Comment } from "../../src/review/model/draft";
-import type { Discussion } from "../../src/review/model/discussions";
+import type { Layer } from "@baton/review/request";
+import { parseDiff, type DiffFile } from "@baton/review/model/diff";
+import type { About, Comment } from "@baton/review/model/draft";
+import type { Discussion } from "@baton/review/model/discussions";
 
 export const MODIFIED = `diff --git a/src/app.ts b/src/app.ts
 index 1111111..2222222 100644

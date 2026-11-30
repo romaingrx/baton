@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { all, attempt, attemptSync, DONE, fail, ok, settle, settleSync, type Result } from "../../src/kit/result";
+import { all, attempt, attemptSync, DONE, fail, ok, settle, settleSync, type Result } from "@baton/kit/result";
 
 describe("a result", () => {
   test("holds a value, or why there is none", () => {

@@ -1,11 +1,11 @@
 import type { PaneInfo, Program, SpaceInfo, TabInfo } from "herdr";
-import { KIT_VERSION } from "../../src/projects/model/agent-kit";
-import { projectsOf, type Project } from "../../src/projects/model/projects";
-import type { Pull, PullStage } from "../../src/projects/model/pulls";
-import type { Group } from "../../src/projects/model/status";
-import { machineOf, type Terminal } from "../../src/projects/model/terminal";
-import type { Snapshot } from "../../src/projects/model/snapshot";
-import { projectThreads } from "../../src/projects/model/threads";
+import { KIT_VERSION } from "@baton/projects/model/agent-kit";
+import { projectsOf, type Project } from "@baton/projects/model/projects";
+import type { Pull, PullStage } from "@baton/projects/model/pulls";
+import type { Group } from "@baton/projects/model/status";
+import { machineOf, type Terminal } from "@baton/projects/model/terminal";
+import type { Snapshot } from "@baton/projects/model/snapshot";
+import { projectThreads } from "@baton/projects/model/threads";
 
 export const CLAUDE: Program = {
   key: "claude",
