@@ -293,10 +293,12 @@ bun run reload    # install.sh --reload: make Herdr load the mods again
     lists and `parts` one file for each part. From `src/review` it imports
     `request.ts` and `open.ts` only.
   - `src/mods`: the entry of each mod: `projects.ts` and `review.ts`.
-  - `src/test`: the fixtures that tests share, and the tests of the kit's
-    scripts, of `install.sh` and of `update.sh`.
   - A `model` folder imports no `herdr` code (its types only), no `gpui`, and
-    no `host`, `view`, `parts` or `ui` module. A test is next to its module.
+    no `host`, `view`, `parts` or `ui` module.
+- The tests are in `test`, outside `src`. Its folders are the ones of `src`:
+  the test of `src/review/model/draft.ts` is `test/review/model/draft.test.ts`.
+  `test/fixtures` holds what tests share, and `test/scripts` the tests of the
+  kit's scripts, of `install.sh` and of `update.sh`.
 - A step that can fail for a reason that is not a bug (a program is not
   installed, a machine is away, GitHub refuses) returns a `Result`
   (`src/kit/result.ts`), and the caller decides once what the person sees.
@@ -315,7 +317,7 @@ bun run reload    # install.sh --reload: make Herdr load the mods again
 - The linter refuses a function with a cyclomatic complexity of more than 10:
   split it by what it does.
 - The scripts of the kit run with the bash 3.2 that macOS ships. Their tests
-  are in `src/test/kit.test.ts`: they run each script in a temporary home with
+  are in `test/scripts/kit.test.ts`: they run each script in a temporary home with
   stand-ins for `claude`, `gh` and `hc`.
 - `preflight.sh` and `install.sh` read a version as the first number in what
   `--version` prints. When there is none, they stop and say that they cannot

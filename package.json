@@ -5,9 +5,9 @@
   "scripts": {
     "types": "./scripts/link-types.sh",
     "typecheck": "bun run types && tsc --noEmit -p . && tsc --noEmit -p tsconfig.test.json",
-    "lint": "oxlint src",
-    "format": "oxfmt src",
-    "format:check": "oxfmt --check src",
+    "lint": "oxlint src test",
+    "format": "oxfmt src test",
+    "format:check": "oxfmt --check src test",
     "test": "bun test --timeout 60000",
     "bundle": "./scripts/bundle.sh",
     "build": "bun run typecheck && bun run lint && bun run format:check && bun run test && bun run bundle",
