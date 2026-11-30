@@ -56,9 +56,11 @@ function claude(help: readonly string[] = HELP, code = 0): string[] {
  * the first bytes of its input when `$HOME/cut-stream` says how many. `ls` gives
  * `$HOME/labelled.json` when the call names a label, else
  * `$HOME/terminals.json`; `get` gives `$HOME/terminal.json`. `run` runs the
- * program and keeps what it printed in `$HOME/started`. `send` writes each of
- * its arguments to `$HOME/sends`, and refuses as many times as
- * `$HOME/refuse-sends` says, as the real one does when the status changed.
+ * program as the terminal `t9` and keeps what it printed in `$HOME/started`.
+ * `send` writes each of its arguments to `$HOME/sends`, and refuses as many
+ * times as `$HOME/refuse-sends` says, as the real one does when the status
+ * changed. A send that it takes prints `$HOME/send-result`: what became of
+ * the message. `read` gives the screen in `$HOME/screen`.
  */
 const HC = [
   "#!/bin/sh",
@@ -78,6 +80,7 @@ const HC = [
   "  fi",
   `  printf '%s${END.replaceAll("\n", "\\n")}' "$@" >>"$HOME/sends"`,
   '  if [ -f "$HOME/send-fails" ]; then echo "typed, then the line dropped" >&2; exit 1; fi',
+  '  cat "$HOME/send-result" 2>/dev/null',
   "  exit 0",
   "fi",
   "command=$1",
@@ -99,8 +102,9 @@ const HC = [
   '    cat "$HOME/$listed.json" 2>/dev/null || echo \'{"terminals":[]}\'',
   "    ;;",
   '  get) cat "$HOME/terminal.json" ;;',
+  '  read) cat "$HOME/screen" ;;',
   "  run)",
-  '    "$@" >"$HOME/started" 2>&1',
+  '    HC_TERMINAL_ID=t9 "$@" >"$HOME/started" 2>&1',
   '    printf \'{"name":"%s","address":"t9"}\\n\' "$name"',
   "    ;;",
   "esac",
@@ -121,13 +125,18 @@ function program(home: string, name: string, lines: readonly string[]): void {
   chmodSync(join(home, "bin", name), 0o755);
 }
 
-/** A home with stand-ins for `claude`, `gh` and `hc`, whose login shell finds them. */
+/**
+ * A home with stand-ins for `claude`, `gh` and `hc`, whose login shell finds
+ * them. Its `uname` says Linux, also where the tests run on a Mac: a test
+ * that needs a Mac makes one (`mac`).
+ */
 function emptyMachine(prefix = "kit-"): string {
   const home = mkdtempSync(join(tmpdir(), prefix));
   homes.push(home);
   program(home, "claude", claude());
   program(home, "gh", ["#!/bin/sh"]);
   program(home, "hc", HC);
+  program(home, "uname", ["#!/bin/sh", "echo Linux"]);
   write(join(home, ".profile"), "PATH=$HOME/bin:$PATH\n");
   return home;
 }
@@ -157,13 +166,22 @@ function environment(home: string, path = process.env.PATH ?? ""): Record<string
 
 /** Runs a command on a machine. Its programs come first on the `PATH`, then those of `path`. */
 function runIn(home: string, command: string[], path?: string): Ran {
-  const done = Bun.spawnSync(command, { env: environment(home, path) });
+  return ranWith(command, environment(home, path));
+}
+
+function ranWith(command: string[], env: Record<string, string>): Ran {
+  const done = Bun.spawnSync(command, { env });
   return { code: done.exitCode, out: done.stdout.toString(), err: done.stderr.toString() };
 }
 
 /** Runs a script of the kit that the machine has. */
 function kit(home: string, script: string, ...args: string[]): Ran {
   return runIn(home, [join(home, KIT, script), ...args]);
+}
+
+/** Runs a script of the kit as a program of the terminal `address` does: `hc` names the terminal for it. */
+function kitInTerminal(home: string, address: string, script: string, ...args: string[]): Ran {
+  return ranWith([join(home, KIT, script), ...args], { ...environment(home), HC_TERMINAL_ID: address });
 }
 
 /** Runs the checks before the start of a thread of `web`, as `start.sh` does. */
@@ -747,6 +765,54 @@ describe("tell.sh", () => {
     expect(sent(home)).toEqual(["send", "--if", "working", "--", "t2", "go on"]);
   });
 
+  /** What `hc send` prints for a message it typed: whether the session started on it within a few seconds. */
+  const typed = (started: boolean | null) => `${JSON.stringify({ started, status: "done", turn: 4 })}\n`;
+
+  const NOT_TAKEN = (address: string) =>
+    `tell: the message to ${address} is typed, but the session did not start on it: something on its ` +
+    "screen took the keys, such as a dialog. Send it again only after the person closed that. The screen now:\n";
+
+  test.each([
+    [true, "started on it"],
+    [null, "reports no status, so that hc cannot tell"],
+  ])("has no complaint when hc says %p: the session %s", (started) => {
+    const home = sessions();
+    write(join(home, "send-result"), typed(started));
+    expect(kit(home, "tell.sh", "t6", "go on")).toEqual({ code: 0, out: "", err: "" });
+  });
+
+  test("fails with the screen of a session that did not start on the message, and sends it once", () => {
+    const home = sessions();
+    write(join(home, "send-result"), `warning: an old setting\n${typed(false)}`);
+    const dialog = ["  Teach auto mode about your environment?", "  ❯ 1. Yes", "    2. Not now"];
+    write(join(home, "screen"), ["", "────────", dialog[0], "", dialog[1], dialog[2], "   ", ""].join("\n"));
+    expect(kit(home, "tell.sh", "t6", "go on")).toEqual({
+      code: 1,
+      out: "",
+      err: `${NOT_TAKEN("t6")}${dialog.join("\n")}\n`,
+    });
+    expect(sent(home)).toEqual(["send", "--", "t6", "go on"]);
+    expect(hcCalls(home).at(-1)).toBe("read t6");
+  });
+
+  test("gives the last 15 lines of a long screen", () => {
+    const home = sessions();
+    write(join(home, "send-result"), typed(false));
+    const lines = Array.from({ length: 20 }, (_, index) => `line ${index + 1}`);
+    write(join(home, "screen"), `${lines.join("\n")}\n`);
+    expect(kit(home, "tell.sh", "t6", "go on").err).toBe(`${NOT_TAKEN("t6")}${lines.slice(-15).join("\n")}\n`);
+  });
+
+  test("fails all the same when hc cannot read the screen", () => {
+    const home = sessions();
+    write(join(home, "send-result"), typed(false));
+    expect(kit(home, "tell.sh", "t6", "go on")).toEqual({
+      code: 1,
+      out: "",
+      err: `${NOT_TAKEN("t6")}(hc cannot read the screen)\n`,
+    });
+  });
+
   test("does not take a failed look for a session without Claude", () => {
     const home = sessions();
     write(join(home, "ls-fails"), "");
@@ -809,10 +875,7 @@ describe("report.sh", () => {
   }
 
   function report(home: string): Ran {
-    const done = Bun.spawnSync([join(home, KIT, "report.sh"), "done", join(home, "REPORT.md")], {
-      env: { ...environment(home), HC_TERMINAL_ID: "t7" },
-    });
-    return { code: done.exitCode, out: done.stdout.toString(), err: done.stderr.toString() };
+    return kitInTerminal(home, "t7", "report.sh", "done", join(home, "REPORT.md"));
   }
 
   test("saves the report on the thread's terminal and wakes the orchestrator", () => {
@@ -846,7 +909,7 @@ describe("launch.sh", () => {
   /** Starts a session whose first message is `brief`. */
   function launch(home: string, brief: string, ...args: string[]): Ran {
     write(join(home, ".claude/briefs/web-fix.md"), brief);
-    return kit(home, "launch.sh", ...args);
+    return kitInTerminal(home, "t9", "launch.sh", ...args);
   }
 
   /** The arguments Claude got for a session that started with no complaint. */
@@ -866,7 +929,7 @@ describe("launch.sh", () => {
 
   test("does not start Claude when the first message is missing", () => {
     const home = machine();
-    const ran = kit(home, "launch.sh", "thread", "web-fix");
+    const ran = kitInTerminal(home, "t9", "launch.sh", "thread", "web-fix");
     expect(ran.code).not.toBe(0);
     expect(ran.out).toBe("");
     expect(ran.err).toContain(".claude/briefs/web-fix.md");
@@ -932,6 +995,195 @@ describe("launch.sh", () => {
       "--permission-mode",
       "auto",
     ]);
+  });
+
+  test("starts awake.sh for the session's terminal and the process of Claude, and does not wait for it", () => {
+    const home = machine();
+    // Each stand-in waits for the other one: a launch.sh that waited for awake.sh would never start Claude.
+    // The file keeps the mode of the script it replaces.
+    write(
+      join(home, KIT, "awake.sh"),
+      '#!/bin/sh\necho "$*" >"$HOME/awake"\nuntil [ -e "$HOME/claude-started" ]; do sleep 0.05; done\n',
+    );
+    program(home, "claude", [
+      "#!/bin/sh",
+      'until [ -s "$HOME/awake" ]; do sleep 0.05; done',
+      'touch "$HOME/claude-started"',
+      "echo $$",
+    ]);
+    const ran = launch(home, "go", "thread", "web-fix");
+    expect(ran.err).toBe("");
+    expect(readFileSync(join(home, "awake"), "utf8")).toBe(`t9 ${ran.out}`);
+  });
+});
+
+describe("awake.sh", () => {
+  const event = (type: string, data: object) =>
+    JSON.stringify({ jsonrpc: "2.0", method: "event", params: { data, seq: 2, terminal: "t7", type } });
+  const statusOf = (state: string | null) => (state === null ? null : { app: "claude-code", state });
+  /** The first line of `hc events`: the terminal as it is. */
+  const terminal = (state: string | null) =>
+    JSON.stringify({ channel: null, seq: 1, terminals: [{ address: "t7", status: statusOf(state) }] });
+  /** A line of `hc events` for a new status. */
+  const status = (state: string | null) => event("status", { reported: true, status: statusOf(state) });
+  /** A line of `hc events` that is no change of the status. */
+  const TURN = event("turn", { state: "done", turn: 4 });
+  /** The line that `hc events` writes every 15 seconds. */
+  const HEARTBEAT = JSON.stringify({ jsonrpc: "2.0", method: "heartbeat", params: { seq: 3 } });
+
+  /** Where `hc events` gives no more lines until `caffeinate` wrote this many: awake.sh then acted on the lines before. */
+  const holds = (lines: number) => `holds ${lines}`;
+  /** Where `hc events` ends, as when its core starts again. The next `hc events` gives the lines after this one. */
+  const HC_ENDS = "hc ends";
+  /** Where the terminal closes: awake.sh gets the signal of it, and `hc events` runs on until it is ended. */
+  const TERMINAL_CLOSES = "terminal closes";
+  /** Where Claude ends. Each list of lines ends with it, and with one more line for awake.sh to see it by. */
+  const CLAUDE_ENDS = "claude ends";
+
+  /**
+   * A stand-in for `hc` that knows `events` alone: it gives the lines of
+   * `$HOME/changes`, and does what the lines above say. It writes each call
+   * to `$HOME/hc-calls`, and `$HOME/events-ended` when it is ended.
+   */
+  const HC_EVENTS = [
+    "#!/bin/sh",
+    'echo "$*" >>"$HOME/hc-calls"',
+    "trap 'touch \"$HOME/events-ended\"; exit 0' TERM",
+    "while read -r line; do",
+    "  case $line in",
+    '    "holds "*) until [ "$(cat "$HOME/held" 2>/dev/null | wc -l)" -ge "${line#holds }" ]; do sleep 0.05; done ;;',
+    `    "${HC_ENDS}") cat >"$HOME/changes.rest"; mv "$HOME/changes.rest" "$HOME/changes"; exit 0 ;;`,
+    `    "${TERMINAL_CLOSES}") kill -HUP "$PPID"; while :; do sleep 0.05; done ;;`,
+    `    "${CLAUDE_ENDS}")`,
+    '      claude=$(cat "$HOME/claude")',
+    '      kill "$claude"',
+    '      while kill -0 "$claude" 2>/dev/null; do sleep 0.05; done',
+    "      ;;",
+    '    *) echo "$line" ;;',
+    "  esac",
+    'done <"$HOME/changes"',
+  ];
+
+  const sessions: number[] = [];
+  afterEach(() => {
+    for (const claude of sessions.splice(0)) {
+      try {
+        process.kill(claude);
+      } catch {
+        // It ended in the test.
+      }
+    }
+  });
+
+  /**
+   * A Mac with a session at the terminal `t7`, where `hc events` gives these
+   * lines and Claude then ends. Its process is in `$HOME/claude`.
+   * - `caffeinate` writes a line to `$HOME/held` when it starts, and one when it is ended.
+   * - `sleep 15`, the wait of awake.sh before it asks `hc` again, takes no time and is written to `$HOME/waits`.
+   */
+  function mac(...changes: string[]): string {
+    const home = machine();
+    program(home, "uname", ["#!/bin/sh", "echo Darwin"]);
+    program(home, "hc", HC_EVENTS);
+    program(home, "caffeinate", [
+      "#!/bin/sh",
+      "trap 'echo released >>\"$HOME/held\"; exit 0' TERM",
+      'echo "held $*" >>"$HOME/held"',
+      "while :; do sleep 0.05; done",
+    ]);
+    program(home, "sleep", [
+      "#!/bin/sh",
+      'if [ "$1" = 15 ]; then echo "$1" >>"$HOME/waits"; exit 0; fi',
+      'exec /bin/sleep "$@"',
+    ]);
+    // No child of the tests: a process that ended would stay, for `kill -0`, until the tests look at it.
+    const started = Bun.spawnSync(["sh", "-c", "sleep 60 >/dev/null 2>&1 & echo $!"]);
+    const claude = Number(started.stdout.toString());
+    sessions.push(claude);
+    write(join(home, "claude"), `${claude}\n`);
+    write(join(home, "changes"), [...changes, CLAUDE_ENDS, HEARTBEAT].map((change) => `${change}\n`).join(""));
+    mkdirSync(join(home, "tmp"));
+    return home;
+  }
+
+  function lines(home: string, file: string): string[] {
+    const path = join(home, file);
+    return existsSync(path) ? readFileSync(path, "utf8").trimEnd().split("\n") : [];
+  }
+
+  /** The process of Claude on a Mac. */
+  const claudeOf = (home: string) => Number(readFileSync(join(home, "claude"), "utf8"));
+
+  /** Runs awake.sh for the session of a Mac, or for one whose Claude has the process `claude`. */
+  function awake(home: string, claude = claudeOf(home)): Ran {
+    const env = { ...environment(home), TMPDIR: join(home, "tmp") };
+    return ranWith([join(home, KIT, "awake.sh"), "t7", String(claude)], env);
+  }
+
+  /** What `caffeinate` wrote for one hold of the Mac, from its start to its end. */
+  const hold = (home: string) => [`held -i -w ${claudeOf(home)}`, "released"];
+
+  test("holds the Mac with one caffeinate from the start of the work to its end", () => {
+    const working = [status("working"), holds(1), TURN, HEARTBEAT, status("working")];
+    const home = mac(terminal("idle"), ...working, status("done"), TURN);
+    expect(awake(home)).toEqual({ code: 0, out: "", err: "" });
+    expect(lines(home, "held")).toEqual(hold(home));
+    expect(lines(home, "hc-calls")).toEqual(["events --terminal t7 --json"]);
+  });
+
+  test.each([["done"], ["idle"], ["blocked"], ["error"], [null]])(
+    "holds a session that is at work already, until its status is %p",
+    (state) => {
+      const home = mac(terminal("working"), holds(1), status(state), status("working"), holds(3));
+      expect(awake(home).code).toBe(0);
+      expect(lines(home, "held")).toEqual([...hold(home), ...hold(home)]);
+    },
+  );
+
+  test("passes over a line that is no JSON, or that has no status as hc gives it", () => {
+    const odd = ["no JSON", '{"params":"x"}', event("status", { status: "odd" }), "[1]"];
+    const home = mac(terminal("working"), holds(1), ...odd, status("idle"), status("working"), holds(3));
+    expect(awake(home)).toEqual({ code: 0, out: "", err: "" });
+    expect(lines(home, "held")).toEqual([...hold(home), ...hold(home)]);
+  });
+
+  test("ends with Claude, and leaves nothing behind", () => {
+    const home = mac(terminal("working"), holds(1));
+    expect(awake(home)).toEqual({ code: 0, out: "", err: "" });
+    expect(lines(home, "held")).toEqual(hold(home));
+    expect(readdirSync(join(home, "tmp"))).toEqual([]);
+  });
+
+  test("holds nothing once hc ended its lines, and asks hc again after a wait", () => {
+    const home = mac(terminal("working"), holds(1), HC_ENDS, terminal("working"), holds(3));
+    expect(awake(home)).toEqual({ code: 0, out: "", err: "" });
+    expect(lines(home, "held")).toEqual([...hold(home), ...hold(home)]);
+    expect(lines(home, "hc-calls")).toEqual(["events --terminal t7 --json", "events --terminal t7 --json"]);
+    expect(lines(home, "waits")).toEqual(["15"]);
+  });
+
+  test("leaves when the terminal closes: it ends the hold and the hc that still runs", () => {
+    const home = mac(terminal("working"), holds(1), TERMINAL_CLOSES);
+    awake(home);
+    expect(lines(home, "held")).toEqual(hold(home));
+    expect(existsSync(join(home, "events-ended"))).toBe(true);
+    expect(readdirSync(join(home, "tmp"))).toEqual([]);
+  });
+
+  test("does nothing for a session whose Claude ended", () => {
+    const home = mac(terminal("working"));
+    const ended = Bun.spawnSync(["true"]).pid;
+    expect(awake(home, ended)).toEqual({ code: 0, out: "", err: "" });
+    expect(lines(home, "held")).toEqual([]);
+    expect(lines(home, "hc-calls")).toEqual([]);
+  });
+
+  test("does nothing on a system that is no Mac", () => {
+    const home = mac(terminal("working"));
+    program(home, "uname", ["#!/bin/sh", "echo Linux"]);
+    expect(awake(home)).toEqual({ code: 0, out: "", err: "" });
+    expect(lines(home, "held")).toEqual([]);
+    expect(lines(home, "hc-calls")).toEqual([]);
   });
 });
 

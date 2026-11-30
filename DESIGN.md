@@ -259,6 +259,22 @@ field. Its components need a browser's DOM, so no code of it is in the bundle.
 - `launch.sh` gives Claude the role file, then each file of the person's
   `~/.config/baton/<role>.d`. It replaces `<kit>` in all of them with the real
   path of the kit, so no role file holds that path.
+- `launch.sh` starts `awake.sh` beside Claude. On a Mac it holds one
+  `caffeinate -i` for as long as the session has the status `working`, and
+  none while it rests. It reads the status from the lines of `hc events`.
+  `hc` writes one every 15 seconds when nothing changes: `awake.sh` starts no
+  program for it.
+  - Claude Code (2.1.327) keeps the Mac awake itself, with a `caffeinate`
+    that it replaces every four minutes. For the second between two of them
+    nothing holds the Mac. A Mac on battery that the person left for longer
+    than its sleep time starts its sleep in that second, and each session on
+    it stops with "Your computer went to sleep mid-response".
+  - It ends with the terminal, and at the first line of `hc` after the end
+    of Claude.
+  - `hc events` ends when the core of `hc` starts again, as after an update,
+    and the sessions run on. `awake.sh` then holds nothing, and asks `hc`
+    again after 15 seconds.
+  - A closed lid sends the Mac to sleep all the same.
 - `tell.sh` writes a message to a session, for the orchestrator, for a
   thread's report and for the mod. It refuses a terminal where no Claude runs:
   a kept terminal is a shell after its Claude ended, and a message typed there
@@ -273,6 +289,15 @@ field. Its components need a browser's DOM, so no code of it is in the bundle.
     is the session a message most often goes to. For it, and for one that
     stopped on an error, the look before the send is the only guard: that
     minute stays open. A condition `done` in `hc` would close it.
+  - `hc` refuses to type into a dialog that it sees, but it does not see each
+    dialog of Claude Code (2.1.327: "Teach auto mode about your environment?",
+    `/help`, `/model`). Such a dialog takes the keys, and the message is lost.
+    `hc send` waits a few seconds and says if the session started on the
+    message (`started`). When it did not, `tell.sh` fails with the last lines
+    of the session's screen. It cannot take the keys back: the Enter of the
+    message can have answered the dialog.
+  - A session at work has started already: for it, `tell.sh` cannot say that
+    a dialog took a message.
 - Three guards keep a session from an approval that is not the person's.
   - `hc` puts a message from another terminal inside `<hc from="…">` tags,
     and `thread.md` names them. A person who set `notes = false` in the

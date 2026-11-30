@@ -32,6 +32,12 @@ for argument in ${session_args[@]+"${session_args[@]}"}; do
   fi
 done
 
+# awake.sh keeps a Mac awake while the session is at work. The process of
+# this script is the one of Claude, which takes its place further down. The
+# shell that starts awake.sh ends at once: Claude then has no child that it
+# did not start. awake.sh writes nothing to the terminal.
+("$kit/awake.sh" "$HC_TERMINAL_ID" $$ </dev/null >/dev/null 2>&1 &)
+
 instructions=$(<"$kit/$role.md")
 # What the person added for this role on this machine comes last, a file for
 # each concern, in the order of their names.

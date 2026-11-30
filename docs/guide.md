@@ -56,6 +56,10 @@ The kit does not look at more than that:
 
 The mod is tested on macOS. The scripts run with the bash 3.2 that macOS ships.
 
+On a Mac, a session that is at work keeps the Mac awake. A session that rests
+does not. A closed lid sends the Mac to sleep all the same, and the turn of
+each session on it stops then.
+
 No remote machine is necessary. All the sessions of a project talk through
 Herdr's own `hc`: labels on a terminal, and `hc send`. A project can also run on
 another machine that your Herdr knows (`hc machine ls`). Then the sessions keep
