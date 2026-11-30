@@ -1,5 +1,5 @@
 import { settings } from "herdr";
-import { text } from "../../parse";
+import { text } from "../../kit/parse";
 import type { Type } from "./metrics";
 
 const FALLBACK_FONT = "JetBrains Mono";

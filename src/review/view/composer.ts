@@ -1,6 +1,6 @@
 import { div, type Element } from "gpui-kit";
 import { h_flex, Textarea, v_flex, type TextareaState } from "gpui-base";
-import { buttonRow, fieldFace, type TextButton, type Theme } from "../../ui";
+import { buttonRow, fieldFace, type TextButton, type Theme } from "../../ui/ui";
 import type { Type } from "./metrics";
 
 export interface Composer {

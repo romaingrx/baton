@@ -1,8 +1,8 @@
 import { div, svg, type Color, type Context, type Element } from "gpui-kit";
 import { h_flex, Input, v_flex, type InputState } from "gpui-base";
-import { chromeIcon, countPill, type Handler, type Theme } from "../../ui";
-import type { ReviewFile } from "../rows";
-import type { TreeRow } from "../tree";
+import { chromeIcon, countPill, type Handler, type Theme } from "../../ui/ui";
+import type { ReviewFile } from "../model/rows";
+import type { TreeRow } from "../model/tree";
 import { counts } from "./counts";
 
 type FolderRow = Extract<TreeRow, { kind: "folder" }>;

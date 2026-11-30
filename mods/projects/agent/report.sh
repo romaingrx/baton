@@ -19,7 +19,7 @@ EOF
 }
 
 # A pull request's URL as `gh pr create` prints it; what follows the number (/files, a query) is cut off.
-# The mod reads the label with the same form and the same limit (src/pulls.ts).
+# The mod reads the label with the same form and the same limit (src/projects/model/pulls.ts).
 pull_url='^(https://[^/[:space:]]+/[^/[:space:]]+/[^/[:space:]]+/pull/[0-9]+)([/?#].*)?$'
 max_pulls=8
 

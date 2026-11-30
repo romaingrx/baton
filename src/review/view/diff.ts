@@ -1,9 +1,9 @@
 import { div, type Color, type Context, type Element } from "gpui-kit";
 import { h_flex, Scrollbar, v_flex, v_virtual_list, type VirtualListScrollHandle } from "gpui-base";
-import { optional, type Handler, type Theme } from "../../ui";
-import type { DiffFile, DiffLine } from "../diff";
-import type { Card, LineRow, Row } from "../rows";
-import { apart, grammarOf, tokens, type Token, type TokenKind } from "../syntax";
+import { optional, type Handler, type Theme } from "../../ui/ui";
+import type { DiffFile, DiffLine } from "../model/diff";
+import type { Card, LineRow, Row } from "../model/rows";
+import { apart, grammarOf, tokens, type Token, type TokenKind } from "../model/syntax";
 import { counts } from "./counts";
 import {
   cardWidth,

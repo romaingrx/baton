@@ -1,8 +1,8 @@
 import { div, svg, type Context, type Element } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { MOD } from "../../mod";
-import { chromeIcon, iconButton, optional, spinner, tabFace, type Handler, type Theme } from "../../ui";
-import type { DiffFile } from "../diff";
+import { MOD } from "../../kit/mod";
+import { chromeIcon, iconButton, optional, spinner, tabFace, type Handler, type Theme } from "../../ui/ui";
+import type { DiffFile } from "../model/diff";
 import type { Layer } from "../request";
 import { counts } from "./counts";
 

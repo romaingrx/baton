@@ -1,4 +1,4 @@
-import type { Row } from "../rows";
+import type { Row } from "../model/rows";
 
 /** The type the diff is set in: the terminals' font, and the room one character and one row take. */
 export interface Type {

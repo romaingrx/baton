@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { Card } from "../rows";
+import type { Card } from "../model/rows";
 import { cardWidth, commentColumns, diffWidth, gutter, rowHeight, type Type } from "./metrics";
 
 const TYPE: Type = { family: "JetBrains Mono", size: 10, weight: 500, ligatures: false, row: 13, char: 6.4 };

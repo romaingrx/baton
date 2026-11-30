@@ -1,5 +1,5 @@
 import { div, type Color, type Element } from "gpui-kit";
-import type { Theme } from "../../ui";
+import type { Theme } from "../../ui/ui";
 
 /** How many lines were added and removed, each in its color. A count of none is left out. */
 export function counts(colors: Theme, added: number, removed: number): Element[] {
