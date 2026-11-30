@@ -1,3 +1,5 @@
+import { MOD } from "./mod";
+
 /** A node of a layout file, with the fields this mod reads or sets. */
 export interface LayoutNode {
   readonly id?: string;
@@ -7,18 +9,6 @@ export interface LayoutNode {
   readonly content?: { readonly terminal?: string; readonly [field: string]: unknown };
   readonly children?: readonly LayoutNode[];
   readonly [field: string]: unknown;
-}
-
-/**
- * How deep an argument of an app command may nest when a mod sends it: Herdr
- * refuses more. `layout.set` takes the whole tree, so the tree must stay flat.
- */
-export const HOST_NESTING_LIMIT = 16;
-
-/** How many objects and arrays lie on the deepest path of a value. */
-export function nesting(value: unknown): number {
-  if (typeof value !== "object" || value === null) return 0;
-  return 1 + Math.max(0, ...Object.values(value).map(nesting));
 }
 
 export const PANEL = "panel";
@@ -51,7 +41,7 @@ function threadView(terminal: string): LayoutNode {
         id: "thread-head",
         type: "block",
         size: { px: THREAD_HEAD_HEIGHT },
-        content: { mod: "projects", props: { part: "thread-head" } },
+        content: { mod: MOD, props: { part: "thread-head" } },
       },
       { id: THREAD_TERMINAL, type: "block", size: { weight: 3 }, content: { terminal } },
       {

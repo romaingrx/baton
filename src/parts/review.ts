@@ -110,9 +110,11 @@ export class ReviewDialog implements Part {
   private diff: BranchDiff | null = null;
   /** The open discussions of that pull request on GitHub. */
   private discussions: readonly Discussion[] = [];
-  /** Set once the branch was asked for. The app can show the review before it knows the thread. */
-  private asked = false;
-  /** Counts the reads. An answer to a read that is not the last one is dropped. */
+  /**
+   * Counts the reads: none before the branch was asked for, as the app can
+   * show the review before it knows the thread. An answer to a read that is
+   * not the last one is dropped.
+   */
   private round = 0;
   private loading = false;
   /** Why the branch could not be read, or the review not sent. */
@@ -156,7 +158,7 @@ export class ReviewDialog implements Part {
     const colors = readTheme();
     const type = readType();
     const thread = this.find();
-    if (thread && !this.asked) this.load(cx);
+    if (thread && this.round === 0) this.load(cx);
     const draft = readDraft(this.key());
     const files = reviewFiles(this.changed(), draft.comments, this.discussions);
     const drawn = this.draw(inTreeOrder(files), type, cx);
@@ -360,7 +362,7 @@ export class ReviewDialog implements Part {
   }
 
   private sendButton(thread: Thread | undefined, draft: Draft): TextButton {
-    const empty = draft.comments.length === 0 && this.note.value().trim() === "";
+    const empty = isEmpty(withNote(draft, this.note.value()));
     return {
       id: "review-send",
       label: this.sendLabel(draft),
@@ -443,7 +445,6 @@ export class ReviewDialog implements Part {
     const range = reviewRange(subject, thread.checkout?.branch ?? "");
     const round = ++this.round;
     const latest = (): boolean => this.round === round;
-    this.asked = true;
     this.loading = true;
     this.error = null;
     cx.spawn(async (task) => {
@@ -564,7 +565,7 @@ export class ReviewDialog implements Part {
 
   private keepNote(): void {
     // Before the first read, the field does not hold the draft's note yet.
-    if (this.sent || !this.asked) return;
+    if (this.sent || this.round === 0) return;
     const draft = readDraft(this.key());
     if (draft.note === this.note.value()) return;
     saveDraft(this.key(), withNote(draft, this.note.value()));

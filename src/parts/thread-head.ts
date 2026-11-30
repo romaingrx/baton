@@ -1,8 +1,8 @@
 import { div, type Element } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { canRename, openLink, openReview, renameThread, setResolved } from "../actions";
+import { canRename, openReview, renameThread, setResolved } from "../actions";
 import type { Drawer } from "../layout-tree";
-import { showThreadList } from "../navigation";
+import { reportView, showThreadList } from "../navigation";
 import { readPanel, toggleDrawer } from "../panel";
 import { leadPull } from "../pulls";
 import { threadMark } from "../rows";
@@ -43,7 +43,7 @@ function drawerButtons(colors: Theme, shown: string | null): Element[] {
       icon: drawer.icon,
       tip: drawer.tip,
       active: shown === drawer.id,
-      onClick: () => toggleDrawer(drawer.id),
+      onClick: () => reportView(toggleDrawer(drawer.id)),
     }),
   );
 }
@@ -65,7 +65,7 @@ function workButtons(colors: Theme, thread: Thread): Element[] {
           id: "pull-request",
           label: `#${pull.number}`,
           tip: `Open pull request #${pull.number} in the browser`,
-          onClick: () => openLink(pull.url),
+          onClick: (cx) => cx.open_url(pull.url),
         }),
       ]
     : [];

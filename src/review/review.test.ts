@@ -140,7 +140,10 @@ describe("a branch's diff", () => {
       added: 3,
       removed: 2,
     });
-    expect(file.hunks.map((hunk) => hunk.header)).toEqual(["@@ -1,4 +1,5 @@ export function app() {", "@@ -20 +21 @@"]);
+    expect(file.hunks.map((hunk) => hunk.now)).toEqual([
+      { start: 1, size: 5 },
+      { start: 21, size: 1 },
+    ]);
     expect(file.hunks[0]?.lines).toEqual([
       { sign: " ", old: 1, now: 1, text: "const a = 1;" },
       { sign: "-", old: 2, now: null, text: "const b = 2;" },
@@ -566,12 +569,10 @@ describe("the rows of a file", () => {
   });
 
   test("say how many lines the branch did not change lie over a hunk", () => {
-    const hunk = (header: string) => ({ header, lines: [] });
+    const hunk = (start: number, size: number) => ({ now: { start, size }, lines: [] });
     expect(unchangedBefore(file.hunks)).toEqual([0, 15]);
-    expect(unchangedBefore([hunk("@@ -8,3 +8,4 @@ fn"), hunk("@@ -20 +21 @@"), hunk("@@ -40,2 +41,0 @@")])).toEqual([
-      7, 9, 20,
-    ]);
-    expect(unchangedBefore([hunk("@@ -0,0 +1,3 @@")])).toEqual([0]);
+    expect(unchangedBefore([hunk(8, 4), hunk(21, 1), hunk(41, 0)])).toEqual([7, 9, 20]);
+    expect(unchangedBefore([hunk(1, 3)])).toEqual([0]);
     expect(unchangedBefore([])).toEqual([]);
   });
 

@@ -1,12 +1,12 @@
 import type { AsyncContext, Context, Element } from "gpui-kit";
 import { h_flex, InputState } from "gpui-base";
-import { closeOverlay, machines } from "herdr";
+import { closeOverlay } from "herdr";
 import { reportFailureOf, startProject } from "../actions";
 import { dialog, focusSoon, label, textField } from "../dialog";
 import { LOCAL, nameProblem } from "../projects";
 import { settle, type Outcome } from "../result";
 import { usualFolder } from "../scene";
-import { readScene } from "../snapshot";
+import { readMachines, readScene, type Machine } from "../snapshot";
 import { readTheme, textButton, type Theme } from "../ui";
 import type { Part } from "./part";
 
@@ -16,21 +16,17 @@ interface Problem {
   readonly message: string;
 }
 
-/** A machine a project can start on. One that cannot be reached is shown, and cannot be chosen. */
-interface Choice {
-  readonly name: string | null;
-  readonly offline: boolean;
-}
-
-/** A remote machine comes first: it runs while this computer sleeps. */
-function choices(): Choice[] {
-  const known = machines()
-    .filter((machine) => machine.layout !== "loading")
-    .map((machine) => ({ name: machine.name, offline: machine.layout === "unavailable" }));
+/**
+ * The machines a project can start on. One that cannot be reached is shown,
+ * and cannot be chosen. A remote machine comes first: it runs while this
+ * computer sleeps.
+ */
+function choices(): Machine[] {
+  const known = readMachines();
   return [...known.filter((choice) => choice.name !== null), ...known.filter((choice) => choice.name === null)];
 }
 
-function machineLabel(choice: Choice): string {
+function machineLabel(choice: Machine): string {
   const name = choice.name ?? "This computer";
   return choice.offline ? `${name} (offline)` : name;
 }
@@ -136,12 +132,11 @@ export class NewProjectDialog implements Part {
 
   /** Closes the dialog once the orchestrator runs. A start that fails leaves it open, with what was typed. */
   private async follow(start: Promise<Outcome>, cx: AsyncContext): Promise<void> {
-    const started = await settle(async () => {
-      const outcome = await start;
-      if (outcome.ok) closeOverlay(this.overlay);
-      return outcome;
-    });
-    if (started.ok) return;
+    const started = await start;
+    if (started.ok) {
+      closeOverlay(this.overlay);
+      return;
+    }
     this.starting = false;
     this.problem = { field: null, message: started.error };
     cx.notify();

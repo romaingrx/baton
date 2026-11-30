@@ -1,15 +1,11 @@
-import { isRecord } from "./parse";
+import { parseRecord } from "./parse";
 
 /** What each project had open in the right panel: a thread's address, or null for the list. */
 export type Views = Readonly<Record<string, string | null>>;
 
 /** Reads the stored views; anything that is not one is dropped. */
 export function parseViews(value: unknown): Views {
-  if (!isRecord(value)) return {};
-  const entries = Object.entries(value).filter(
-    (entry): entry is [string, string | null] => typeof entry[1] === "string" || entry[1] === null,
-  );
-  return Object.fromEntries(entries);
+  return parseRecord(value, (thread) => (typeof thread === "string" || thread === null ? thread : undefined));
 }
 
 export function withView(views: Views, project: string, thread: string | null): Views {

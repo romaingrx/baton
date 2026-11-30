@@ -13,6 +13,7 @@ export const KIT_VERSION = 1;
 /**
  * Every label that the kit and the mod put on a terminal: Ungroup takes them
  * away. A test checks that it has each label that the kit's scripts set.
+ * `task` is one that an older kit set: a session it started still has it.
  */
 export const LABELS: readonly string[] = [
   "project",

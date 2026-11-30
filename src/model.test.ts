@@ -4,9 +4,8 @@ import { projectEntry } from "./entries";
 import installed from "../layouts/projects.json";
 import shipped from "../mods/projects/layout.json";
 import { KIT_VERSION, staleMachines } from "./kit";
-import { findNode, HOST_NESTING_LIMIT, nesting, withThread, type LayoutNode } from "./layout-tree";
+import { findNode, withThread, type LayoutNode } from "./layout-tree";
 import {
-  isProjectName,
   moveProject,
   nameProblem,
   orderProjects,
@@ -26,7 +25,6 @@ import {
   parsePull,
   parsePulls,
   placeOf,
-  pullLabel,
   refKey,
   refsOf,
   stackLabel,
@@ -251,9 +249,9 @@ describe("parseTerminal", () => {
     ).toBeNull();
   });
 
-  test("a thread without a title is known by its task", () => {
-    const parsed = parseTerminal({ address: "t1", state: "live", labels: { task: "fix-tax", resolved: "true" } });
-    expect(parsed).toMatchObject({ heading: "fix-tax", resolved: true });
+  test("a thread is known by its title label", () => {
+    const parsed = parseTerminal({ address: "t1", state: "live", labels: { title: "Fix tax", resolved: "true" } });
+    expect(parsed).toMatchObject({ heading: "Fix tax", resolved: true });
   });
 
   test("skips a terminal that ended or has no address", () => {
@@ -293,11 +291,11 @@ describe("projects", () => {
   });
 
   test("a name is a short slug", () => {
-    expect(isProjectName("billing-2")).toBe(true);
-    expect(isProjectName("Billing")).toBe(false);
-    expect(isProjectName("-billing")).toBe(false);
-    expect(isProjectName("a-name-that-is-too-long")).toBe(false);
-    expect(isProjectName("")).toBe(false);
+    expect(nameProblem("billing-2", [])).toBeNull();
+    expect(nameProblem("Billing", [])).not.toBeNull();
+    expect(nameProblem("-billing", [])).not.toBeNull();
+    expect(nameProblem("a-name-that-is-too-long", [])).not.toBeNull();
+    expect(nameProblem("", [])).not.toBeNull();
   });
 
   test("an entry says who waits and who works, and marks the most urgent state", () => {
@@ -723,6 +721,15 @@ describe("withThread", () => {
   });
 });
 
+/** How deep an argument of an app command may nest when a mod sends it: Herdr refuses more. */
+const HOST_NESTING_LIMIT = 16;
+
+/** How many objects and arrays lie on the deepest path of a value. */
+function nesting(value: unknown): number {
+  if (typeof value !== "object" || value === null) return 0;
+  return 1 + Math.max(0, ...Object.values(value).map(nesting));
+}
+
 describe("the shipped layout", () => {
   test("stays within what Herdr accepts as an argument, with a thread open", () => {
     expect(nesting({ a: [{ b: 1 }] })).toBe(3);
@@ -804,11 +811,11 @@ describe("the sessions that wait on the person", () => {
   const done = terminal({ address: "box/t5", project: "b", heading: "Put away", status: "blocked", resolved: true });
   const all = waits(snapshot({}), projectsOf([lead, asked, busy, away, done]));
 
-  test("are listed across projects, the longest wait first, the orchestrator without a title", () => {
-    expect(all.map((wait) => [wait.terminal, wait.project, wait.title])).toEqual([
-      ["box/t4", "b", "Elsewhere"],
-      ["t2", "a", "Fix it"],
-      ["t1", "a", null],
+  test("are listed across projects, the longest wait first, the orchestrator too", () => {
+    expect(all.map((wait) => [wait.terminal, wait.project])).toEqual([
+      ["box/t4", "b"],
+      ["t2", "a"],
+      ["t1", "a"],
     ]);
   });
 
@@ -851,7 +858,6 @@ describe("a thread's pull request", () => {
     expect(view({ state: "OPEN", title: "" })).toBeNull();
     expect(stageLabel("changes")).toBe("changes requested");
     expect(parsePull({ url: "https://example.test/pull/7" })).toBeNull();
-    expect(pullLabel(pull(7, "review"))).toBe("#7 in review");
   });
 
   test("is stored and read back; one without its branches, or anything else, is dropped", () => {

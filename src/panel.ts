@@ -1,4 +1,4 @@
-import { appHome, layout, run, setShared, shared } from "herdr";
+import { appHome, layout, setShared, shared } from "herdr";
 import { readText, runCommand } from "./host";
 import {
   findNode,
@@ -11,17 +11,17 @@ import {
   type Drawer,
   type LayoutNode,
 } from "./layout-tree";
+import { MOD } from "./mod";
 import { isRecord, parseJson } from "./parse";
 import { DONE, fail, ok, type Outcome, type Result } from "./result";
 
 /** What the right panel of the `projects` layout can show, by the id of its block. */
 export type Panel = "threads" | "files" | "changes" | typeof THREAD;
 
-const LAYOUT = "projects";
 /** The layout's tree as the mod ships it. The app's copy, `layouts/projects.json`, is made from it. */
-const BASE = "mods/projects/layout.json";
+const BASE = `mods/${MOD}/layout.json`;
 /** The base the app's copy was last made from, to see when the base changed. */
-const APPLIED = "projects.layout";
+const APPLIED = `${MOD}.layout`;
 
 export interface PanelState {
   readonly hidden: boolean;
@@ -40,7 +40,7 @@ function asNode(value: unknown): LayoutNode | undefined {
 
 /** The app's copy of this mod's layout, while it is the layout on show. */
 function shownLayout(): LayoutNode | undefined {
-  return shared("layout") === LAYOUT ? asNode(layout()) : undefined;
+  return shared("layout") === MOD ? asNode(layout()) : undefined;
 }
 
 /** A node is on show unless it says otherwise; one the layout does not have is not. */
@@ -62,22 +62,24 @@ export function readPanel(): PanelState {
   };
 }
 
-export function selectPanel(panel: Panel): void {
-  run("layout.select", { stack: PANEL_STACK, child: panel });
+export function selectPanel(panel: Panel): Outcome {
+  return runCommand("layout.select", { stack: PANEL_STACK, child: panel });
 }
 
-export function togglePanel(): void {
-  run("layout.toggle", { id: PANEL });
+export function togglePanel(): Outcome {
+  return runCommand("layout.toggle", { id: PANEL });
 }
 
 /** Opens the drawer under the open thread on one of its panels, or closes it when that panel shows. */
-export function toggleDrawer(drawer: Drawer): void {
-  if (readPanel().drawer === drawer) {
-    run("layout.hide", { id: THREAD_DRAWER });
-    return;
-  }
-  run("layout.select", { stack: THREAD_DRAWER, child: drawer });
-  run("layout.show", { id: THREAD_DRAWER });
+export function toggleDrawer(drawer: Drawer): Outcome {
+  if (readPanel().drawer === drawer) return runCommand("layout.hide", { id: THREAD_DRAWER });
+  const selected = runCommand("layout.select", { stack: THREAD_DRAWER, child: drawer });
+  return selected.ok ? runCommand("layout.show", { id: THREAD_DRAWER }) : selected;
+}
+
+/** Puts the keyboard in a terminal's pane. */
+export function focusTerminal(terminal: string): Outcome {
+  return runCommand("pane.focus", { terminal });
 }
 
 /** Replaces the shown layout by `tree`, with the panel holding the thread of `thread`. */
@@ -96,8 +98,9 @@ export function showThreadInPanel(terminal: string, focus: boolean): Outcome {
   if (!shown) return DONE;
   const set = setLayout(shown, terminal);
   if (!set.ok) return set;
-  selectPanel(THREAD);
-  return focus ? runCommand("pane.focus", { terminal }) : DONE;
+  const selected = selectPanel(THREAD);
+  if (!selected.ok || !focus) return selected;
+  return focusTerminal(terminal);
 }
 
 /** The tree that the text of the mod's layout file holds. */

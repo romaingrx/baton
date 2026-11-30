@@ -4,6 +4,7 @@
 import { View, div, type AsyncContext, type Context, type Element } from "gpui-kit";
 import { props } from "herdr";
 import { startBackground } from "../background";
+import { MOD } from "../mod";
 import { asRecord, text } from "../parse";
 import { NewProjectDialog } from "../parts/new-project";
 import { panelTabs } from "../parts/panel-tabs";
@@ -30,13 +31,10 @@ interface Given {
 
 type Factory = (given: Given, cx: AsyncContext) => Part;
 
-/** The part of a copy that names none, as `herdr-app check` loads the mod. A name that is wrong still fails. */
-const MAIN = "projects";
-
 function readGiven(): Given {
   const given = asRecord(props());
   return {
-    part: text(given.part) ?? MAIN,
+    part: text(given.part) ?? MOD,
     overlay: text(given.overlay),
     project: text(given.project),
     thread: text(given.thread),
@@ -51,7 +49,8 @@ function need<T>(value: T | null, what: string): T {
 
 const PARTS: Readonly<Record<string, Factory>> = {
   top: () => topBar,
-  projects: (_given, cx) => {
+  // The part of a copy that names none, as `herdr-app check` loads the mod. A name that is wrong still fails.
+  [MOD]: (_given, cx) => {
     startBackground(cx);
     return new ProjectList();
   },

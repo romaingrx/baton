@@ -1,5 +1,6 @@
-import { isRecord, text } from "../parse";
+import { isRecord, parseRecord, text } from "../parse";
 import type { Pull } from "../pulls";
+import { count } from "../text";
 import type { DiffLine } from "./diff";
 
 /** The side of a diff a line is on: the base's file, or the branch's. */
@@ -116,9 +117,10 @@ export function isEmpty(draft: Draft): boolean {
 
 /** Reads the stored drafts; anything that is not one is dropped. */
 export function parseDrafts(value: unknown): Drafts {
-  if (!isRecord(value)) return {};
-  const drafts = Object.entries(value).map(([thread, draft]) => [thread, parseDraft(draft)] as const);
-  return Object.fromEntries(drafts.filter(([, draft]) => !isEmpty(draft)));
+  return parseRecord(value, (stored) => {
+    const draft = parseDraft(stored);
+    return isEmpty(draft) ? undefined : draft;
+  });
 }
 
 /** The drafts with the one of `thread` set. An empty draft is not kept. */
@@ -220,10 +222,6 @@ function commentText(comment: Comment, index: number): string {
   ].join("\n");
 }
 
-function countOf(comments: number): string {
-  return comments === 1 ? "1 comment" : `${comments} comments`;
-}
-
 /** The key of a thread's draft. Each pull request has its own: the lines of two layers of a stack have other numbers. */
 export function draftKey(thread: string, pull: Pull | null): string {
   return pull ? `${thread}#${pull.number}` : thread;
@@ -236,7 +234,7 @@ export function draftKey(thread: string, pull: Pull | null): string {
 export function reviewMessage(draft: Draft, paths: readonly string[], pull: Pull | null): string {
   const comments = inOrder(draft.comments, paths);
   const what = pull ? `pull request #${pull.number} (${pull.url})` : "your branch";
-  const head = comments.length ? `Review of ${what}: ${countOf(comments.length)}.` : `Review of ${what}.`;
+  const head = comments.length ? `Review of ${what}: ${count(comments.length, "comment")}.` : `Review of ${what}.`;
   const note = draft.note.trim();
   return [head, ...(note ? [note] : []), ...comments.map(commentText)].join("\n\n");
 }

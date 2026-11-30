@@ -72,6 +72,11 @@ export function groupOf(status: Status | null, resolved: boolean, pull: PullStag
   return status === "done" ? "finished" : "idle";
 }
 
+/** A session that waits on the person: its agent is blocked, and nobody put it away. */
+export function isWaiting(session: { readonly status: Status | null; readonly resolved: boolean }): boolean {
+  return groupOf(session.status, session.resolved) === "waiting";
+}
+
 /** The groups in which the next step is the person's: a pull request to read, a question to answer. */
 const YOURS: readonly Group[] = ["review", "waiting"];
 

@@ -22,3 +22,10 @@ export function text(value: unknown): string | null {
 export function parseJson(json: string): Result<unknown> {
   return attemptSync((): unknown => JSON.parse(json));
 }
+
+/** Reads a stored record entry by entry. An entry that `parseOne` cannot read, for which it gives undefined, is dropped. */
+export function parseRecord<T>(value: unknown, parseOne: (entry: unknown) => T | undefined): Record<string, T> {
+  if (!isRecord(value)) return {};
+  const entries = Object.entries(value).map(([key, entry]) => [key, parseOne(entry)] as const);
+  return Object.fromEntries(entries.filter((entry): entry is readonly [string, T] => entry[1] !== undefined));
+}

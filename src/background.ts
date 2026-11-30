@@ -2,6 +2,7 @@ import type { AsyncContext } from "gpui-kit";
 import { checking, nextCommand, setBadge, window } from "herdr";
 import { openNewProjectDialog, openReview, putKit, reportFailure, reportFailureOf } from "./actions";
 import { staleMachines } from "./kit";
+import { MOD } from "./mod";
 import { openNextWait, selectProject, showThreadList, stepProject } from "./navigation";
 import { readPanel } from "./panel";
 import { refreshPulls } from "./pull-reader";
@@ -9,7 +10,6 @@ import { attemptSync } from "./result";
 import { readScene } from "./snapshot";
 import { waits } from "./waits";
 
-const MOD = "projects";
 /** How often the waits are looked at. */
 const LOOK_EVERY = 5_000;
 /** How often the threads' pull requests are read again. */

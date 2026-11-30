@@ -1,4 +1,4 @@
-import { isRecord, text } from "./parse";
+import { isRecord, parseRecord, text } from "./parse";
 
 const STAGE_WORDS = {
   draft: "draft",
@@ -93,9 +93,7 @@ export function parsePull(value: unknown): Pull | null {
 
 /** Reads the stored pull requests; anything that is not one is dropped. */
 export function parsePulls(value: unknown): Pulls {
-  if (!isRecord(value)) return {};
-  const pulls = Object.entries(value).map(([key, pull]) => [key, parsePull(pull)] as const);
-  return Object.fromEntries(pulls.filter((entry): entry is readonly [string, Pull] => entry[1] !== null));
+  return parseRecord(value, (pull) => parsePull(pull) ?? undefined);
 }
 
 /** Reads the `pulls` label of a thread's terminal: the URLs it declared. A word that is no such URL is dropped. */
@@ -183,11 +181,6 @@ export function openPulls(stack: Stack): Stack {
 /** Where a pull request stands, in words: "in review". */
 export function stageLabel(stage: PullStage): string {
   return STAGE_WORDS[stage];
-}
-
-/** A pull request in a few words: "#123 in review". */
-export function pullLabel(pull: Pull): string {
-  return `#${pull.number} ${stageLabel(pull.stage)}`;
 }
 
 /** A stack in a few words: neighbours at one stage share its words, as in "#1 merged, #2 #3 in review". */

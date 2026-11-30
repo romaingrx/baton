@@ -5,6 +5,7 @@ import { closeProject, openRenameProjectDialog, reportFailureOf, ungroupProject 
 import type { Project } from "../projects";
 import type { Outcome } from "../result";
 import { readScene } from "../snapshot";
+import { count } from "../text";
 import { projectFootprint } from "../threads";
 import { chromeIcon, menuItem, readTheme, type MenuItem } from "../ui";
 import type { Part } from "./part";
@@ -18,14 +19,10 @@ interface Ending {
   readonly run: () => Promise<Outcome>;
 }
 
-function sessions(amount: number): string {
-  return `${amount} session${amount === 1 ? "" : "s"}`;
-}
-
 function endings(project: Project): Ending[] {
   const { snapshot } = readScene();
   const { space, outside } = projectFootprint(snapshot, project);
-  const all = sessions(project.members.length);
+  const all = count(project.members.length, "session");
   return [
     {
       id: "close-project",

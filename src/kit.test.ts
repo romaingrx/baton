@@ -210,8 +210,8 @@ describe("what the mod and the kit both hold", () => {
       ...[...start.matchAll(/--label "([a-z-]+)=/g)].map((found) => found[1]),
       ...[...report.matchAll(/[ "]([a-z-]+)=/g)].map((found) => found[1]),
     ]);
-    // Five from start.sh (project, role, kit, task, title) and six from report.sh.
-    expect(set.size).toBe(11);
+    // Four from start.sh (project, role, kit, title) and six from report.sh.
+    expect(set.size).toBe(10);
     expect(LABELS).toEqual(expect.arrayContaining([...set]));
   });
 });
@@ -1096,7 +1096,7 @@ describe("start.sh", () => {
       expect(rest).toEqual(["--", "# Fix it"]);
       expect(runCall(home)).toBe(
         `run --json --bg --keep --name web-fix --cwd ${home} --label project=web --label role=thread` +
-          ` --label kit=${KIT_VERSION} --outlive-parent --label task=fix --label title=Fix it` +
+          ` --label kit=${KIT_VERSION} --outlive-parent --label title=Fix it` +
           " --label herdr.space=spweb --label herdr.tab=tbweb-fix",
       );
     });

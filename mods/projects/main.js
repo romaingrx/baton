@@ -1,12 +1,12 @@
 // src/mods/projects.ts
-import { View, div as div11 } from "gpui-kit";
+import { View, div as div10 } from "gpui-kit";
 import { props } from "herdr";
 
 // src/background.ts
-import { checking, nextCommand, setBadge, window as window2 } from "herdr";
+import { checking, nextCommand, setBadge, window } from "herdr";
 
 // src/actions.ts
-import { appHome, notify, openOverlay, window } from "herdr";
+import { appHome, notify, openOverlay } from "herdr";
 
 // src/host.ts
 import { exec, hc, readTextFile, run } from "herdr";
@@ -107,6 +107,9 @@ function staleMachines(sessions) {
   return [...new Set(old.map((session) => session.machine))];
 }
 
+// src/mod.ts
+var MOD = "projects";
+
 // src/status.ts
 var GROUPS = [
   { id: "review", label: "Ready for review" },
@@ -159,6 +162,9 @@ function groupOf(status, resolved, pull = null) {
     return "landing";
   return status === "done" ? "finished" : "idle";
 }
+function isWaiting(session) {
+  return groupOf(session.status, session.resolved) === "waiting";
+}
 var YOURS = ["review", "waiting"];
 function isYourMove(group) {
   return YOURS.includes(group);
@@ -182,13 +188,10 @@ function threadsOf(project) {
   return project.members.filter((member) => !isLead(member));
 }
 function waitingOn(project) {
-  return threadsOf(project).filter((member) => groupOf(member.status, member.resolved) === "waiting").length;
-}
-function isProjectName(name) {
-  return NAME.test(name);
+  return threadsOf(project).filter(isWaiting).length;
 }
 function nameProblem(name, others) {
-  if (!isProjectName(name))
+  if (!NAME.test(name))
     return NAME_RULE;
   return others.includes(name) ? `A project named ${name} exists already.` : null;
 }
@@ -228,7 +231,6 @@ function moveProject(names, moved, target) {
 }
 
 // src/actions.ts
-var MOD = "projects";
 var START_TIMEOUT = 180000;
 var SEND_TIMEOUT = 120000;
 function reportFailure(title, outcome) {
@@ -310,16 +312,12 @@ function ungroupProject(project) {
   const cleared = LABELS.map((name) => `${name}=`);
   return all(project.members.map((member) => label(member.address, cleared)));
 }
-function openLink(url) {
-  const opener = window()?.platform === "macos" ? "open" : "xdg-open";
-  reportFailureOf("Could not open the link", () => runProgram(opener, [url]));
-}
 
 // src/navigation.ts
-import { run as run3, setShared as setShared2 } from "herdr";
+import { setShared as setShared2 } from "herdr";
 
 // src/panel.ts
-import { appHome as appHome2, layout, run as run2, setShared, shared } from "herdr";
+import { appHome as appHome2, layout, setShared, shared } from "herdr";
 
 // src/layout-tree.ts
 var PANEL = "panel";
@@ -348,7 +346,7 @@ function threadView(terminal) {
         id: "thread-head",
         type: "block",
         size: { px: THREAD_HEAD_HEIGHT },
-        content: { mod: "projects", props: { part: "thread-head" } }
+        content: { mod: MOD, props: { part: "thread-head" } }
       },
       { id: THREAD_TERMINAL, type: "block", size: { weight: 3 }, content: { terminal } },
       {
@@ -387,16 +385,21 @@ function text(value) {
 function parseJson(json) {
   return attemptSync(() => JSON.parse(json));
 }
+function parseRecord(value, parseOne) {
+  if (!isRecord(value))
+    return {};
+  const entries = Object.entries(value).map(([key, entry]) => [key, parseOne(entry)]);
+  return Object.fromEntries(entries.filter((entry) => entry[1] !== undefined));
+}
 
 // src/panel.ts
-var LAYOUT = "projects";
-var BASE = "mods/projects/layout.json";
-var APPLIED = "projects.layout";
+var BASE = `mods/${MOD}/layout.json`;
+var APPLIED = `${MOD}.layout`;
 function asNode(value) {
   return isRecord(value) ? value : undefined;
 }
 function shownLayout() {
-  return shared("layout") === LAYOUT ? asNode(layout()) : undefined;
+  return shared("layout") === MOD ? asNode(layout()) : undefined;
 }
 function isHidden(node) {
   return node === undefined || node.hidden === true;
@@ -414,18 +417,19 @@ function readPanel() {
   };
 }
 function selectPanel(panel) {
-  run2("layout.select", { stack: PANEL_STACK, child: panel });
+  return runCommand("layout.select", { stack: PANEL_STACK, child: panel });
 }
 function togglePanel() {
-  run2("layout.toggle", { id: PANEL });
+  return runCommand("layout.toggle", { id: PANEL });
 }
 function toggleDrawer(drawer) {
-  if (readPanel().drawer === drawer) {
-    run2("layout.hide", { id: THREAD_DRAWER });
-    return;
-  }
-  run2("layout.select", { stack: THREAD_DRAWER, child: drawer });
-  run2("layout.show", { id: THREAD_DRAWER });
+  if (readPanel().drawer === drawer)
+    return runCommand("layout.hide", { id: THREAD_DRAWER });
+  const selected = runCommand("layout.select", { stack: THREAD_DRAWER, child: drawer });
+  return selected.ok ? runCommand("layout.show", { id: THREAD_DRAWER }) : selected;
+}
+function focusTerminal(terminal) {
+  return runCommand("pane.focus", { terminal });
 }
 function setLayout(tree, thread) {
   return runCommand("layout.set", { layout: withThread(tree, thread) });
@@ -437,8 +441,10 @@ function showThreadInPanel(terminal, focus) {
   const set = setLayout(shown, terminal);
   if (!set.ok)
     return set;
-  selectPanel(THREAD);
-  return focus ? runCommand("pane.focus", { terminal }) : DONE;
+  const selected = selectPanel(THREAD);
+  if (!selected.ok || !focus)
+    return selected;
+  return focusTerminal(terminal);
 }
 function parseBase(base) {
   const read = parseJson(base);
@@ -515,10 +521,7 @@ function parsePull(value) {
   };
 }
 function parsePulls(value) {
-  if (!isRecord(value))
-    return {};
-  const pulls = Object.entries(value).map(([key, pull]) => [key, parsePull(pull)]);
-  return Object.fromEntries(pulls.filter((entry) => entry[1] !== null));
+  return parseRecord(value, (pull) => parsePull(pull) ?? undefined);
 }
 function parseDeclared(label) {
   if (typeof label !== "string")
@@ -621,7 +624,7 @@ function parseTerminal(raw) {
     agent: asRecord(raw.program).agent === true,
     project: text(labels.project),
     role: text(labels.role),
-    heading: text(labels.title) ?? text(labels.task),
+    heading: text(labels.title),
     reported: currentReport(labels, raw.turn),
     resolved: labels.resolved === "true",
     declared: parseDeclared(labels.pulls),
@@ -631,10 +634,7 @@ function parseTerminal(raw) {
 
 // src/views.ts
 function parseViews(value) {
-  if (!isRecord(value))
-    return {};
-  const entries = Object.entries(value).filter((entry) => typeof entry[1] === "string" || entry[1] === null);
-  return Object.fromEntries(entries);
+  return parseRecord(value, (thread) => typeof thread === "string" || thread === null ? thread : undefined);
 }
 function withView(views, project, thread) {
   return { ...views, [project]: thread };
@@ -645,9 +645,9 @@ function rememberedThread(views, project, threads) {
 }
 
 // src/snapshot.ts
-var ORDER = "projects.order";
-var VIEWS = "projects.views";
-var PULLS = "projects.pulls";
+var ORDER = `${MOD}.order`;
+var VIEWS = `${MOD}.views`;
+var PULLS = `${MOD}.pulls`;
 function isPresent(value) {
   return value !== null;
 }
@@ -667,8 +667,11 @@ function readSnapshot() {
     focused: focused()?.terminal ?? null
   };
 }
+function readMachines() {
+  return machines().filter((machine) => machine.layout !== "loading").map((machine) => ({ name: machine.name, offline: machine.layout === "unavailable" }));
+}
 function readOffline() {
-  return new Set(machines().filter((machine) => machine.layout === "unavailable").map((machine) => machine.name));
+  return new Set(readMachines().filter((machine) => machine.offline).map((machine) => machine.name));
 }
 function readViews() {
   return parseViews(shared2(VIEWS));
@@ -683,6 +686,9 @@ function stripGlyph(text) {
 }
 function joinParts(parts) {
   return parts.filter((part) => part !== null).join(" · ") || null;
+}
+function count(amount, noun) {
+  return `${amount} ${noun}${amount === 1 ? "" : "s"}`;
 }
 
 // src/time.ts
@@ -859,9 +865,6 @@ function agentOrder(agents, shown) {
 }
 
 // src/waits.ts
-function isWaiting(member) {
-  return groupOf(member.status, member.resolved) === "waiting";
-}
 function waits(snapshot, projects) {
   return projects.flatMap((project) => {
     const waiting = project.members.filter(isWaiting);
@@ -870,12 +873,7 @@ function waits(snapshot, projects) {
     const threads = new Map(projectThreads(snapshot, project).map((thread) => [thread.key, thread]));
     return waiting.map((member) => {
       const thread = threads.get(member.address);
-      return {
-        terminal: member.address,
-        project: project.name,
-        title: thread?.title ?? null,
-        since: thread ? thread.since : member.since
-      };
+      return { terminal: member.address, project: project.name, since: thread ? thread.since : member.since };
     });
   }).sort(longestFirst);
 }
@@ -891,15 +889,15 @@ function remember(project, thread) {
     return;
   setShared2(VIEWS, withView(views, project, thread));
 }
-function focusTerminal(terminal) {
-  run3("pane.focus", { terminal });
+function reportView(outcome) {
+  reportFailure("Could not change what the window shows", outcome);
 }
 function showInPanel(terminal, focus) {
   reportFailure("Could not open the thread", settleSync(() => showThreadInPanel(terminal, focus)));
 }
 function openThread(thread) {
   if (thread.opens === "pane") {
-    focusTerminal(thread.key);
+    reportView(focusTerminal(thread.key));
     return;
   }
   remember(thread.project, thread.key);
@@ -907,7 +905,7 @@ function openThread(thread) {
 }
 function showThreadList() {
   remember(readScene().shown?.name, null);
-  selectPanel("threads");
+  reportView(selectPanel("threads"));
 }
 function openProject(scene, project) {
   const home = projectHome(scene.snapshot, project);
@@ -922,8 +920,8 @@ function openProject(scene, project) {
   if (thread)
     showInPanel(thread, false);
   else
-    selectPanel("threads");
-  focusTerminal(home);
+    reportView(selectPanel("threads"));
+  reportView(focusTerminal(home));
 }
 function dropProject(scene, moved, target) {
   setShared2(ORDER, moveProject(scene.projects.map((project) => project.name), moved, target));
@@ -950,7 +948,7 @@ function openNextWait() {
   }
   const home = projectHome(scene.snapshot, project);
   if (home && thread.opens === "panel")
-    focusTerminal(home);
+    reportView(focusTerminal(home));
   openThread(thread);
 }
 function selectProject(index) {
@@ -1004,7 +1002,6 @@ async function refreshPulls() {
 }
 
 // src/background.ts
-var MOD2 = "projects";
 var LOOK_EVERY = 5000;
 var PULLS_EVERY = 120000;
 var SELECT = Object.fromEntries(Array.from({ length: 9 }, (_, index) => [`select-${index + 1}`, () => selectProject(index)]));
@@ -1026,7 +1023,7 @@ async function runCommands(cx) {
   for (;; ) {
     const name = await nextCommand();
     cx.notify();
-    reportFailure(`Could not run ${MOD2}.${name}`, attemptSync(() => COMMANDS[name]?.()));
+    reportFailure(`Could not run ${MOD}.${name}`, attemptSync(() => COMMANDS[name]?.()));
   }
 }
 function watchWaits(cx) {
@@ -1044,7 +1041,7 @@ function watchWaits(cx) {
 }
 function watchPulls(cx) {
   const look = () => {
-    if (window2()?.visible)
+    if (window()?.visible)
       refreshPulls();
   };
   look();
@@ -1073,12 +1070,12 @@ function startBackground(cx) {
 }
 
 // src/parts/new-project.ts
-import { h_flex as h_flex3, InputState } from "gpui-base";
-import { closeOverlay, machines as machines2 } from "herdr";
+import { h_flex as h_flex2, InputState } from "gpui-base";
+import { closeOverlay } from "herdr";
 
 // src/dialog.ts
 import { div as div2 } from "gpui-kit";
-import { h_flex as h_flex2, Input, v_flex } from "gpui-base";
+import { Input, v_flex } from "gpui-base";
 
 // src/ui.ts
 import { div, svg } from "gpui-kit";
@@ -1141,12 +1138,26 @@ function toneLine(colors, strong, rest) {
   const line = optional(detailLine(), strong, (el, text) => el.child(div().min_w(0).truncate().text_color(colors.foreground).child(text)));
   return optional(line, rest, (el, text) => el.child(fitted(strong === null ? text : `· ${text}`, colors.muted)));
 }
+function spinner(colors, size) {
+  return svg(chromeIcon("spinner")).size(size).flex_none().text_color(colors.working).spin(900);
+}
+function countPill(colors, amount, fill) {
+  const face = div().px(5).h(16).flex().flex_none().items_center().rounded(8).text_size(TEXT.badge).font_semibold();
+  const toned = fill ? face.bg(fill).text_color(colors.background) : face.border_1().border_color(colors.input).text_color(colors.muted);
+  return toned.child(String(amount));
+}
+function tabFace(colors, id, active) {
+  return h_flex().id(id).h(26).px(10).gap(6).items_center().rounded(7).cursor_pointer().when(active, (el) => el.bg(colors.selected)).text_color(active ? colors.foreground : colors.muted).hover((style) => style.bg(colors.hover));
+}
+function fieldFace(colors, field, invalid = false) {
+  return field.rounded(8).border_1().border_color(invalid ? colors.blocked : colors.input).bg(colors.background).text_size(12.8).text_color(colors.foreground);
+}
 var REVIEW_ICON = chromeIcon("git-compare");
 function statusMark(colors, status) {
   if (status === null)
     return markBox();
   if (status === "working")
-    return markBox(svg(chromeIcon("spinner")).size(12).text_color(colors.working).spin(900));
+    return markBox(spinner(colors, 12));
   if (status === "blocked") {
     return markBox().rounded(4).bg(`${colors.blocked}26`).text_size(TEXT.badge).font_bold().text_color(colors.blocked).child("!");
   }
@@ -1188,6 +1199,9 @@ function textButton(colors, button) {
     return face.opacity(0.45);
   return face.cursor_pointer().hover((style) => style.opacity(0.88)).on_click((_event, cx) => button.onClick(cx));
 }
+function buttonRow(colors, buttons) {
+  return h_flex().gap(8).justify_end().children(buttons.map((button) => textButton(colors, button)));
+}
 function menuItem(colors, item) {
   return h_flex().id(item.id).h(31).px(8).gap(9).rounded(7).items_center().text_color(colors.foreground).cursor_pointer().hover((style) => style.bg(colors.hover)).on_click((_event, cx) => item.onClick(cx)).child(svg(item.icon).size(14).flex_none().text_color(colors.muted)).child(div().flex_1().child(item.label));
 }
@@ -1205,7 +1219,7 @@ function label2(colors, text) {
   return div2().pt(4).text_size(11.5).text_color(colors.dim).child(text);
 }
 function textField(colors, state, invalid) {
-  return Input.new(state).h(36).px(10).rounded(9).border_1().border_color(invalid ? colors.blocked : colors.input).bg(colors.background).text_size(12.8).text_color(colors.foreground);
+  return fieldFace(colors, Input.new(state).h(36).px(10), invalid);
 }
 function line(color, text) {
   return div2().text_size(11.5).text_color(color).child(text);
@@ -1213,12 +1227,12 @@ function line(color, text) {
 function dialog(colors, props) {
   const head = v_flex().id(props.id).w_full().p(18).gap(8).bg(colors.popover).text_color(colors.foreground).child(div2().text_size(15).font_semibold().child(props.title));
   const fields = optional(head, props.hint, (el, hint) => el.child(line(colors.dim, hint))).children([...props.fields]);
-  return optional(fields, props.error, (el, error) => el.child(line(colors.blocked, error))).child(h_flex2().pt(8).gap(8).justify_end().children(props.buttons.map((button) => textButton(colors, button))));
+  return optional(fields, props.error, (el, error) => el.child(line(colors.blocked, error))).child(buttonRow(colors, props.buttons).pt(8));
 }
 
 // src/parts/new-project.ts
 function choices() {
-  const known = machines2().filter((machine) => machine.layout !== "loading").map((machine) => ({ name: machine.name, offline: machine.layout === "unavailable" }));
+  const known = readMachines();
   return [...known.filter((choice) => choice.name !== null), ...known.filter((choice) => choice.name === null)];
 }
 function machineLabel(choice) {
@@ -1271,7 +1285,7 @@ class NewProjectDialog {
     });
   }
   machinePicker(colors) {
-    return h_flex3().gap(6).flex_wrap().children(choices().map((choice) => textButton(colors, {
+    return h_flex2().gap(6).flex_wrap().children(choices().map((choice) => textButton(colors, {
       id: `machine-${choice.name ?? LOCAL}`,
       label: machineLabel(choice),
       primary: choice.name === this.machine,
@@ -1306,14 +1320,11 @@ class NewProjectDialog {
     cx.spawn((task) => this.follow(start, task));
   }
   async follow(start, cx) {
-    const started = await settle(async () => {
-      const outcome = await start;
-      if (outcome.ok)
-        closeOverlay(this.overlay);
-      return outcome;
-    });
-    if (started.ok)
+    const started = await start;
+    if (started.ok) {
+      closeOverlay(this.overlay);
       return;
+    }
     this.starting = false;
     this.problem = { field: null, message: started.error };
     cx.notify();
@@ -1330,8 +1341,7 @@ class NewProjectDialog {
 }
 
 // src/parts/panel-tabs.ts
-import { div as div3 } from "gpui-kit";
-import { h_flex as h_flex4 } from "gpui-base";
+import { h_flex as h_flex3 } from "gpui-base";
 var TABS = [
   { id: "threads", label: "Threads" },
   { id: "files", label: "Files" },
@@ -1344,13 +1354,10 @@ function open(tab) {
   if (tab.id === "threads")
     showThreadList();
   else
-    selectPanel(tab.id);
-}
-function badge(colors, count) {
-  return div3().px(5).h(16).flex().items_center().rounded(8).bg(colors.blocked).text_size(TEXT.badge).font_semibold().text_color(colors.background).child(String(count));
+    reportView(selectPanel(tab.id));
 }
 function tabButton(colors, tab, active, count, onClick) {
-  return h_flex4().id(`panel-tab-${tab.id}`).h(26).px(10).gap(6).flex_none().items_center().rounded(7).text_size(TEXT.label).cursor_pointer().when(active, (el) => el.bg(colors.selected)).text_color(active ? colors.foreground : colors.muted).hover((style) => style.bg(colors.hover)).on_click(onClick).child(tab.label).when(count > 0, (el) => el.child(badge(colors, count)));
+  return tabFace(colors, `panel-tab-${tab.id}`, active).flex_none().text_size(TEXT.label).on_click(onClick).child(tab.label).when(count > 0, (el) => el.child(countPill(colors, count, colors.blocked)));
 }
 var panelTabs = {
   render() {
@@ -1358,17 +1365,17 @@ var panelTabs = {
     const { active } = readPanel();
     const { shown } = readScene();
     const waiting = shown ? waitingOn(shown) : 0;
-    return h_flex4().size_full().px(8).gap(2).items_center().bg(colors.chrome).children(TABS.map((tab) => tabButton(colors, tab, isActive(tab, active), tab.id === "threads" ? waiting : 0, () => open(tab))));
+    return h_flex3().size_full().px(8).gap(2).items_center().bg(colors.chrome).children(TABS.map((tab) => tabButton(colors, tab, isActive(tab, active), tab.id === "threads" ? waiting : 0, () => open(tab))));
   }
 };
 
 // src/parts/project-head.ts
-import { div as div4, svg as svg2 } from "gpui-kit";
-import { h_flex as h_flex5 } from "gpui-base";
+import { div as div3, svg as svg2 } from "gpui-kit";
+import { h_flex as h_flex4 } from "gpui-base";
 function title(colors, session) {
   return [
     statusMark(colors, session.status),
-    div4().flex_none().font_semibold().text_color(colors.foreground).child(session.project),
+    div3().flex_none().font_semibold().text_color(colors.foreground).child(session.project),
     svg2(chromeIcon("chevron-right")).size(11).flex_none().text_color(colors.dim),
     fitted(session.title, colors.muted).text_size(TEXT.label)
   ];
@@ -1378,24 +1385,21 @@ var projectHead = {
     const colors = readTheme();
     const { snapshot, projects } = readScene();
     const session = middleSession(snapshot, projects);
-    return h_flex5().size_full().pl(14).pr(8).gap(7).items_center().text_size(TEXT.title).children(session ? title(colors, session) : [fitted("No project", colors.dim)]).child(iconButton(colors, {
+    return h_flex4().size_full().pl(14).pr(8).gap(7).items_center().text_size(TEXT.title).children(session ? title(colors, session) : [fitted("No project", colors.dim)]).child(iconButton(colors, {
       id: "toggle-panel",
       icon: chromeIcon("panel-right"),
       tip: "Threads panel",
       active: !readPanel().hidden,
-      onClick: togglePanel
+      onClick: () => reportView(togglePanel())
     }));
   }
 };
 
 // src/parts/project-list.ts
-import { div as div6 } from "gpui-kit";
+import { div as div5 } from "gpui-kit";
 import { v_flex as v_flex3 } from "gpui-base";
 
 // src/entries.ts
-function count(amount, noun) {
-  return `${amount} ${noun}${amount === 1 ? "" : "s"}`;
-}
 function place2(project, offline) {
   const [machine] = project.machines;
   const where = project.machines.length > 1 ? count(project.machines.length, "machine") : machine ?? null;
@@ -1414,7 +1418,7 @@ function tally(open, yours) {
 }
 function detail(project, open) {
   const lead = leadOf(project);
-  const waits = lead && groupOf(lead.status, lead.resolved) === "waiting" ? "orchestrator waits" : null;
+  const waits = lead && isWaiting(lead) ? "orchestrator waits" : null;
   const yours = joinParts([waits, ...tally(open, true)]);
   const rest = joinParts(tally(open, false));
   if (yours !== null || rest !== null)
@@ -1437,8 +1441,8 @@ function projectEntry(project, { selected, offline, groups }) {
 }
 
 // src/rows.ts
-import { div as div5, svg as svg3 } from "gpui-kit";
-import { h_flex as h_flex6, v_flex as v_flex2 } from "gpui-base";
+import { div as div4, svg as svg3 } from "gpui-kit";
+import { h_flex as h_flex5, v_flex as v_flex2 } from "gpui-base";
 var TITLE_LINE = ICON_BUTTON.small.box;
 function withMenu(row, onMenu) {
   return row.on_mouse_down("right", (_event, cx) => {
@@ -1448,7 +1452,7 @@ function withMenu(row, onMenu) {
 }
 function entryRow(colors, entry, actions) {
   const name = fitted(entry.name, entry.quiet && !entry.selected ? colors.muted : colors.foreground);
-  const row = h_flex6().id(entry.id).px(8).py(5).flex_none().gap(7).items_center().rounded(8).cursor_pointer().when(entry.selected, (el) => el.bg(colors.selected)).hover((style) => style.bg(colors.hover)).on_click((_event, cx) => actions.onOpen(cx)).on_mouse_down("left", (_event, cx) => actions.onPress(cx)).on_mouse_up("left", (_event, cx) => actions.onDrop(cx)).child(statusMark(colors, entry.status)).child(v_flex2().flex_1().min_w(0).child(optional(h_flex6().gap(6).items_center().child(entry.detail.yours === null ? name : name.font_medium()), entry.aside, (el, aside) => el.child(div5().flex_none().text_size(TEXT.detail).text_color(colors.dim).child(aside)))).child(toneLine(colors, entry.detail.yours, entry.detail.rest)));
+  const row = h_flex5().id(entry.id).px(8).py(5).flex_none().gap(7).items_center().rounded(8).cursor_pointer().when(entry.selected, (el) => el.bg(colors.selected)).hover((style) => style.bg(colors.hover)).on_click((_event, cx) => actions.onOpen(cx)).on_mouse_down("left", (_event, cx) => actions.onPress(cx)).on_mouse_up("left", (_event, cx) => actions.onDrop(cx)).child(statusMark(colors, entry.status)).child(v_flex2().flex_1().min_w(0).child(optional(h_flex5().gap(6).items_center().child(entry.detail.yours === null ? name : name.font_medium()), entry.aside, (el, aside) => el.child(div4().flex_none().text_size(TEXT.detail).text_color(colors.dim).child(aside)))).child(toneLine(colors, entry.detail.yours, entry.detail.rest)));
   return withMenu(row, actions.onMenu);
 }
 function threadMark(colors, thread) {
@@ -1472,7 +1476,7 @@ function threadEnd(colors, thread, view, onResolve) {
   if (view.hovered)
     return resolveButton(colors, thread, onResolve);
   const age = threadAge(thread, view.now);
-  return age === null ? null : div5().flex_none().text_size(TEXT.detail).text_color(colors.dim).child(age);
+  return age === null ? null : div4().flex_none().text_size(TEXT.detail).text_color(colors.dim).child(age);
 }
 function threadLines(colors, thread) {
   const lines = [
@@ -1483,8 +1487,8 @@ function threadLines(colors, thread) {
 }
 function threadRow(colors, thread, view, actions) {
   const title = fitted(thread.title, thread.resolved && !thread.active ? colors.muted : colors.foreground);
-  const first = h_flex6().h(TITLE_LINE).gap(7).items_center().child(isYourMove(threadGroup(thread)) ? title.font_medium() : title);
-  const row = h_flex6().id(`thread-${thread.key}`).px(10).py(7).flex_none().gap(7).items_start().rounded(8).cursor_pointer().when(thread.active, (el) => el.bg(colors.selected)).hover((style) => style.bg(colors.hover)).on_hover((on, cx) => actions.onHover(on, cx)).on_click((_event, cx) => actions.onOpen(cx)).child(h_flex6().h(TITLE_LINE).flex_none().items_center().child(threadMark(colors, thread))).child(v_flex2().flex_1().min_w(0).child(optional(first, threadEnd(colors, thread, view, actions.onResolve), (el, end) => el.child(end))).children(threadLines(colors, thread)));
+  const first = h_flex5().h(TITLE_LINE).gap(7).items_center().child(isYourMove(threadGroup(thread)) ? title.font_medium() : title);
+  const row = h_flex5().id(`thread-${thread.key}`).px(10).py(7).flex_none().gap(7).items_start().rounded(8).cursor_pointer().when(thread.active, (el) => el.bg(colors.selected)).hover((style) => style.bg(colors.hover)).on_hover((on, cx) => actions.onHover(on, cx)).on_click((_event, cx) => actions.onOpen(cx)).child(h_flex5().h(TITLE_LINE).flex_none().items_center().child(threadMark(colors, thread))).child(v_flex2().flex_1().min_w(0).child(optional(first, threadEnd(colors, thread, view, actions.onResolve), (el, end) => el.child(end))).children(threadLines(colors, thread)));
   return optional(row, actions.onMenu, withMenu);
 }
 
@@ -1500,7 +1504,7 @@ class ProjectList {
       id: "projects",
       label: "Projects",
       action: { id: "new-project", icon: chromeIcon("plus"), tip: "New project", onClick: openNewProjectDialog }
-    })).children(rows).when(rows.length === 0, (el) => el.child(div6().px(8).text_size(TEXT.label).text_color(colors.muted).child("No project yet. Start one with the + above.")));
+    })).children(rows).when(rows.length === 0, (el) => el.child(div5().px(8).text_size(TEXT.label).text_color(colors.muted).child("No project yet. Start one with the + above.")));
   }
   row(colors, scene, project, offline) {
     const groups = projectThreads(scene.snapshot, project).map(threadGroup);
@@ -1531,13 +1535,10 @@ class ProjectList {
 // src/parts/project-menu.ts
 import { v_flex as v_flex4 } from "gpui-base";
 import { closeOverlay as closeOverlay2 } from "herdr";
-function sessions(amount) {
-  return `${amount} session${amount === 1 ? "" : "s"}`;
-}
 function endings(project) {
   const { snapshot } = readScene();
   const { space, outside } = projectFootprint(snapshot, project);
-  const all = sessions(project.members.length);
+  const all = count(project.members.length, "session");
   return [
     {
       id: "close-project",
@@ -1657,7 +1658,7 @@ class RenameProjectDialog {
 }
 
 // src/parts/review.ts
-import { h_flex as h_flex8, InputState as InputState3, TextareaState, v_flex as v_flex6, VirtualListScrollHandle } from "gpui-base";
+import { h_flex as h_flex7, InputState as InputState3, TextareaState, v_flex as v_flex6, VirtualListScrollHandle } from "gpui-base";
 import { closeOverlay as closeOverlay4 } from "herdr";
 
 // src/review/diff.ts
@@ -1706,14 +1707,15 @@ function readHeader(file, line) {
   else if (line.startsWith("--- ") || line.startsWith("+++ "))
     file.path = sidePath(line) ?? file.path;
 }
-function openHunk(file, line, sizes) {
-  file.hunks.push({ header: line, lines: [] });
-  return {
+function openHunk(file, sizes) {
+  const at = {
     old: Number(sizes[1]),
     oldLeft: Number(sizes[2] ?? 1),
     now: Number(sizes[3]),
     nowLeft: Number(sizes[4] ?? 1)
   };
+  file.hunks.push({ now: { start: at.now, size: at.nowLeft }, lines: [] });
+  return at;
 }
 function readLine(lines, line, at) {
   const text = line.slice(1);
@@ -1754,7 +1756,7 @@ function parseDiff(text) {
     else if (line.startsWith(FILE))
       files.push(openFile(line));
     else if (file && sizes)
-      at = openHunk(file, line, sizes);
+      at = openHunk(file, sizes);
     else if (file)
       readHeader(file, line);
   }
@@ -1820,10 +1822,10 @@ function isEmpty(draft) {
   return draft.comments.length === 0 && draft.note.trim() === "";
 }
 function parseDrafts(value) {
-  if (!isRecord(value))
-    return {};
-  const drafts = Object.entries(value).map(([thread, draft]) => [thread, parseDraft(draft)]);
-  return Object.fromEntries(drafts.filter(([, draft]) => !isEmpty(draft)));
+  return parseRecord(value, (stored) => {
+    const draft = parseDraft(stored);
+    return isEmpty(draft) ? undefined : draft;
+  });
 }
 function withDraft(drafts, thread, draft) {
   const kept = Object.entries({ ...drafts, [thread]: draft });
@@ -1895,16 +1897,13 @@ function commentText(comment, index) {
   ].join(`
 `);
 }
-function countOf(comments) {
-  return comments === 1 ? "1 comment" : `${comments} comments`;
-}
 function draftKey(thread, pull) {
   return pull ? `${thread}#${pull.number}` : thread;
 }
 function reviewMessage(draft, paths, pull) {
   const comments = inOrder(draft.comments, paths);
   const what = pull ? `pull request #${pull.number} (${pull.url})` : "your branch";
-  const head = comments.length ? `Review of ${what}: ${countOf(comments.length)}.` : `Review of ${what}.`;
+  const head = comments.length ? `Review of ${what}: ${count(comments.length, "comment")}.` : `Review of ${what}.`;
   const note = draft.note.trim();
   return [head, ...note ? [note] : [], ...comments.map(commentText)].join(`
 
@@ -2117,14 +2116,13 @@ function discussionCard(discussion, index, columns, stale) {
     stale
   };
 }
-var NEW_SIDE = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))?/;
 function unchangedBefore(hunks) {
   let next = 1;
   return hunks.map((hunk) => {
-    const [, start = "1", count = "1"] = NEW_SIDE.exec(hunk.header) ?? [];
-    const first = Number(count) === 0 ? Number(start) + 1 : Number(start);
+    const { start, size } = hunk.now;
+    const first = size === 0 ? start + 1 : start;
     const gap = Math.max(0, first - next);
-    next = first + Number(count);
+    next = first + size;
     return gap;
   });
 }
@@ -2155,7 +2153,7 @@ function staleCards(entry, columns) {
 function gapRows(path, index, gap) {
   if (gap <= 0)
     return [];
-  return [{ kind: "hunk", key: `hunk:${path}:${index}`, text: `${gap} unchanged line${gap === 1 ? "" : "s"}` }];
+  return [{ kind: "hunk", key: `hunk:${path}:${index}`, text: count(gap, "unchanged line") }];
 }
 function linesWithCards(path, lines, cards) {
   return lines.flatMap((line) => {
@@ -2324,7 +2322,7 @@ function inTreeOrder(files) {
 
 // src/review/store.ts
 import { setShared as setShared4, shared as shared3 } from "herdr";
-var REVIEWS = "projects.reviews";
+var REVIEWS = `${MOD}.reviews`;
 function readDraft(key) {
   return parseDrafts(shared3(REVIEWS))[key] ?? NO_DRAFT;
 }
@@ -2364,9 +2362,9 @@ function whereOf(target) {
 }
 
 // src/review/view.ts
-import { div as div7, svg as svg4 } from "gpui-kit";
+import { div as div6, svg as svg4 } from "gpui-kit";
 import {
-  h_flex as h_flex7,
+  h_flex as h_flex6,
   Input as Input2,
   Scrollbar,
   Textarea,
@@ -2512,8 +2510,7 @@ function readType() {
   };
 }
 function readZoom() {
-  const { zoom } = settings();
-  return typeof zoom === "number" && zoom > 0 ? zoom : 1;
+  return numberOr(settings().zoom, 1);
 }
 var NUMBER_DIGITS = 4;
 var MARK2 = 3;
@@ -2546,11 +2543,11 @@ function tint(colors, line) {
   return line.sign === "-" ? `${colors.ansi1}1c` : null;
 }
 function lineNumber(colors, type, number) {
-  return div7().w(numbers(type)).flex_none().text_right().text_color(colors.dim).child(number === null ? "" : String(number));
+  return div6().w(numbers(type)).flex_none().text_right().text_color(colors.dim).child(number === null ? "" : String(number));
 }
 function lineRow(colors, type, row, active) {
   const { line } = row;
-  const face = h_flex7().w_full().h(type.row).flex_none().gap(Math.ceil(2 * type.char)).cursor_pointer().hover((style) => style.bg(colors.hover)).child(h_flex7().h_full().flex_none().child(optional(div7().w(MARK2).h_full().flex_none(), edgeOf(colors, row, active), (el, color) => el.bg(color))).child(lineNumber(colors, type, line.now ?? line.old))).child(codeText(colors, type, row));
+  const face = h_flex6().w_full().h(type.row).flex_none().gap(Math.ceil(2 * type.char)).cursor_pointer().hover((style) => style.bg(colors.hover)).child(h_flex6().h_full().flex_none().child(optional(div6().w(MARK2).h_full().flex_none(), edgeOf(colors, row, active), (el, color) => el.bg(color))).child(lineNumber(colors, type, line.now ?? line.old))).child(codeText(colors, type, row));
   if (active)
     return face.bg(`${colors.accent}26`);
   return optional(face, tint(colors, line), (el, color) => el.bg(color));
@@ -2569,11 +2566,11 @@ function codeText(colors, type, row) {
   const pieces = tokens(row.text, grammarOf(row.anchor.path)).flatMap((piece) => {
     const color = SYNTAX[piece.kind];
     return (type.ligatures ? [piece.text] : apart(piece.text)).map((part) => {
-      const span = div7().flex_none().whitespace_nowrap().child(part || " ");
+      const span = div6().flex_none().whitespace_nowrap().child(part || " ");
       return color ? span.text_color(colors[color]) : span;
     });
   });
-  return h_flex7().flex_1().min_w(0).children(pieces);
+  return h_flex6().flex_1().min_w(0).children(pieces);
 }
 function edgeOf(colors, row, active) {
   if (row.commented || active)
@@ -2585,7 +2582,7 @@ function edgeOf(colors, row, active) {
   return row.line.sign === "-" ? colors.ansi1 : null;
 }
 function foldRow(colors, type, text) {
-  return h_flex7().w_full().h(type.row).flex_none().pl(gutter(type)).items_center().bg(colors.raised).text_size(type.size - 1).text_color(colors.dim).child(text);
+  return h_flex6().w_full().h(type.row).flex_none().pl(gutter(type)).items_center().bg(colors.raised).text_size(type.size - 1).text_color(colors.dim).child(text);
 }
 function edge(colors, card) {
   if (card.stale)
@@ -2593,10 +2590,10 @@ function edge(colors, card) {
   return card.from === "github" ? colors.muted : colors.accent;
 }
 function cardRow(colors, type, row, columns) {
-  return div7().w_full().h(rowHeight(row, type)).flex_none().pl(gutter(type)).py(COMMENT_GAP).cursor_pointer().child(v_flex5().w(Math.ceil(columns * type.char) + 2 * COMMENT_PAD.x).h_full().px(COMMENT_PAD.x).py(COMMENT_PAD.y).rounded(6).bg(colors.raised).border_l(2).border_color(edge(colors, row)).text_color(colors.foreground).children(row.lines.map((line) => div7().h(type.row).flex_none().whitespace_nowrap().when(line.head, (el) => el.text_color(colors.muted)).child(line.text || " "))));
+  return div6().w_full().h(rowHeight(row, type)).flex_none().pl(gutter(type)).py(COMMENT_GAP).cursor_pointer().child(v_flex5().w(Math.ceil(columns * type.char) + 2 * COMMENT_PAD.x).h_full().px(COMMENT_PAD.x).py(COMMENT_PAD.y).rounded(6).bg(colors.raised).border_l(2).border_color(edge(colors, row)).text_color(colors.foreground).children(row.lines.map((line) => div6().h(type.row).flex_none().whitespace_nowrap().when(line.head, (el) => el.text_color(colors.muted)).child(line.text || " "))));
 }
 function plainRow(colors, type, text) {
-  return div7().w_full().h(type.row).flex_none().px(12).truncate().text_color(colors.dim).child(text);
+  return div6().w_full().h(type.row).flex_none().px(12).truncate().text_color(colors.dim).child(text);
 }
 function diffPane(colors, props) {
   const { rows, type } = props;
@@ -2610,30 +2607,24 @@ function diffPane(colors, props) {
     return row.kind === "hunk" ? foldRow(colors, type, row.text) : plainRow(colors, type, row.text);
   };
   const list = v_virtual_list("review-diff", rows.length, props.heights, (index) => rows[index]?.key ?? String(index), (range) => rows.slice(range.start, range.end).map(draw)).track_scroll(props.scroll).on_item_click(props.onPick).size_full();
-  return div7().id("review-diff-box").flex_1().min_h(0).relative().font_family(type.family).text_size(type.size).font_weight(type.weight).on_size_change((size, cx) => props.onWidth(size.width / readZoom(), cx)).on_mouse_down("left", (event) => props.onPress(event.modifiers.shift)).on_scroll_wheel((_event, cx) => props.onScroll(cx)).child(div7().id("review-diff-x").size_full().overflow_x_scrollbar().child(div7().w_full().min_w(Math.ceil(props.widest * type.char) + gutter(type) + DIFF_END).h_full().child(list))).child(Scrollbar.vertical("review-diff").viewport_from_layout().absolute().inset_0()).children(props.shown ? [stickyHead(colors, type, props.shown)] : []);
+  return div6().id("review-diff-box").flex_1().min_h(0).relative().font_family(type.family).text_size(type.size).font_weight(type.weight).on_size_change((size, cx) => props.onWidth(size.width / readZoom(), cx)).on_mouse_down("left", (event) => props.onPress(event.modifiers.shift)).on_scroll_wheel((_event, cx) => props.onScroll(cx)).child(div6().id("review-diff-x").size_full().overflow_x_scrollbar().child(div6().w_full().min_w(Math.ceil(props.widest * type.char) + gutter(type) + DIFF_END).h_full().child(list))).child(Scrollbar.vertical("review-diff").viewport_from_layout().absolute().inset_0()).children(props.shown ? [stickyHead(colors, type, props.shown)] : []);
 }
 function stickyHead(colors, type, file) {
-  return div7().absolute().top(0).left(0).right(0).bg(colors.popover).child(cardHead(colors, type, file));
+  return div6().absolute().top(0).left(0).right(0).bg(colors.popover).child(cardHead(colors, type, file));
 }
 function counts(colors, added, removed) {
-  const count = (amount, sign, color) => div7().flex_none().text_size(11).text_color(color).child(`${sign}${amount}`);
+  const count = (amount, sign, color) => div6().flex_none().text_size(11).text_color(color).child(`${sign}${amount}`);
   return [
     ...added > 0 ? [count(added, "+", colors.ansi2)] : [],
     ...removed > 0 ? [count(removed, "−", colors.ansi1)] : []
   ];
-}
-function badge2(colors, amount, own) {
-  const face = div7().px(5).h(16).flex().flex_none().items_center().rounded(8).text_size(10.5).font_semibold();
-  if (own)
-    return face.bg(colors.accent).text_color(colors.background).child(String(amount));
-  return face.border_1().border_color(colors.input).text_color(colors.muted).child(String(amount));
 }
 var TREE_ROW = 24;
 function inset(depth) {
   return 8 + depth * 14;
 }
 function folderRow(colors, row, onFold) {
-  return h_flex7().id(`review-folder-${row.path}`).h(TREE_ROW).flex_none().pl(inset(row.depth)).pr(8).gap(6).items_center().rounded(6).cursor_pointer().text_color(colors.muted).hover((style) => style.bg(colors.hover)).on_click((_event, cx) => onFold(cx)).child(svg4(chromeIcon("folder")).size(12).flex_none()).child(div7().min_w(0).truncate().child(row.name)).child(svg4(chromeIcon(row.open ? "chevron-down" : "chevron-right")).size(10).flex_none().text_color(colors.dim));
+  return h_flex6().id(`review-folder-${row.path}`).h(TREE_ROW).flex_none().pl(inset(row.depth)).pr(8).gap(6).items_center().rounded(6).cursor_pointer().text_color(colors.muted).hover((style) => style.bg(colors.hover)).on_click((_event, cx) => onFold(cx)).child(svg4(chromeIcon("folder")).size(12).flex_none()).child(div6().min_w(0).truncate().child(row.name)).child(svg4(chromeIcon(row.open ? "chevron-down" : "chevron-right")).size(10).flex_none().text_color(colors.dim));
 }
 function nameColor(colors, entry) {
   if (entry.gone)
@@ -2645,48 +2636,48 @@ function nameColor(colors, entry) {
 function fileRow(colors, row, open, onOpen) {
   const { entry } = row;
   const { file } = entry;
-  return h_flex7().id(`review-file-${file.path}`).h(TREE_ROW).flex_none().pl(inset(row.depth) + 18).pr(8).gap(8).items_center().rounded(6).cursor_pointer().when(open, (el) => el.bg(colors.selected)).hover((style) => style.bg(colors.hover)).on_click((_event, cx) => onOpen(cx)).child(div7().flex_1().min_w(0).truncate().text_color(nameColor(colors, entry)).child(row.name)).when(entry.discussions.length > 0, (el) => el.child(badge2(colors, entry.discussions.length, false))).when(entry.comments.length > 0, (el) => el.child(badge2(colors, entry.comments.length, true))).children(counts(colors, file.added, file.removed));
+  return h_flex6().id(`review-file-${file.path}`).h(TREE_ROW).flex_none().pl(inset(row.depth) + 18).pr(8).gap(8).items_center().rounded(6).cursor_pointer().when(open, (el) => el.bg(colors.selected)).hover((style) => style.bg(colors.hover)).on_click((_event, cx) => onOpen(cx)).child(div6().flex_1().min_w(0).truncate().text_color(nameColor(colors, entry)).child(row.name)).when(entry.discussions.length > 0, (el) => el.child(countPill(colors, entry.discussions.length, null))).when(entry.comments.length > 0, (el) => el.child(countPill(colors, entry.comments.length, colors.accent))).children(counts(colors, file.added, file.removed));
 }
 function fileList(colors, props) {
   const draw = (row) => row.kind === "folder" ? folderRow(colors, row, (cx) => props.onFold(row.path, cx)) : fileRow(colors, row, row.entry.file.path === props.open, (cx) => props.onOpen(row.entry.file.path, cx));
   const filter = Input2.new(props.filter).h(26).flex_none().mx(6).mt(6).px(8).rounded(6).border_1().border_color(colors.border).text_size(12).text_color(colors.foreground);
-  const tree = v_flex5().id("review-files").flex_1().min_h(0).p(6).overflow_y_scrollbar().children(props.rows.map(draw)).when(props.rows.length === 0, (el) => el.child(div7().p(8).text_size(12).text_color(colors.muted).child(props.empty)));
+  const tree = v_flex5().id("review-files").flex_1().min_h(0).p(6).overflow_y_scrollbar().children(props.rows.map(draw)).when(props.rows.length === 0, (el) => el.child(div6().p(8).text_size(12).text_color(colors.muted).child(props.empty)));
   return v_flex5().w(300).h_full().flex_none().border_r(1).border_color(colors.border).text_size(12).child(filter).child(tree);
 }
 function pullTab(colors, pull, shown, onPick) {
-  return h_flex7().id(`review-pull-${pull.number}`).h(24).max_w(340).min_w(0).px(8).gap(6).items_center().rounded(6).text_size(11.5).cursor_pointer().when(shown, (el) => el.bg(colors.selected)).text_color(shown ? colors.foreground : colors.muted).hover((style) => style.bg(colors.hover)).on_click((_event, cx) => onPick(cx)).child(div7().flex_none().font_medium().child(`#${pull.number}`)).child(div7().min_w(0).truncate().child(pull.title)).child(div7().flex_none().text_color(colors.dim).child(stageLabel(pull.stage)));
+  return tabFace(colors, `review-pull-${pull.number}`, shown).max_w(340).min_w(0).text_size(11.5).on_click((_event, cx) => onPick(cx)).child(div6().flex_none().font_medium().child(`#${pull.number}`)).child(div6().min_w(0).truncate().child(pull.title)).child(div6().flex_none().text_color(colors.dim).child(stageLabel(pull.stage)));
 }
 function pullStrip(colors, props) {
   if (props.choices.length < 2)
     return [];
   const tabs = props.choices.map((pull) => pullTab(colors, pull, pull.url === props.shown?.url, (cx) => props.onPick(pull, cx)));
   return [
-    h_flex7().h(34).flex_none().px(10).gap(4).items_center().border_b(1).border_color(colors.border).children(tabs)
+    h_flex6().h(34).flex_none().px(10).gap(4).items_center().border_b(1).border_color(colors.border).children(tabs)
   ];
 }
 function reviewHead(colors, props) {
   const added = props.files.reduce((sum, file) => sum + file.added, 0);
   const removed = props.files.reduce((sum, file) => sum + file.removed, 0);
-  const bar = h_flex7().h(44).flex_none().px(14).gap(8).items_center().border_b(1).border_color(colors.border).text_size(13).child(svg4(chromeIcon("git-compare")).size(14).flex_none().text_color(colors.muted)).child(div7().flex_none().font_semibold().child("Review")).child(div7().min_w(0).truncate().text_color(colors.muted).child(props.title));
-  return optional(bar, props.range, (el, range) => el.child(div7().flex_none().px(6).py(1).rounded(4).border_1().border_color(colors.border).text_size(11).text_color(colors.muted).child(range))).children(counts(colors, added, removed)).child(div7().flex_1()).child(props.loading ? svg4(chromeIcon("spinner")).size(13).flex_none().text_color(colors.working).spin(900) : iconButton(colors, {
+  const bar = h_flex6().h(44).flex_none().px(14).gap(8).items_center().border_b(1).border_color(colors.border).text_size(13).child(svg4(chromeIcon("git-compare")).size(14).flex_none().text_color(colors.muted)).child(div6().flex_none().font_semibold().child("Review")).child(div6().min_w(0).truncate().text_color(colors.muted).child(props.title));
+  return optional(bar, props.range, (el, range) => el.child(div6().flex_none().px(6).py(1).rounded(4).border_1().border_color(colors.border).text_size(11).text_color(colors.muted).child(range))).children(counts(colors, added, removed)).child(div6().flex_1()).child(props.loading ? spinner(colors, 13) : iconButton(colors, {
     id: "review-refresh",
-    icon: "mods/projects/refresh.svg",
+    icon: `mods/${MOD}/refresh.svg`,
     tip: "Read the diff again",
     onClick: props.onRefresh
   })).child(iconButton(colors, { id: "review-close", icon: chromeIcon("x"), tip: "Close", onClick: props.onClose }));
 }
 function cardHead(colors, type, file) {
   const cut = file.path.lastIndexOf("/");
-  const bar = h_flex7().w_full().h(FILE_HEAD).px(12).gap(8).items_center().bg(colors.raised).border_t(1).border_b(1).border_color(colors.border).text_size(type.size - 1).text_color(colors.foreground).child(div7().flex_none().child(file.path.slice(cut + 1))).child(div7().min_w(0).truncate().text_color(colors.muted).child(file.path.slice(0, cut + 1)));
-  const head = optional(bar, file.from, (el, from) => el.child(div7().min_w(0).truncate().text_color(colors.dim).child(`from ${from}`))).children(counts(colors, file.added, file.removed));
-  return div7().w_full().h(FILE_GAP + FILE_HEAD).flex_none().pt(FILE_GAP).child(head);
+  const bar = h_flex6().w_full().h(FILE_HEAD).px(12).gap(8).items_center().bg(colors.raised).border_t(1).border_b(1).border_color(colors.border).text_size(type.size - 1).text_color(colors.foreground).child(div6().flex_none().child(file.path.slice(cut + 1))).child(div6().min_w(0).truncate().text_color(colors.muted).child(file.path.slice(0, cut + 1)));
+  const head = optional(bar, file.from, (el, from) => el.child(div6().min_w(0).truncate().text_color(colors.dim).child(`from ${from}`))).children(counts(colors, file.added, file.removed));
+  return div6().w_full().h(FILE_GAP + FILE_HEAD).flex_none().pt(FILE_GAP).child(head);
 }
 function composer(colors, props) {
-  return v_flex5().id("review-composer").flex_none().p(10).gap(8).border_t(1).border_color(colors.border).bg(colors.chrome).child(h_flex7().gap(8).items_center().text_size(11.5).child(div7().flex_none().text_color(colors.muted).child(props.where)).child(div7().flex_1().min_w(0).truncate().font_family(props.type.family).text_color(colors.dim).child(props.code.trim()))).child(Textarea.new(props.field).h(96).p(8).rounded(8).border_1().border_color(colors.input).bg(colors.background).text_size(12.8).text_color(colors.foreground)).child(h_flex7().gap(8).justify_end().children(props.buttons.map((button) => textButton(colors, button))));
+  return v_flex5().id("review-composer").flex_none().p(10).gap(8).border_t(1).border_color(colors.border).bg(colors.chrome).child(h_flex6().gap(8).items_center().text_size(11.5).child(div6().flex_none().text_color(colors.muted).child(props.where)).child(div6().flex_1().min_w(0).truncate().font_family(props.type.family).text_color(colors.dim).child(props.code.trim()))).child(fieldFace(colors, Textarea.new(props.field).h(96).p(8))).child(buttonRow(colors, props.buttons));
 }
 function reviewFoot(colors, props) {
-  const bar = h_flex7().flex_none().p(10).gap(10).items_center().border_t(1).border_color(colors.border).child(Input2.new(props.note).flex_1().min_w(0).h(32).px(10).rounded(8).border_1().border_color(colors.input).bg(colors.background).text_size(12.5).text_color(colors.foreground));
-  return optional(bar, props.error, (el, error) => el.child(div7().max_w(520).text_size(11.5).text_color(colors.blocked).child(error))).child(textButton(colors, props.send));
+  const bar = h_flex6().flex_none().p(10).gap(10).items_center().border_t(1).border_color(colors.border).child(fieldFace(colors, Input2.new(props.note).flex_1().min_w(0).h(32).px(10)));
+  return optional(bar, props.error, (el, error) => el.child(div6().max_w(520).text_size(11.5).text_color(colors.blocked).child(error))).child(textButton(colors, props.send));
 }
 
 // src/parts/review.ts
@@ -2708,7 +2699,6 @@ class ReviewDialog {
   subject = null;
   diff = null;
   discussions = [];
-  asked = false;
   round = 0;
   loading = false;
   error = null;
@@ -2740,14 +2730,14 @@ class ReviewDialog {
     const colors = readTheme();
     const type = readType();
     const thread = this.find();
-    if (thread && !this.asked)
+    if (thread && this.round === 0)
       this.load(cx);
     const draft = readDraft(this.key());
     const files = reviewFiles(this.changed(), draft.comments, this.discussions);
     const drawn = this.draw(inTreeOrder(files), type, cx);
     const open = files.some((entry) => entry.file.path === this.open) ? this.open : fileAt(drawn.starts, 0);
     const shown = files.find((entry) => entry.file.path === open)?.file ?? null;
-    return v_flex6().id("review").size_full().bg(colors.popover).text_color(colors.foreground).track_focus(this.handle).child(this.head(colors, thread)).children(this.strip(colors, thread)).child(h_flex8().flex_1().min_h(0).items_start().child(this.tree(colors, files, drawn, open)).child(this.diffSide(colors, type, drawn, shown))).child(this.foot(colors, thread, draft));
+    return v_flex6().id("review").size_full().bg(colors.popover).text_color(colors.foreground).track_focus(this.handle).child(this.head(colors, thread)).children(this.strip(colors, thread)).child(h_flex7().flex_1().min_h(0).items_start().child(this.tree(colors, files, drawn, open)).child(this.diffSide(colors, type, drawn, shown))).child(this.foot(colors, thread, draft));
   }
   close() {
     if (this.sent)
@@ -2900,7 +2890,7 @@ class ReviewDialog {
     return replies > 0 ? `Send review · ${comments} · ${replies} to GitHub` : `Send review · ${comments}`;
   }
   sendButton(thread, draft) {
-    const empty = draft.comments.length === 0 && this.note.value().trim() === "";
+    const empty = isEmpty(withNote(draft, this.note.value()));
     return {
       id: "review-send",
       label: this.sendLabel(draft),
@@ -2971,7 +2961,6 @@ class ReviewDialog {
     const range = reviewRange(subject, thread.checkout?.branch ?? "");
     const round = ++this.round;
     const latest = () => this.round === round;
-    this.asked = true;
     this.loading = true;
     this.error = null;
     cx.spawn(async (task) => {
@@ -3062,7 +3051,7 @@ class ReviewDialog {
     saveDraft(this.key(), withComment(draft, target.anchor, { code: target.code, body: this.field.value(), about }));
   }
   keepNote() {
-    if (this.sent || !this.asked)
+    if (this.sent || this.round === 0)
       return;
     const draft = readDraft(this.key());
     if (draft.note === this.note.value())
@@ -3135,8 +3124,8 @@ class ReviewDialog {
 }
 
 // src/parts/thread-head.ts
-import { div as div8 } from "gpui-kit";
-import { h_flex as h_flex9, v_flex as v_flex7 } from "gpui-base";
+import { div as div7 } from "gpui-kit";
+import { h_flex as h_flex8, v_flex as v_flex7 } from "gpui-base";
 var BUTTON = ICON_BUTTON.regular.box;
 var GAP = 6;
 var DRAWERS = [
@@ -3149,7 +3138,7 @@ function drawerButtons(colors, shown) {
     icon: drawer.icon,
     tip: drawer.tip,
     active: shown === drawer.id,
-    onClick: () => toggleDrawer(drawer.id)
+    onClick: () => reportView(toggleDrawer(drawer.id))
   }));
 }
 function workButtons(colors, thread) {
@@ -3167,7 +3156,7 @@ function workButtons(colors, thread) {
       id: "pull-request",
       label: `#${pull.number}`,
       tip: `Open pull request #${pull.number} in the browser`,
-      onClick: () => openLink(pull.url)
+      onClick: (cx) => cx.open_url(pull.url)
     })
   ] : [];
   return [...thread.checkout ? [review] : [], ...link];
@@ -3186,10 +3175,10 @@ function resolveButton2(colors, thread) {
 }
 function controls(colors, thread, drawer) {
   const groups = [workButtons(colors, thread), drawerButtons(colors, drawer), [resolveButton2(colors, thread)]];
-  return h_flex9().flex_none().gap(10).children(groups.filter((group) => group.length > 0).map((group) => h_flex9().gap(4).children(group)));
+  return h_flex8().flex_none().gap(10).children(groups.filter((group) => group.length > 0).map((group) => h_flex8().gap(4).children(group)));
 }
 function title2(colors, thread) {
-  const name = div8().min_w(0).truncate().font_medium().text_color(colors.foreground).child(thread.title);
+  const name = div7().min_w(0).truncate().font_medium().text_color(colors.foreground).child(thread.title);
   if (!canRename(thread))
     return name;
   return name.id("thread-title").cursor_pointer().tooltip("Rename thread").on_click(() => renameThread(thread));
@@ -3197,7 +3186,7 @@ function title2(colors, thread) {
 function stateLine(colors, thread) {
   const { state, rest } = threadSummary(thread, Date.now());
   const line = toneLine(colors, state, rest).id("thread-state").flex_1().tooltip(joinParts([state, rest]) ?? state);
-  return h_flex9().gap(GAP).child(div8().w(BUTTON).flex_none()).child(markBox()).child(line);
+  return h_flex8().gap(GAP).child(div7().w(BUTTON).flex_none()).child(markBox()).child(line);
 }
 var threadHead = {
   render() {
@@ -3205,8 +3194,8 @@ var threadHead = {
     const panel = readPanel();
     const { snapshot, projects } = readScene();
     const thread = threadAt(snapshot, projects, panel.thread);
-    const name = h_flex9().flex_1().min_w(0).child(thread ? title2(colors, thread) : fitted("This thread has ended.", colors.dim));
-    const first = h_flex9().h(BUTTON).gap(GAP).items_center().child(iconButton(colors, {
+    const name = h_flex8().flex_1().min_w(0).child(thread ? title2(colors, thread) : fitted("This thread has ended.", colors.dim));
+    const first = h_flex8().h(BUTTON).gap(GAP).items_center().child(iconButton(colors, {
       id: "back",
       icon: chromeIcon("chevron-left"),
       tip: "All threads",
@@ -3218,14 +3207,15 @@ var threadHead = {
 };
 
 // src/parts/thread-panel.ts
-import { div as div9 } from "gpui-kit";
+import { div as div8 } from "gpui-kit";
 import { v_flex as v_flex8 } from "gpui-base";
 import { setAgentOrder } from "herdr";
 var AGE_REFRESH = 60000;
 function emptyText2(shown) {
   if (!shown)
     return "Pick a project on the left.";
-  if (leadOf(shown)?.status === "blocked")
+  const lead = leadOf(shown);
+  if (lead && isWaiting(lead))
     return "No thread yet. The orchestrator waits on you, in the middle.";
   return "No thread yet. Ask the orchestrator for some work.";
 }
@@ -3245,7 +3235,7 @@ class ThreadPanel {
     const groups = groupThreads(shown ? projectThreads(snapshot, shown) : []);
     const threads = groups.flatMap((group) => group.threads);
     this.publishOrder(agentOrder(snapshot.agents, threads));
-    return v_flex8().id("threads").size_full().min_h(0).px(8).pb(8).bg(colors.chrome).text_size(TEXT.title).overflow_y_scrollbar().children(groups.flatMap((group) => this.group(colors, group, now))).when(threads.length === 0, (el) => el.child(div9().px(8).pt(12).text_size(TEXT.label).text_color(colors.muted).child(emptyText2(shown))));
+    return v_flex8().id("threads").size_full().min_h(0).px(8).pb(8).bg(colors.chrome).text_size(TEXT.title).overflow_y_scrollbar().children(groups.flatMap((group) => this.group(colors, group, now))).when(threads.length === 0, (el) => el.child(div8().px(8).pt(12).text_size(TEXT.label).text_color(colors.muted).child(emptyText2(shown))));
   }
   group(colors, group, now) {
     const open = !this.folded.has(group.id);
@@ -3291,19 +3281,18 @@ class ThreadPanel {
 }
 
 // src/parts/top-bar.ts
-import { div as div10 } from "gpui-kit";
+import { div as div9 } from "gpui-kit";
 var topBar = {
   render() {
-    return div10().size_full().bg(readTheme().chrome);
+    return div9().size_full().bg(readTheme().chrome);
   }
 };
 
 // src/mods/projects.ts
-var MAIN = "projects";
 function readGiven() {
   const given = asRecord(props());
   return {
-    part: text(given.part) ?? MAIN,
+    part: text(given.part) ?? MOD,
     overlay: text(given.overlay),
     project: text(given.project),
     thread: text(given.thread)
@@ -3316,7 +3305,7 @@ function need(value, what) {
 }
 var PARTS = {
   top: () => topBar,
-  projects: (_given, cx) => {
+  [MOD]: (_given, cx) => {
     startBackground(cx);
     return new ProjectList;
   },
@@ -3342,7 +3331,7 @@ class Projects extends View {
     this.part = createPart(readGiven(), cx);
   }
   render(cx) {
-    return this.part?.render(cx) ?? div11();
+    return this.part?.render(cx) ?? div10();
   }
   close() {
     this.part?.close?.();

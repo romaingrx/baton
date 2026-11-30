@@ -1,5 +1,6 @@
 import { div, svg, type Element } from "gpui-kit";
 import { h_flex } from "gpui-base";
+import { reportView } from "../navigation";
 import { readPanel, togglePanel } from "../panel";
 import { readScene } from "../snapshot";
 import { middleSession, type MiddleSession } from "../threads";
@@ -36,7 +37,7 @@ export const projectHead: Part = {
           icon: chromeIcon("panel-right"),
           tip: "Threads panel",
           active: !readPanel().hidden,
-          onClick: togglePanel,
+          onClick: () => reportView(togglePanel()),
         }),
       );
   },

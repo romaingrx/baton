@@ -1,11 +1,11 @@
-import { appHome, notify, openOverlay, window } from "herdr";
+import { appHome, notify, openOverlay } from "herdr";
 import { core, runCommand, runProgram } from "./host";
 import { LABELS } from "./kit";
+import { MOD } from "./mod";
 import { leadOf, type Project } from "./projects";
 import { all, DONE, settle, type Outcome } from "./result";
 import type { OwnTab, Thread } from "./threads";
 
-const MOD = "projects";
 /** The launcher checks the machine, copies its scripts there and starts Claude: give it time on a slow line. */
 const START_TIMEOUT = 180_000;
 /** Herdr holds a message for up to a minute while the person types in that terminal. */
@@ -138,10 +138,4 @@ export async function closeProject(ownSpace: string | null, outside: readonly st
 export function ungroupProject(project: Project): Promise<Outcome> {
   const cleared = LABELS.map((name) => `${name}=`);
   return all(project.members.map((member) => label(member.address, cleared)));
-}
-
-/** Opens a web page in the person's browser. */
-export function openLink(url: string): void {
-  const opener = window()?.platform === "macos" ? "open" : "xdg-open";
-  reportFailureOf("Could not open the link", () => runProgram(opener, [url]));
 }

@@ -11,11 +11,25 @@ import {
   type VirtualListScrollHandle,
 } from "gpui-base";
 import { settings } from "herdr";
+import { MOD } from "../mod";
 import { text } from "../parse";
 import { stageLabel, type Pull, type Stack } from "../pulls";
-import { chromeIcon, iconButton, optional, textButton, type Handler, type TextButton, type Theme } from "../ui";
+import {
+  buttonRow,
+  chromeIcon,
+  countPill,
+  fieldFace,
+  iconButton,
+  optional,
+  spinner,
+  tabFace,
+  textButton,
+  type Handler,
+  type TextButton,
+  type Theme,
+} from "../ui";
 import type { DiffFile, DiffLine } from "./diff";
-import type { Card, ReviewFile, Row } from "./rows";
+import type { Card, LineRow, ReviewFile, Row } from "./rows";
 import { apart, grammarOf, tokens, type TokenKind } from "./syntax";
 import type { TreeRow } from "./tree";
 
@@ -66,8 +80,7 @@ export function readType(): Type {
 
 /** How many times a px of the window is a px of a mod. */
 export function readZoom(): number {
-  const { zoom } = settings();
-  return typeof zoom === "number" && zoom > 0 ? zoom : 1;
+  return numberOr(settings().zoom, 1);
 }
 
 const NUMBER_DIGITS = 4;
@@ -120,7 +133,7 @@ function lineNumber(colors: Theme, type: Type, number: number | null): Element {
     .child(number === null ? "" : String(number));
 }
 
-function lineRow(colors: Theme, type: Type, row: Extract<Row, { kind: "line" }>, active: boolean): Element {
+function lineRow(colors: Theme, type: Type, row: LineRow, active: boolean): Element {
   const { line } = row;
   const face = h_flex()
     .w_full()
@@ -156,7 +169,7 @@ const SYNTAX: Readonly<Record<TokenKind, keyof Theme | null>> = {
 };
 
 /** The text of a line, each piece in the color of what it is. */
-function codeText(colors: Theme, type: Type, row: Extract<Row, { kind: "line" }>): Element {
+function codeText(colors: Theme, type: Type, row: LineRow): Element {
   const pieces = tokens(row.text, grammarOf(row.anchor.path)).flatMap((piece) => {
     const color = SYNTAX[piece.kind];
     // App text joins marks such as `=>` and has no switch for it: drawn apart, they stay as the terminal shows them.
@@ -176,7 +189,7 @@ function codeText(colors: Theme, type: Type, row: Extract<Row, { kind: "line" }>
  * the person's own comment stands out, a discussion on GitHub is quiet. Else
  * it is the line's own change: added or removed.
  */
-function edgeOf(colors: Theme, row: Extract<Row, { kind: "line" }>, active: boolean): Color | null {
+function edgeOf(colors: Theme, row: LineRow, active: boolean): Color | null {
   if (row.commented || active) return colors.accent;
   if (row.discussed) return colors.muted;
   if (row.line.sign === "+") return colors.ansi2;
@@ -341,13 +354,6 @@ function counts(colors: Theme, added: number, removed: number): Element[] {
   ];
 }
 
-/** How many cards a file has: filled for the person's comments, an outline for the discussions on GitHub. */
-function badge(colors: Theme, amount: number, own: boolean): Element {
-  const face = div().px(5).h(16).flex().flex_none().items_center().rounded(8).text_size(10.5).font_semibold();
-  if (own) return face.bg(colors.accent).text_color(colors.background).child(String(amount));
-  return face.border_1().border_color(colors.input).text_color(colors.muted).child(String(amount));
-}
-
 type FolderRow = Extract<TreeRow, { kind: "folder" }>;
 type FileRow = Extract<TreeRow, { kind: "file" }>;
 
@@ -407,8 +413,8 @@ function fileRow(colors: Theme, row: FileRow, open: boolean, onOpen: Handler): E
     .hover((style) => style.bg(colors.hover))
     .on_click((_event, cx) => onOpen(cx))
     .child(div().flex_1().min_w(0).truncate().text_color(nameColor(colors, entry)).child(row.name))
-    .when(entry.discussions.length > 0, (el) => el.child(badge(colors, entry.discussions.length, false)))
-    .when(entry.comments.length > 0, (el) => el.child(badge(colors, entry.comments.length, true)))
+    .when(entry.discussions.length > 0, (el) => el.child(countPill(colors, entry.discussions.length, null)))
+    .when(entry.comments.length > 0, (el) => el.child(countPill(colors, entry.comments.length, colors.accent)))
     .children(counts(colors, file.added, file.removed));
 }
 
@@ -483,20 +489,10 @@ export interface PullStrip {
 
 /** One pull request of a stack, as a tab: its number, its title, and where it stands. */
 function pullTab(colors: Theme, pull: Pull, shown: boolean, onPick: Handler): Element {
-  return h_flex()
-    .id(`review-pull-${pull.number}`)
-    .h(24)
+  return tabFace(colors, `review-pull-${pull.number}`, shown)
     .max_w(340)
     .min_w(0)
-    .px(8)
-    .gap(6)
-    .items_center()
-    .rounded(6)
     .text_size(11.5)
-    .cursor_pointer()
-    .when(shown, (el) => el.bg(colors.selected))
-    .text_color(shown ? colors.foreground : colors.muted)
-    .hover((style) => style.bg(colors.hover))
     .on_click((_event, cx) => onPick(cx))
     .child(div().flex_none().font_medium().child(`#${pull.number}`))
     .child(div().min_w(0).truncate().child(pull.title))
@@ -547,10 +543,10 @@ export function reviewHead(colors: Theme, props: ReviewHead): Element {
     .child(div().flex_1())
     .child(
       props.loading
-        ? svg(chromeIcon("spinner")).size(13).flex_none().text_color(colors.working).spin(900)
+        ? spinner(colors, 13)
         : iconButton(colors, {
             id: "review-refresh",
-            icon: "mods/projects/refresh.svg",
+            icon: `mods/${MOD}/refresh.svg`,
             tip: "Read the diff again",
             onClick: props.onRefresh,
           }),
@@ -635,23 +631,8 @@ export function composer(colors: Theme, props: Composer): Element {
             .child(props.code.trim()),
         ),
     )
-    .child(
-      Textarea.new(props.field)
-        .h(96)
-        .p(8)
-        .rounded(8)
-        .border_1()
-        .border_color(colors.input)
-        .bg(colors.background)
-        .text_size(12.8)
-        .text_color(colors.foreground),
-    )
-    .child(
-      h_flex()
-        .gap(8)
-        .justify_end()
-        .children(props.buttons.map((button) => textButton(colors, button))),
-    );
+    .child(fieldFace(colors, Textarea.new(props.field).h(96).p(8)))
+    .child(buttonRow(colors, props.buttons));
 }
 
 export interface ReviewFoot {
@@ -670,19 +651,7 @@ export function reviewFoot(colors: Theme, props: ReviewFoot): Element {
     .items_center()
     .border_t(1)
     .border_color(colors.border)
-    .child(
-      Input.new(props.note)
-        .flex_1()
-        .min_w(0)
-        .h(32)
-        .px(10)
-        .rounded(8)
-        .border_1()
-        .border_color(colors.input)
-        .bg(colors.background)
-        .text_size(12.5)
-        .text_color(colors.foreground),
-    );
+    .child(fieldFace(colors, Input.new(props.note).flex_1().min_w(0).h(32).px(10)));
   return optional(bar, props.error, (el, error) =>
     // An error can be a few lines, such as what GitHub answers: it is shown whole.
     el.child(div().max_w(520).text_size(11.5).text_color(colors.blocked).child(error)),

@@ -1,8 +1,8 @@
 import type { Status } from "herdr";
 import { sessionKit } from "./kit";
 import { leadOf, type Project } from "./projects";
-import { attention, groupOf, isYourMove, mostUrgent, type Group } from "./status";
-import { joinParts } from "./text";
+import { attention, isWaiting, isYourMove, mostUrgent, type Group } from "./status";
+import { count, joinParts } from "./text";
 
 /** The line under a project's name, in the two tones it is drawn in. */
 export interface Detail {
@@ -24,10 +24,6 @@ export interface Entry {
   /** The most urgent state of its sessions that are not put away. */
   readonly status: Status | null;
   readonly selected: boolean;
-}
-
-function count(amount: number, noun: string): string {
-  return `${amount} ${noun}${amount === 1 ? "" : "s"}`;
 }
 
 function place(project: Project, offline: boolean): string | null {
@@ -57,7 +53,7 @@ function tally(open: readonly Group[], yours: boolean): string[] {
 
 function detail(project: Project, open: readonly Group[]): Detail {
   const lead = leadOf(project);
-  const waits = lead && groupOf(lead.status, lead.resolved) === "waiting" ? "orchestrator waits" : null;
+  const waits = lead && isWaiting(lead) ? "orchestrator waits" : null;
   const yours = joinParts([waits, ...tally(open, true)]);
   const rest = joinParts(tally(open, false));
   if (yours !== null || rest !== null) return { yours, rest };

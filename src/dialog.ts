@@ -1,6 +1,6 @@
 import { div, type AsyncContext, type Color, type Element } from "gpui-kit";
-import { h_flex, Input, v_flex, type InputState } from "gpui-base";
-import { optional, textButton, type TextButton, type Theme } from "./ui";
+import { Input, v_flex, type InputState } from "gpui-base";
+import { buttonRow, fieldFace, optional, type TextButton, type Theme } from "./ui";
 
 export interface Dialog {
   readonly id: string;
@@ -26,15 +26,7 @@ export function label(colors: Theme, text: string): Element {
 }
 
 export function textField(colors: Theme, state: InputState, invalid: boolean): Element {
-  return Input.new(state)
-    .h(36)
-    .px(10)
-    .rounded(9)
-    .border_1()
-    .border_color(invalid ? colors.blocked : colors.input)
-    .bg(colors.background)
-    .text_size(12.8)
-    .text_color(colors.foreground);
+  return fieldFace(colors, Input.new(state).h(36).px(10), invalid);
 }
 
 function line(color: Color, text: string): Element {
@@ -53,10 +45,6 @@ export function dialog(colors: Theme, props: Dialog): Element {
     .child(div().text_size(15).font_semibold().child(props.title));
   const fields = optional(head, props.hint, (el, hint) => el.child(line(colors.dim, hint))).children([...props.fields]);
   return optional(fields, props.error, (el, error) => el.child(line(colors.blocked, error))).child(
-    h_flex()
-      .pt(8)
-      .gap(8)
-      .justify_end()
-      .children(props.buttons.map((button) => textButton(colors, button))),
+    buttonRow(colors, props.buttons).pt(8),
   );
 }
