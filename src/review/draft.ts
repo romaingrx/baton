@@ -1,5 +1,5 @@
 import { isRecord, parseRecord, text } from "../parse";
-import type { Pull } from "../pulls";
+import type { Layer } from "./request";
 import { count } from "../text";
 import type { DiffLine } from "./diff";
 
@@ -222,18 +222,18 @@ function commentText(comment: Comment, index: number): string {
   ].join("\n");
 }
 
-/** The key of a thread's draft. Each pull request has its own: the lines of two layers of a stack have other numbers. */
-export function draftKey(thread: string, pull: Pull | null): string {
-  return pull ? `${thread}#${pull.number}` : thread;
+/** The key of a draft, by the terminal it goes to. Each pull request has its own: the lines of two layers of a stack have other numbers. */
+export function draftKey(terminal: string, layer: Layer | null): string {
+  return layer ? `${terminal}#${layer.number}` : terminal;
 }
 
 /**
  * The review as one message for the thread: what it is of, the note, then
  * each comment with its file, its line and the line's text.
  */
-export function reviewMessage(draft: Draft, paths: readonly string[], pull: Pull | null): string {
+export function reviewMessage(draft: Draft, paths: readonly string[], layer: Layer | null): string {
   const comments = inOrder(draft.comments, paths);
-  const what = pull ? `pull request #${pull.number} (${pull.url})` : "your branch";
+  const what = layer ? `pull request #${layer.number} (${layer.url})` : "your branch";
   const head = comments.length ? `Review of ${what}: ${count(comments.length, "comment")}.` : `Review of ${what}.`;
   const note = draft.note.trim();
   return [head, ...(note ? [note] : []), ...comments.map(commentText)].join("\n\n");

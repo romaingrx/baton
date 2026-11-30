@@ -1,3 +1,4 @@
+import { isPullUrl } from "./github";
 import { isRecord, parseRecord, text } from "./parse";
 
 const STAGE_WORDS = {
@@ -34,22 +35,11 @@ export type Pulls = Readonly<Record<string, Pull>>;
 /** A thread's pull requests, the lowest of a stack first. */
 export type Stack = readonly Pull[];
 
-/** The repository of a pull request, and its number there. */
-export interface PullPlace {
-  readonly host: string;
-  readonly owner: string;
-  readonly name: string;
-  readonly number: number;
-}
-
 /** The fields `gh pr view --json` is asked for. */
 export const PULL_FIELDS = "number,url,state,isDraft,reviewDecision,autoMergeRequest,baseRefName,headRefName,title";
 
 /** How many pull requests a thread declares at most. `report.sh` holds the same number. */
 export const MAX_DECLARED = 8;
-
-/** A pull request's URL as `gh pr create` prints it. `report.sh` writes this form into the label. */
-const PULL_URL = /^https:\/\/([^/\s]+)\/([^/\s]+)\/([^/\s]+)\/pull\/(\d+)$/;
 
 function isStage(word: unknown): word is PullStage {
   return typeof word === "string" && word in STAGE_WORDS;
@@ -99,14 +89,8 @@ export function parsePulls(value: unknown): Pulls {
 /** Reads the `pulls` label of a thread's terminal: the URLs it declared. A word that is no such URL is dropped. */
 export function parseDeclared(label: unknown): string[] {
   if (typeof label !== "string") return [];
-  const urls = label.split(/\s+/).filter((word) => PULL_URL.test(word));
+  const urls = label.split(/\s+/).filter(isPullUrl);
   return [...new Set(urls)].slice(0, MAX_DECLARED);
-}
-
-/** Where a pull request is on its host, read from its URL; null for a URL of another form. */
-export function placeOf(url: string): PullPlace | null {
-  const [, host, owner, name, number] = PULL_URL.exec(url) ?? [];
-  return host && owner && name && number ? { host, owner, name, number: Number(number) } : null;
 }
 
 /**

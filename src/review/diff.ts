@@ -1,4 +1,4 @@
-import type { Pull } from "../pulls";
+import type { Layer } from "./request";
 
 /** What a line of a diff does: the branch adds it, removes it, or keeps it. */
 export type Sign = "+" | "-" | " ";
@@ -60,23 +60,22 @@ export interface ReviewRange {
 }
 
 /**
- * What to read for a pull request of a thread whose folder is on `branch`.
+ * What to read for a pull request of a branch whose folder is on `branch`.
  * The layer that is checked out is read from the folder; a lower layer of a
  * stack is read from its own branch, so only what it committed.
  */
-export function reviewRange(pull: Pull | null, branch: string): ReviewRange {
-  const tip = pull && pull.head !== branch ? pull.head : null;
-  return { bases: baseRefs(pull?.base ?? null), tip };
+export function reviewRange(layer: Layer | null, branch: string): ReviewRange {
+  const tip = layer && layer.head !== branch ? layer.head : null;
+  return { bases: baseRefs(layer?.base ?? null), tip };
 }
 
 /**
  * What a review compares, as its head says it: `fix-it → origin/main`. Null
- * while the thread's branch is not known, or its diff not read: `base` is the
- * one the read found.
+ * while the diff is not read: `base` is the one the read found.
  */
-export function rangeLabel(pull: Pull | null, branch: string | undefined, base: string | undefined): string | null {
-  if (!branch || base === undefined) return null;
-  return `${reviewRange(pull, branch).tip ?? branch} → ${base}`;
+export function rangeLabel(layer: Layer | null, branch: string, base: string | undefined): string | null {
+  if (base === undefined) return null;
+  return `${reviewRange(layer, branch).tip ?? branch} → ${base}`;
 }
 
 const NO_FILE = "/dev/null";

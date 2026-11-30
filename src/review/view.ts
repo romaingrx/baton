@@ -13,7 +13,6 @@ import {
 import { settings } from "herdr";
 import { MOD } from "../mod";
 import { text } from "../parse";
-import { stageLabel, type Pull, type Stack } from "../pulls";
 import {
   buttonRow,
   chromeIcon,
@@ -29,6 +28,7 @@ import {
   type Theme,
 } from "../ui";
 import type { DiffFile, DiffLine } from "./diff";
+import type { Layer } from "./request";
 import type { Card, LineRow, ReviewFile, Row } from "./rows";
 import { apart, grammarOf, tokens, type Token, type TokenKind } from "./syntax";
 import type { TreeRow } from "./tree";
@@ -488,14 +488,14 @@ export interface ReviewHead {
 
 export interface PullStrip {
   /** The pull requests the person can review, the lowest of a stack first. */
-  readonly choices: Stack;
+  readonly choices: readonly Layer[];
   /** The one whose diff shows. */
-  readonly shown: Pull | null;
-  readonly onPick: (pull: Pull, cx: Context) => void;
+  readonly shown: Layer | null;
+  readonly onPick: (layer: Layer, cx: Context) => void;
 }
 
 /** One pull request of a stack, as a tab: its number, its title, and where it stands. */
-function pullTab(colors: Theme, pull: Pull, shown: boolean, onPick: Handler): Element {
+function pullTab(colors: Theme, pull: Layer, shown: boolean, onPick: Handler): Element {
   return tabFace(colors, `review-pull-${pull.number}`, shown)
     .max_w(340)
     .min_w(0)
@@ -503,7 +503,7 @@ function pullTab(colors: Theme, pull: Pull, shown: boolean, onPick: Handler): El
     .on_click((_event, cx) => onPick(cx))
     .child(div().flex_none().font_medium().child(`#${pull.number}`))
     .child(div().min_w(0).truncate().child(pull.title))
-    .child(div().flex_none().text_color(colors.dim).child(stageLabel(pull.stage)));
+    .child(div().flex_none().text_color(colors.dim).child(pull.state));
 }
 
 /** The strip under the review's head, for a thread with a stack: one tab for each open pull request. None for one. */

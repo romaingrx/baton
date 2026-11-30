@@ -65,7 +65,12 @@ of a thread's state and pull requests: when the terminal ends, they are gone.
   - A thread with a stack gets a strip with one tab for each open pull request
     (its number, its title and where it stands). The review is of one layer,
     with its own draft, and a layer that is not checked out is read from its
-    branch.
+    branch. A pull request of another repository than the folder's is read
+    from GitHub with `gh pr diff`: only what it committed shows.
+  - The review gets all it reads when it opens (`src/review/request.ts`): the
+    folder and its machine, the branch, the pull requests and the terminal
+    that gets the comments. It reads nothing of the thread list. A pull
+    request that the thread declares later shows in the next review.
   - A click on a line takes a comment. A Shift-click on a second line puts the
     comment on all the lines from the first one to it. The comments are a draft
     that stays until it is sent. Send types them into the thread as one

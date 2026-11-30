@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentInfo, PaneInfo, Program, SpaceInfo, TabInfo } from "herdr";
 import { projectEntry } from "./entries";
+import { placeOf } from "./github";
+import { reviewOf } from "./review-of";
 import installed from "../layouts/projects.json";
 import shipped from "../mods/projects/layout.json";
 import { KIT_VERSION, staleMachines } from "./kit";
@@ -24,7 +26,6 @@ import {
   parseDeclared,
   parsePull,
   parsePulls,
-  placeOf,
   refKey,
   refsOf,
   stackLabel,
@@ -967,6 +968,31 @@ describe("a thread's pull request", () => {
 
 describe("the pull requests a thread declares", () => {
   const url = (number: number) => `https://example.test/o/r/pull/${number}`;
+
+  test("make the layers of its review, which opens on the one that most calls for the person", () => {
+    const member = terminal({ address: "box/t1", project: "p", heading: "Fix it", declared: [url(1), url(2), url(3)] });
+    const known = {
+      [url(1)]: pull(1, "merged"),
+      [url(2)]: pull(2, "landing", "b1"),
+      [url(3)]: pull(3, "review", "b2"),
+    };
+    const seat = pane({ pane: "p1", tab: "a", terminal: "box/t1", cwd: "/work", branch: "b3" });
+    const [thread] = projectThreads(snapshot({ terminals: [member], panes: [seat], pulls: known }), only([member]));
+    if (!thread) throw new Error("no thread");
+    const request = reviewOf(thread, "/kit/tell.sh");
+    expect(request).toMatchObject({
+      title: "Fix it",
+      place: { folder: "/work", machine: "box" },
+      branch: "b3",
+      opens: 3,
+      sendTo: { terminal: "box/t1", command: ["/kit/tell.sh", "box/t1"] },
+    });
+    expect(request?.layers.map((layer) => [layer.number, layer.state])).toEqual([
+      [2, "landing"],
+      [3, "in review"],
+    ]);
+    expect(reviewOf({ ...thread, checkout: null }, "/kit/tell.sh")).toBeNull();
+  });
 
   test("are read from its label: URLs of pull requests, each once, a few at most", () => {
     expect(parseDeclared(`${url(2)} ${url(1)}`)).toEqual([url(2), url(1)]);

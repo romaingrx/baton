@@ -1,12 +1,11 @@
+import { holdsRepository, placeOf, type PullPlace } from "../github";
 import { runProgram } from "../host";
 import { parseJson } from "../parse";
-import { placeOf, type Pull } from "../pulls";
 import { fail, ok, type Outcome, type Result } from "../result";
-import { machineOf } from "../terminal";
-import type { Thread } from "../threads";
-import { parseBranchDiff, type BranchDiff, type ReviewRange } from "./diff";
+import { parseBranchDiff, parseDiff, reviewRange, type BranchDiff } from "./diff";
 import { DISCUSSIONS_QUERY, parseDiscussions, REPLY_MUTATION, type Discussion } from "./discussions";
 import type { About } from "./draft";
+import type { Layer, Place } from "./request";
 
 /** How long the read of a branch's diff may take. */
 const DIFF_TIMEOUT = 60_000;
@@ -39,34 +38,61 @@ exit 1`;
 
 /** How long a question to GitHub may take. */
 const GITHUB_TIMEOUT = 30_000;
+/** How long a look at the folder's remotes may take. */
+const REMOTES_TIMEOUT = 10_000;
 
-/** Runs a program in a thread's folder, on its machine. A thread without a folder of its own has nothing to review. */
-async function inFolder(thread: Thread, program: string, args: string[], timeout: number): Promise<Result<string>> {
-  if (!thread.checkout) return fail("this thread has no folder of its own to review");
-  return runProgram(program, args, { cwd: thread.checkout.folder, on: machineOf(thread.key), timeout });
+/** Runs a program in the folder under review, on its machine. */
+function inFolder(place: Place, program: string, args: string[], timeout: number): Promise<Result<string>> {
+  return runProgram(program, args, { cwd: place.folder, on: place.machine, timeout });
 }
 
-/** Asks GitHub's GraphQL API on the host of a pull request, as whoever `gh` is signed in as on the thread's machine. */
-function askGitHub(thread: Thread, host: string, query: string, fields: readonly string[]): Promise<Result<string>> {
+/** Asks GitHub's GraphQL API on the host of a pull request, as whoever `gh` is signed in as on the folder's machine. */
+function askGitHub(place: Place, host: string, query: string, fields: readonly string[]): Promise<Result<string>> {
   const args = ["api", "graphql", "--hostname", host, "-f", `query=${query}`, ...fields];
-  return inFolder(thread, "gh", args, GITHUB_TIMEOUT);
+  return inFolder(place, "gh", args, GITHUB_TIMEOUT);
 }
 
-/** One layer of a thread's work against its base, read in the thread's folder. */
-export async function readBranchDiff(thread: Thread, range: ReviewRange): Promise<Result<BranchDiff>> {
+/** One layer of a branch against its base, read with git in the folder. */
+async function readWithGit(place: Place, branch: string, layer: Layer | null): Promise<Result<BranchDiff>> {
+  const range = reviewRange(layer, branch);
   const args = ["-c", DIFF, "sh", range.tip ?? FOLDER, ...range.bases];
-  const printed = await inFolder(thread, "sh", args, DIFF_TIMEOUT);
+  const printed = await inFolder(place, "sh", args, DIFF_TIMEOUT);
   return printed.ok ? ok(parseBranchDiff(printed.value)) : printed;
 }
 
+/** A pull request read from GitHub, for a folder that holds another repository. Only what it committed shows. */
+async function readFromGitHub(place: Place, layer: Layer): Promise<Result<BranchDiff>> {
+  const printed = await inFolder(place, "gh", ["pr", "diff", layer.url, "--color=never"], DIFF_TIMEOUT);
+  return printed.ok ? ok({ base: layer.base, files: parseDiff(printed.value) }) : printed;
+}
+
+/** Whether the folder holds the repository of a pull request: a thread can declare one of another repository. */
+async function holds(place: Place, pull: PullPlace): Promise<Result<boolean>> {
+  const remotes = await inFolder(place, "git", ["remote", "-v"], REMOTES_TIMEOUT);
+  return remotes.ok ? ok(holdsRepository(remotes.value, pull)) : remotes;
+}
+
+/**
+ * One layer of a branch against its base. The folder's own pull requests are
+ * read there with git, so the diff has what is not committed yet. One of
+ * another repository is read from GitHub.
+ */
+export async function readBranchDiff(place: Place, branch: string, layer: Layer | null): Promise<Result<BranchDiff>> {
+  const pull = layer && placeOf(layer.url);
+  if (!layer || !pull) return readWithGit(place, branch, layer);
+  const own = await holds(place, pull);
+  if (!own.ok) return own;
+  return own.value ? readWithGit(place, branch, layer) : readFromGitHub(place, layer);
+}
+
 /** The open discussions of a pull request on GitHub, read with `gh`. None without a pull request. */
-export async function readDiscussions(thread: Thread, pull: Pull | null): Promise<Result<Discussion[]>> {
-  const place = pull && placeOf(pull.url);
-  if (!place) return ok([]);
-  const fields = [`owner=${place.owner}`, `name=${place.name}`, `number=${place.number}`];
+export async function readDiscussions(place: Place, layer: Layer | null): Promise<Result<Discussion[]>> {
+  const pull = layer && placeOf(layer.url);
+  if (!pull) return ok([]);
+  const fields = [`owner=${pull.owner}`, `name=${pull.name}`, `number=${pull.number}`];
   const answer = await askGitHub(
-    thread,
-    place.host,
+    place,
+    pull.host,
     DISCUSSIONS_QUERY,
     fields.flatMap((field) => ["-F", field]),
   );
@@ -77,13 +103,13 @@ export async function readDiscussions(thread: Thread, pull: Pull | null): Promis
 
 /**
  * Posts an answer on GitHub as a reply in its discussion, in the name of
- * whoever `gh` is signed in as on the thread's machine. The body goes as it
+ * whoever `gh` is signed in as on the folder's machine. The body goes as it
  * is: `-f` takes it as text.
  */
-export async function postReply(thread: Thread, pull: Pull, about: About, body: string): Promise<Outcome> {
-  const place = placeOf(pull.url);
-  if (!place) return fail(`${pull.url} is not the URL of a pull request`);
+export async function postReply(place: Place, layer: Layer, about: About, body: string): Promise<Outcome> {
+  const pull = placeOf(layer.url);
+  if (!pull) return fail(`${layer.url} is not the URL of a pull request`);
   const fields = [`discussion=${about.discussion}`, `body=${body}`].flatMap((field) => ["-f", field]);
-  const posted = await askGitHub(thread, place.host, REPLY_MUTATION, fields);
+  const posted = await askGitHub(place, pull.host, REPLY_MUTATION, fields);
   return posted.ok ? posted : fail(`GitHub did not take the reply to @${about.author}: ${posted.error}`);
 }

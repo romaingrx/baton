@@ -8,6 +8,7 @@ import { readPanel } from "./panel";
 import { pullPoll } from "./pull-reader";
 import { attemptSync } from "./result";
 import { readScene } from "./snapshot";
+import { threadAt } from "./threads";
 import { waits } from "./waits";
 
 /** How often the waits are looked at. */
@@ -22,7 +23,8 @@ const SELECT = Object.fromEntries(
 
 /** Opens the review of the thread that is open in the panel. */
 function reviewOpenThread(): void {
-  const { thread } = readPanel();
+  const { snapshot, projects } = readScene();
+  const thread = threadAt(snapshot, projects, readPanel().thread);
   if (thread) openReview(thread);
 }
 

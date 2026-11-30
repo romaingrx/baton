@@ -56,7 +56,7 @@ function workButtons(colors: Theme, thread: Thread): Element[] {
     tip: "Review its branch",
     icon: REVIEW_ICON,
     raised: true,
-    onClick: () => openReview(thread.key),
+    onClick: () => openReview(thread),
   });
   const pull = leadPull(thread.pulls);
   const link = pull

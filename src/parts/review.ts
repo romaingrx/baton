@@ -1,10 +1,8 @@
 import type { AsyncContext, Context, Element, FocusHandle } from "gpui-kit";
 import { h_flex, InputState, TextareaState, v_flex, VirtualListScrollHandle } from "gpui-base";
 import { closeOverlay } from "herdr";
-import { sendToThread } from "../actions";
-import { leadPull, openPulls, type Pull } from "../pulls";
 import { attemptSync, DONE, fail, settle, type Outcome, type Result } from "../result";
-import { rangeLabel, reviewRange, type BranchDiff, type DiffFile } from "../review/diff";
+import { rangeLabel, type BranchDiff, type DiffFile } from "../review/diff";
 import { aboutOf, discussionsAt, type Discussion } from "../review/discussions";
 import {
   anchorKey,
@@ -25,7 +23,9 @@ import {
   type Posting,
   type Span,
 } from "../review/draft";
+import { deliver } from "../review/deliver";
 import { postReply, readBranchDiff, readDiscussions } from "../review/reader";
+import type { Layer, ReviewRequest } from "../review/request";
 import {
   buildFile,
   builtFrom,
@@ -52,8 +52,6 @@ import {
   rowHeight,
   type Type,
 } from "../review/view";
-import { readScene } from "../snapshot";
-import { threadAt, type Thread } from "../threads";
 import { readTheme, type TextButton, type Theme } from "../ui";
 import { remember, sameParts } from "../memo";
 import type { Part } from "./part";
@@ -78,7 +76,7 @@ const FIRST_WIDTH = 900;
 const ADDRESS = "Address this comment.";
 
 /**
- * The review of one thread: the files its branch changed, the diff of one of
+ * The review of one branch: the files it changed, the diff of one of
  * them, and the comments the person writes on its lines. The comments are a
  * draft until they are sent to the thread, in one message.
  */
@@ -92,15 +90,14 @@ export class ReviewDialog implements Part {
   private readonly filter = InputState.new({ placeholder: "Filter files…" });
   private readonly scroll = VirtualListScrollHandle.new();
   private readonly handle: FocusHandle;
-  /** The pull request under review. Null reviews the folder of a thread that has none. */
-  private subject: Pull | null = null;
+  /** The pull request under review. Null reviews the folder of a branch that has none. */
+  private subject: Layer | null;
   private diff: BranchDiff | null = null;
   /** The open discussions of that pull request on GitHub. */
   private discussions: readonly Discussion[] = [];
   /**
-   * Counts the reads: none before the branch was asked for, as the app can
-   * show the review before it knows the thread. An answer to a read that is
-   * not the last one is dropped.
+   * Counts the reads: none before the first render. An answer to a read that
+   * is not the last one is dropped.
    */
   private round = 0;
   private loading = false;
@@ -139,11 +136,14 @@ export class ReviewDialog implements Part {
 
   constructor(
     private readonly overlay: string,
-    private readonly thread: string,
+    private readonly request: ReviewRequest,
     cx: AsyncContext,
   ) {
+    this.subject = request.layers.find((layer) => layer.number === request.opens) ?? null;
     this.handle = cx.focus_handle();
     this.note = InputState.new({ placeholder: "A word on the whole branch (optional)" });
+    // The note of the layer the review opens on: a close saves the field over the stored one.
+    this.note.set_value(readDraft(this.key()).note);
     this.note.on("change", (_event, change) => change.notify());
     this.filter.on("change", (_event, change) => change.notify());
     this.note.on("blur", () => this.keepNote());
@@ -156,8 +156,7 @@ export class ReviewDialog implements Part {
   render(cx: Context): Element {
     const colors = readTheme();
     const type = readType();
-    const thread = this.find();
-    if (thread && this.round === 0) this.load(cx);
+    if (this.round === 0) this.load(cx);
     const draft = readDraft(this.key());
     const files = this.ordered(this.changed(), draft.comments, this.discussions);
     const drawn = this.draw(files, type, cx);
@@ -170,8 +169,8 @@ export class ReviewDialog implements Part {
       .bg(colors.popover)
       .text_color(colors.foreground)
       .track_focus(this.handle)
-      .child(this.head(colors, thread))
-      .children(this.strip(colors, thread))
+      .child(this.head(colors))
+      .children(this.strip(colors))
       .child(
         h_flex()
           .flex_1()
@@ -180,7 +179,7 @@ export class ReviewDialog implements Part {
           .child(this.tree(colors, files, drawn, open))
           .child(this.diffSide(colors, type, drawn, shown)),
       )
-      .child(this.foot(colors, thread, draft));
+      .child(this.foot(colors, draft));
   }
 
   /** Called once when the dialog goes: what the person was writing stays in the draft. */
@@ -190,21 +189,16 @@ export class ReviewDialog implements Part {
     this.keepNote();
   }
 
-  private find(): Thread | undefined {
-    const { snapshot, projects } = readScene();
-    return threadAt(snapshot, projects, this.thread);
-  }
-
   /** The files the branch changed: none before its diff is read. */
   private changed(): readonly DiffFile[] {
     return this.diff?.files ?? NO_FILES;
   }
 
-  /** The top row: the thread's name, what is compared, and how much changed. */
-  private head(colors: Theme, thread: Thread | undefined): Element {
+  /** The top row: what the review is of, what is compared, and how much changed. */
+  private head(colors: Theme): Element {
     return reviewHead(colors, {
-      title: thread?.title ?? "This thread has ended.",
-      range: rangeLabel(this.subject, thread?.checkout?.branch, this.diff?.base),
+      title: this.request.title,
+      range: rangeLabel(this.subject, this.request.branch, this.diff?.base),
       files: this.changed(),
       loading: this.loading,
       onRefresh: (cx) => this.load(cx),
@@ -212,10 +206,10 @@ export class ReviewDialog implements Part {
     });
   }
 
-  /** The tabs of a stack: one for each pull request of the thread that is still open. */
-  private strip(colors: Theme, thread: Thread | undefined): Element[] {
+  /** The tabs of a stack: one for each of its pull requests. */
+  private strip(colors: Theme): Element[] {
     return pullStrip(colors, {
-      choices: openPulls(thread?.pulls ?? []),
+      choices: this.request.layers,
       shown: this.subject,
       onPick: (pull, cx) => this.turn(pull, cx),
     });
@@ -234,12 +228,12 @@ export class ReviewDialog implements Part {
   }
 
   /** The bottom row: the note on the whole branch, what went wrong, and Send. */
-  private foot(colors: Theme, thread: Thread | undefined, draft: Draft): Element {
+  private foot(colors: Theme, draft: Draft): Element {
     return reviewFoot(colors, {
       note: this.note,
       // Before the first diff, the file list says what went wrong.
       error: this.diff ? this.error : null,
-      send: this.sendButton(thread, draft),
+      send: this.sendButton(draft),
     });
   }
 
@@ -255,14 +249,14 @@ export class ReviewDialog implements Part {
 
   /** Where the draft of what is under review is kept. */
   private key(): string {
-    return draftKey(this.thread, this.subject);
+    return draftKey(this.request.sendTo.terminal, this.subject);
   }
 
   /** Puts a pull request under review: it has its own draft, and its own diff to read. */
-  private turnTo(pull: Pull | null): void {
+  private turnTo(layer: Layer): void {
     this.keepTyped();
     this.keepNote();
-    this.subject = pull;
+    this.subject = layer;
     this.diff = null;
     this.discussions = [];
     this.open = null;
@@ -275,9 +269,9 @@ export class ReviewDialog implements Part {
   }
 
   /** A pick of another pull request of the stack. */
-  private turn(pull: Pull, cx: Context): void {
-    if (pull.url === this.subject?.url) return;
-    this.turnTo(pull);
+  private turn(layer: Layer, cx: Context): void {
+    if (layer.url === this.subject?.url) return;
+    this.turnTo(layer);
     this.load(cx);
   }
 
@@ -360,13 +354,13 @@ export class ReviewDialog implements Part {
     return replies > 0 ? `Send review · ${comments} · ${replies} to GitHub` : `Send review · ${comments}`;
   }
 
-  private sendButton(thread: Thread | undefined, draft: Draft): TextButton {
+  private sendButton(draft: Draft): TextButton {
     const empty = isEmpty(withNote(draft, this.note.value()));
     return {
       id: "review-send",
       label: this.sendLabel(draft),
       primary: true,
-      disabled: empty || this.sending || !thread,
+      disabled: empty || this.sending,
       onClick: (cx) => this.send(cx),
     };
   }
@@ -434,12 +428,8 @@ export class ReviewDialog implements Part {
   }
 
   private load(cx: Context): void {
-    const thread = this.find();
-    if (!thread) return;
-    // The pull requests of a thread can become known after its review opened: the next read takes the lead one.
-    if (this.subject === null) this.turnTo(leadPull(openPulls(thread.pulls)));
     const { subject } = this;
-    const range = reviewRange(subject, thread.checkout?.branch ?? "");
+    const { place, branch } = this.request;
     const round = ++this.round;
     const latest = (): boolean => this.round === round;
     this.loading = true;
@@ -449,12 +439,12 @@ export class ReviewDialog implements Part {
       const show = (): void => task.notify();
       await Promise.all([
         this.read(
-          () => readBranchDiff(thread, range),
+          () => readBranchDiff(place, branch, subject),
           (diff) => (this.diff = diff),
           latest,
         ).then(show),
         this.read(
-          () => readDiscussions(thread, subject),
+          () => readDiscussions(place, subject),
           (discussions) => (this.discussions = discussions),
           latest,
         ).then(show),
@@ -587,11 +577,11 @@ export class ReviewDialog implements Part {
    * one that fails. Each is marked once it is there, so a second try posts
    * none twice.
    */
-  private async postReplies(thread: Thread, key: string, pull: Pull | null): Promise<Outcome> {
+  private async postReplies(key: string, layer: Layer | null): Promise<Outcome> {
     for (const comment of duePosts(readDraft(key))) {
       // An answer is in a discussion, and a discussion is of the pull request under review.
-      if (!comment.about || !pull) continue;
-      const posted = await postReply(thread, pull, comment.about, comment.body);
+      if (!comment.about || !layer) continue;
+      const posted = await postReply(this.request.place, layer, comment.about, comment.body);
       if (!posted.ok) return posted;
       saveDraft(key, withPosted(readDraft(key), comment));
     }
@@ -603,12 +593,12 @@ export class ReviewDialog implements Part {
    * thread. GitHub comes first: when a reply fails, the thread has no message
    * yet, and another Send goes on from there.
    */
-  private async deliver(thread: Thread, key: string, pull: Pull | null, paths: readonly string[]): Promise<Outcome> {
-    const posted = await this.postReplies(thread, key, pull);
+  private async deliver(key: string, layer: Layer | null, paths: readonly string[]): Promise<Outcome> {
+    const posted = await this.postReplies(key, layer);
     if (!posted.ok) {
       return fail(`${posted.error}. Nothing went to the thread: send again, or keep that answer for the thread only.`);
     }
-    return sendToThread(this.thread, reviewMessage(readDraft(key), paths, pull));
+    return deliver(this.request.sendTo, reviewMessage(readDraft(key), paths, layer));
   }
 
   private removeComment(anchor: Anchor, cx: Context): void {
@@ -628,17 +618,16 @@ export class ReviewDialog implements Part {
     if (this.sending) return;
     this.keepTyped();
     this.keepNote();
-    const thread = this.find();
     // What is sent is the draft of the pull request on show now, also if the person picks another one meanwhile.
     const key = this.key();
     const { subject } = this;
-    if (!thread || isEmpty(readDraft(key))) return;
+    if (isEmpty(readDraft(key))) return;
     const paths = this.changed().map((file) => file.path);
     this.sending = true;
     this.error = null;
     cx.spawn(async (task) => {
       // A bug on the way is a failure too: Send comes back, and says why.
-      const delivered = await settle(() => this.deliver(thread, key, subject, paths));
+      const delivered = await settle(() => this.deliver(key, subject, paths));
       if (delivered.ok) {
         this.sent = true;
         saveDraft(key, NO_DRAFT);
