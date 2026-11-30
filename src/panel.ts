@@ -1,4 +1,4 @@
-import { appHome, layout, setShared, shared } from "herdr";
+import { appHome, layout, shared } from "herdr";
 import { readText, runCommand } from "./host";
 import {
   findNode,
@@ -14,14 +14,13 @@ import {
 import { MOD } from "./mod";
 import { isRecord, parseJson } from "./parse";
 import { DONE, fail, ok, type Outcome, type Result } from "./result";
+import { isApplied, saveApplied } from "./store";
 
 /** What the right panel of the `projects` layout can show, by the id of its block. */
 export type Panel = "threads" | "files" | "changes" | typeof THREAD;
 
 /** The layout's tree as the mod ships it. The app's copy, `layouts/projects.json`, is made from it. */
 const BASE = `mods/${MOD}/layout.json`;
-/** The base the app's copy was last made from, to see when the base changed. */
-const APPLIED = `${MOD}.layout`;
 
 export interface PanelState {
   readonly hidden: boolean;
@@ -116,10 +115,10 @@ export async function syncLayout(): Promise<Outcome> {
   const base = await readText(`${appHome()}/${BASE}`);
   if (!base.ok) return base;
   if (base.value === null) return fail(`${BASE} is missing`);
-  if (shared(APPLIED) === base.value || !shownLayout()) return DONE;
+  if (isApplied(base.value) || !shownLayout()) return DONE;
   const tree = parseBase(base.value);
   if (!tree.ok) return tree;
   const set = setLayout(tree.value, readPanel().thread);
-  if (set.ok) setShared(APPLIED, base.value);
+  if (set.ok) saveApplied(base.value);
   return set;
 }

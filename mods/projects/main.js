@@ -5,8 +5,8 @@ import { props } from "herdr";
 // src/background.ts
 import { checking, nextCommand, setBadge, window } from "herdr";
 
-// src/actions.ts
-import { appHome, notify, openOverlay } from "herdr";
+// src/agent.ts
+import { appHome } from "herdr";
 
 // src/host.ts
 import { exec, hc, readTextFile, run } from "herdr";
@@ -78,157 +78,42 @@ function runCommand(name, args) {
   return attemptSync(() => run(name, args));
 }
 
-// src/kit.ts
-var KIT_VERSION = 1;
-var LABELS = [
-  "project",
-  "role",
-  "task",
-  "title",
-  "kit",
-  "state",
-  "report",
-  "report-turn",
-  "handled",
-  "resolved",
-  "pulls"
-];
-function kitMark(label) {
-  const version = label === null ? 0 : Number(label);
-  if (version === KIT_VERSION)
-    return null;
-  return version > KIT_VERSION ? "newer kit" : "old kit";
-}
-function sessionKit(session) {
-  return session.role === null ? null : kitMark(session.kit);
-}
-function staleMachines(sessions) {
-  const old = sessions.filter((session) => sessionKit(session) === "old kit");
-  return [...new Set(old.map((session) => session.machine))];
-}
-
 // src/mod.ts
 var MOD = "projects";
 
-// src/status.ts
-var GROUPS = [
-  { id: "review", label: "Ready for review" },
-  { id: "waiting", label: "Waiting on you" },
-  { id: "finished", label: "Finished" },
-  { id: "working", label: "Working" },
-  { id: "landing", label: "Landing" },
-  { id: "idle", label: "Idle" },
-  { id: "resolved", label: "Resolved" }
-];
-var URGENCY = { blocked: 3, done: 2, working: 1, idle: 0 };
-function isStatus(word) {
-  return typeof word === "string" && word in URGENCY;
+// src/agent.ts
+var START_TIMEOUT = 180000;
+var SEND_TIMEOUT = 120000;
+function kitScript(name) {
+  return `${appHome()}/mods/${MOD}/agent/${name}`;
 }
-function parseStatus(word) {
-  if (word === "error")
-    return "blocked";
-  return isStatus(word) ? word : null;
+function sendToSession(terminal, message) {
+  return runProgram(kitScript("tell.sh"), [terminal, message], { timeout: SEND_TIMEOUT, name: "tell.sh" });
 }
-function parseReported(word) {
-  return word === "done" || word === "review" || word === "needs-you" ? word : null;
+function startProject(name, machine, cwd) {
+  const args = ["orchestrator", name, "--cwd", cwd, ...machine ? ["--on", machine] : []];
+  return runProgram(kitScript("start.sh"), args, { timeout: START_TIMEOUT, name: "start.sh" });
 }
-function withReport(status, reported) {
-  return reported === "needs-you" && status !== "working" ? "blocked" : status;
+function putKit(machine) {
+  return runProgram(kitScript("put.sh"), machine ? [machine] : [], { timeout: START_TIMEOUT, name: "put.sh" });
 }
-function mostUrgent(statuses) {
-  let top = null;
-  for (const status of statuses) {
-    if (status && (!top || URGENCY[status] > URGENCY[top]))
-      top = status;
-  }
-  return top;
-}
-function attention(status) {
-  return status === "idle" ? null : status;
-}
-function isBusy(status) {
-  return status === "working" || status === "blocked";
-}
-function groupOf(status, resolved, pull = null) {
-  if (resolved)
-    return "resolved";
-  if (status === "blocked")
-    return "waiting";
-  if (status === "working")
-    return "working";
-  if (pull === "review")
-    return "review";
-  if (pull === "landing")
-    return "landing";
-  return status === "done" ? "finished" : "idle";
-}
-function isWaiting(session) {
-  return groupOf(session.status, session.resolved) === "waiting";
-}
-var YOURS = ["review", "waiting"];
-function isYourMove(group) {
-  return YOURS.includes(group);
-}
-function groupLabel(group) {
-  return GROUPS.find((candidate) => candidate.id === group)?.label ?? group;
+function moveMemory(on, from, to) {
+  const args = [from, to, ...on ? [on] : []];
+  return runProgram(kitScript("move-memory.sh"), args, { timeout: START_TIMEOUT, name: "the move of the memory" });
 }
 
-// src/projects.ts
-var ORCHESTRATOR = "orchestrator";
-var LOCAL = "local";
-var NAME = /^[a-z0-9][a-z0-9-]{0,15}$/;
-var NAME_RULE = "Use lowercase letters, digits and hyphens, 16 characters at most.";
-function isLead(member) {
-  return member.role === ORCHESTRATOR;
+// src/notices.ts
+import { notify } from "herdr";
+function reportFailure(title, outcome) {
+  if (!outcome.ok)
+    notify({ title, body: outcome.error, level: "error" });
 }
-function leadOf(project) {
-  return project.members.find(isLead);
+function reportFailureOf(title, work) {
+  settle(work).then((outcome) => reportFailure(title, outcome));
 }
-function threadsOf(project) {
-  return project.members.filter((member) => !isLead(member));
-}
-function waitingOn(project) {
-  return threadsOf(project).filter(isWaiting).length;
-}
-function nameProblem(name, others) {
-  if (!NAME.test(name))
-    return NAME_RULE;
-  return others.includes(name) ? `A project named ${name} exists already.` : null;
-}
-function projectsOf(terminals) {
-  const byName = new Map;
-  for (const terminal of terminals) {
-    if (!terminal.project)
-      continue;
-    byName.set(terminal.project, [...byName.get(terminal.project) ?? [], terminal]);
-  }
-  return [...byName.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([name, members]) => ({
-    name,
-    members: [...members.filter(isLead), ...members.filter((member) => !isLead(member))],
-    machines: [...new Set(members.map((member) => member.machine))]
-  }));
-}
-function shownProject(projects, focused) {
-  if (focused === null)
-    return null;
-  return projects.find((project) => project.members.some((member) => member.address === focused)) ?? null;
-}
-function parseOrder(value) {
-  return Array.isArray(value) ? value.filter((name) => typeof name === "string") : [];
-}
-function orderProjects(projects, order) {
-  const place = new Map(order.map((name, index) => [name, index]));
-  const rank = (project) => place.get(project.name) ?? order.length;
-  return [...projects].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
-}
-function moveProject(names, moved, target) {
-  const rest = names.filter((name) => name !== moved);
-  const at = rest.indexOf(target);
-  if (at < 0 || !names.includes(moved))
-    return [...names];
-  const after = names.indexOf(moved) < names.indexOf(target);
-  return [...rest.slice(0, at + (after ? 1 : 0)), moved, ...rest.slice(at + (after ? 1 : 0))];
-}
+
+// src/overlays.ts
+import { openOverlay } from "herdr";
 
 // src/github.ts
 var PULL_URL = /^https:\/\/([^/\s]+)\/([^/\s]+)\/([^/\s]+)\/pull\/(\d+)$/;
@@ -377,6 +262,69 @@ function stackLabel(stack) {
   return runs.length ? runs.map((run) => `${run.numbers.join(" ")} ${STAGE_WORDS[run.stage]}`).join(", ") : null;
 }
 
+// src/status.ts
+var GROUPS = [
+  { id: "review", label: "Ready for review" },
+  { id: "waiting", label: "Waiting on you" },
+  { id: "finished", label: "Finished" },
+  { id: "working", label: "Working" },
+  { id: "landing", label: "Landing" },
+  { id: "idle", label: "Idle" },
+  { id: "resolved", label: "Resolved" }
+];
+var URGENCY = { blocked: 3, done: 2, working: 1, idle: 0 };
+function isStatus(word) {
+  return typeof word === "string" && word in URGENCY;
+}
+function parseStatus(word) {
+  if (word === "error")
+    return "blocked";
+  return isStatus(word) ? word : null;
+}
+function parseReported(word) {
+  return word === "done" || word === "review" || word === "needs-you" ? word : null;
+}
+function withReport(status, reported) {
+  return reported === "needs-you" && status !== "working" ? "blocked" : status;
+}
+function mostUrgent(statuses) {
+  let top = null;
+  for (const status of statuses) {
+    if (status && (!top || URGENCY[status] > URGENCY[top]))
+      top = status;
+  }
+  return top;
+}
+function attention(status) {
+  return status === "idle" ? null : status;
+}
+function isBusy(status) {
+  return status === "working" || status === "blocked";
+}
+function groupOf(status, resolved, pull = null) {
+  if (resolved)
+    return "resolved";
+  if (status === "blocked")
+    return "waiting";
+  if (status === "working")
+    return "working";
+  if (pull === "review")
+    return "review";
+  if (pull === "landing")
+    return "landing";
+  return status === "done" ? "finished" : "idle";
+}
+function isWaiting(session) {
+  return groupOf(session.status, session.resolved) === "waiting";
+}
+var YOURS = ["review", "waiting"];
+function isYourMove(group) {
+  return YOURS.includes(group);
+}
+function groupLabel(group) {
+  return GROUPS.find((candidate) => candidate.id === group)?.label ?? group;
+}
+
 // src/terminal.ts
 function currentReport(labels, turn) {
   return String(labels["report-turn"]) === String(turn) ? parseReported(labels.state) : null;
@@ -428,16 +376,7 @@ function reviewOf(thread, tell) {
   };
 }
 
-// src/actions.ts
-var START_TIMEOUT = 180000;
-var SEND_TIMEOUT = 120000;
-function reportFailure(title, outcome) {
-  if (!outcome.ok)
-    notify({ title, body: outcome.error, level: "error" });
-}
-function reportFailureOf(title, work) {
-  settle(work).then((outcome) => reportFailure(title, outcome));
-}
+// src/overlays.ts
 function askName(title, value, command, args) {
   openOverlay({ mod: "prompt", kind: "dialog", width: 420, props: { title, value, command: { name: command, args } } });
 }
@@ -452,12 +391,6 @@ function renameThread(thread) {
 }
 function openThreadMenu(tab) {
   openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: tab } });
-}
-function label(address, labels) {
-  return core(["label", address, ...labels]);
-}
-function setResolved(thread, resolved) {
-  reportFailureOf("Could not change the thread", () => label(thread.key, [`resolved=${resolved ? "true" : ""}`]));
 }
 function openNewProjectDialog() {
   openOverlay({ mod: MOD, kind: "dialog", width: 440, props: { part: "new-project" } });
@@ -474,51 +407,38 @@ function openReview(thread) {
     return;
   openOverlay({ mod: MOD, kind: "dialog", modal: true, width: 0.92, height: 0.9, props: { part: "review", request } });
 }
-function sendToThread(thread, message) {
-  return runProgram(kitScript("tell.sh"), [thread, message], { timeout: SEND_TIMEOUT, name: "tell.sh" });
-}
-function startProject(name, machine, cwd) {
-  const args = ["orchestrator", name, "--cwd", cwd, ...machine ? ["--on", machine] : []];
-  return runProgram(kitScript("start.sh"), args, { timeout: START_TIMEOUT, name: "start.sh" });
-}
-function kitScript(name) {
-  return `${appHome()}/mods/${MOD}/agent/${name}`;
-}
-function putKit(machine) {
-  return runProgram(kitScript("put.sh"), machine ? [machine] : [], { timeout: START_TIMEOUT, name: "put.sh" });
-}
-function moveMemory(on, from, to) {
-  const args = [from, to, ...on ? [on] : []];
-  return runProgram(kitScript("move-memory.sh"), args, { timeout: START_TIMEOUT, name: "the move of the memory" });
-}
-async function renameProject(project, name) {
-  const moved = await all(project.machines.map((on) => moveMemory(on, project.name, name)));
-  if (!moved.ok)
-    return moved;
-  const labelled = await all(project.members.map((member) => label(member.address, [`project=${name}`])));
-  if (!labelled.ok)
-    return labelled;
-  const lead = leadOf(project);
-  if (!lead || !(lead.agent || lead.status !== null))
-    return DONE;
-  return sendToThread(lead.address, `The person renamed this project to "${name}". Its memory folder has that name now.`);
-}
-async function closeProject(ownSpace, outside) {
-  const closed = ownSpace ? runCommand("space.close", { id: ownSpace, confirmed: true }) : DONE;
-  if (!closed.ok)
-    return closed;
-  return all(outside.map((address) => core(["kill", address])));
-}
-function ungroupProject(project) {
-  const cleared = LABELS.map((name) => `${name}=`);
-  return all(project.members.map((member) => label(member.address, cleared)));
-}
 
-// src/navigation.ts
-import { setShared as setShared2 } from "herdr";
+// src/kit.ts
+var KIT_VERSION = 1;
+var LABELS = [
+  "project",
+  "role",
+  "task",
+  "title",
+  "kit",
+  "state",
+  "report",
+  "report-turn",
+  "handled",
+  "resolved",
+  "pulls"
+];
+function kitMark(label) {
+  const version = label === null ? 0 : Number(label);
+  if (version === KIT_VERSION)
+    return null;
+  return version > KIT_VERSION ? "newer kit" : "old kit";
+}
+function sessionKit(session) {
+  return session.role === null ? null : kitMark(session.kit);
+}
+function staleMachines(sessions) {
+  const old = sessions.filter((session) => sessionKit(session) === "old kit");
+  return [...new Set(old.map((session) => session.machine))];
+}
 
 // src/panel.ts
-import { appHome as appHome2, layout, setShared, shared } from "herdr";
+import { appHome as appHome2, layout, shared as shared2 } from "herdr";
 
 // src/layout-tree.ts
 var PANEL = "panel";
@@ -573,14 +493,131 @@ function withThread(node, terminal) {
   return { ...node, children: [...children, threadView(terminal)] };
 }
 
+// src/store.ts
+import { setShared, shared } from "herdr";
+
+// src/projects.ts
+var ORCHESTRATOR = "orchestrator";
+var LOCAL = "local";
+var NAME = /^[a-z0-9][a-z0-9-]{0,15}$/;
+var NAME_RULE = "Use lowercase letters, digits and hyphens, 16 characters at most.";
+function isLead(member) {
+  return member.role === ORCHESTRATOR;
+}
+function leadOf(project) {
+  return project.members.find(isLead);
+}
+function threadsOf(project) {
+  return project.members.filter((member) => !isLead(member));
+}
+function waitingOn(project) {
+  return threadsOf(project).filter(isWaiting).length;
+}
+function nameProblem(name, others) {
+  if (!NAME.test(name))
+    return NAME_RULE;
+  return others.includes(name) ? `A project named ${name} exists already.` : null;
+}
+function projectsOf(terminals) {
+  const byName = new Map;
+  for (const terminal of terminals) {
+    if (!terminal.project)
+      continue;
+    byName.set(terminal.project, [...byName.get(terminal.project) ?? [], terminal]);
+  }
+  return [...byName.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([name, members]) => ({
+    name,
+    members: [...members.filter(isLead), ...members.filter((member) => !isLead(member))],
+    machines: [...new Set(members.map((member) => member.machine))]
+  }));
+}
+function shownProject(projects, focused) {
+  if (focused === null)
+    return null;
+  return projects.find((project) => project.members.some((member) => member.address === focused)) ?? null;
+}
+function parseOrder(value) {
+  return Array.isArray(value) ? value.filter((name) => typeof name === "string") : [];
+}
+function orderProjects(projects, order) {
+  const place = new Map(order.map((name, index) => [name, index]));
+  const rank = (project) => place.get(project.name) ?? order.length;
+  return [...projects].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+}
+function moveProject(names, moved, target) {
+  const rest = names.filter((name) => name !== moved);
+  const at = rest.indexOf(target);
+  if (at < 0 || !names.includes(moved))
+    return [...names];
+  const after = names.indexOf(moved) < names.indexOf(target);
+  return [...rest.slice(0, at + (after ? 1 : 0)), moved, ...rest.slice(at + (after ? 1 : 0))];
+}
+function renameInOrder(order, from, to) {
+  return order.map((name) => name === from ? to : name);
+}
+
+// src/views.ts
+function parseViews(value) {
+  return parseRecord(value, (thread) => typeof thread === "string" || thread === null ? thread : undefined);
+}
+function withView(views, project, thread) {
+  return { ...views, [project]: thread };
+}
+function rememberedThread(views, project, threads) {
+  const thread = views[project] ?? null;
+  return thread !== null && threads.includes(thread) ? thread : null;
+}
+function withRename(views, from, to) {
+  if (!(from in views))
+    return views;
+  const { [from]: open = null, ...rest } = views;
+  return withView(rest, to, open);
+}
+
+// src/store.ts
+var ORDER = `${MOD}.order`;
+var VIEWS = `${MOD}.views`;
+var PULLS = `${MOD}.pulls`;
+var APPLIED = `${MOD}.layout`;
+function readOrder() {
+  return parseOrder(shared(ORDER));
+}
+function saveOrder(order) {
+  setShared(ORDER, order);
+}
+function readViews() {
+  return parseViews(shared(VIEWS));
+}
+function saveView(project, thread) {
+  const views = readViews();
+  if ((views[project] ?? null) !== thread)
+    setShared(VIEWS, withView(views, project, thread));
+}
+function readPulls() {
+  return parsePulls(shared(PULLS));
+}
+function savePulls(pulls, known) {
+  if (JSON.stringify(pulls) !== JSON.stringify(known))
+    setShared(PULLS, pulls);
+}
+function isApplied(base) {
+  return shared(APPLIED) === base;
+}
+function saveApplied(base) {
+  setShared(APPLIED, base);
+}
+function renameStored(from, to) {
+  saveOrder(renameInOrder(readOrder(), from, to));
+  setShared(VIEWS, withRename(readViews(), from, to));
+}
+
 // src/panel.ts
 var BASE = `mods/${MOD}/layout.json`;
-var APPLIED = `${MOD}.layout`;
 function asNode(value) {
   return isRecord(value) ? value : undefined;
 }
 function shownLayout() {
-  return shared("layout") === MOD ? asNode(layout()) : undefined;
+  return shared2("layout") === MOD ? asNode(layout()) : undefined;
 }
 function isHidden(node) {
   return node === undefined || node.hidden === true;
@@ -640,19 +677,19 @@ async function syncLayout() {
     return base;
   if (base.value === null)
     return fail(`${BASE} is missing`);
-  if (shared(APPLIED) === base.value || !shownLayout())
+  if (isApplied(base.value) || !shownLayout())
     return DONE;
   const tree = parseBase(base.value);
   if (!tree.ok)
     return tree;
   const set = setLayout(tree.value, readPanel().thread);
   if (set.ok)
-    setShared(APPLIED, base.value);
+    saveApplied(base.value);
   return set;
 }
 
 // src/snapshot.ts
-import { agents, focused, machines, panes, shared as shared2, spaces, terminals } from "herdr";
+import { agents, focused, machines, panes, spaces, terminals } from "herdr";
 
 // src/scene.ts
 function buildScene(snapshot, order) {
@@ -668,22 +705,7 @@ function usualFolder(snapshot, machine) {
   return live ?? (space.folder || null);
 }
 
-// src/views.ts
-function parseViews(value) {
-  return parseRecord(value, (thread) => typeof thread === "string" || thread === null ? thread : undefined);
-}
-function withView(views, project, thread) {
-  return { ...views, [project]: thread };
-}
-function rememberedThread(views, project, threads) {
-  const thread = views[project] ?? null;
-  return thread !== null && threads.includes(thread) ? thread : null;
-}
-
 // src/snapshot.ts
-var ORDER = `${MOD}.order`;
-var VIEWS = `${MOD}.views`;
-var PULLS = `${MOD}.pulls`;
 function isPresent(value) {
   return value !== null;
 }
@@ -699,7 +721,7 @@ function readSnapshot() {
     panes: panes(),
     agents: listed,
     terminals: terminals().map(parseTerminal).filter(isPresent).map((terminal) => shownStatus(terminal, statuses)),
-    pulls: parsePulls(shared2(PULLS)),
+    pulls: readPulls(),
     focused: focused()?.terminal ?? null
   };
 }
@@ -709,11 +731,8 @@ function readMachines() {
 function readOffline() {
   return new Set(readMachines().filter((machine) => machine.offline).map((machine) => machine.name));
 }
-function readViews() {
-  return parseViews(shared2(VIEWS));
-}
 function readScene() {
-  return buildScene(readSnapshot(), parseOrder(shared2(ORDER)));
+  return buildScene(readSnapshot(), readOrder());
 }
 
 // src/text.ts
@@ -927,10 +946,8 @@ function nextWait(all, focused) {
 
 // src/navigation.ts
 function remember(project, thread) {
-  const views = readViews();
-  if (project === undefined || (views[project] ?? null) === thread)
-    return;
-  setShared2(VIEWS, withView(views, project, thread));
+  if (project !== undefined)
+    saveView(project, thread);
 }
 function reportView(outcome) {
   reportFailure("Could not change what the window shows", outcome);
@@ -967,7 +984,7 @@ function openProject(scene, project) {
   reportView(focusTerminal(home));
 }
 function dropProject(scene, moved, target) {
-  setShared2(ORDER, moveProject(scene.projects.map((project) => project.name), moved, target));
+  saveOrder(moveProject(scene.projects.map((project) => project.name), moved, target));
 }
 function stepProject(step) {
   const scene = readScene();
@@ -1000,9 +1017,6 @@ function selectProject(index) {
   if (project)
     openProject(scene, project);
 }
-
-// src/pull-reader.ts
-import { setShared as setShared3 } from "herdr";
 
 // src/pull-asks.ts
 var NO_PULL = /no pull requests found|Could not resolve to a PullRequest/;
@@ -1072,9 +1086,8 @@ function pullPoll() {
       if (!asks.some((ask) => ask.key === key))
         misses.delete(key);
     const read = await Promise.all(asks.map(async (ask) => [ask.key, await answer(ask, snapshot.pulls[ask.key] ?? null)]));
-    const pulls = Object.fromEntries(read.filter(([, pull]) => pull !== null));
-    if (JSON.stringify(pulls) !== JSON.stringify(snapshot.pulls))
-      setShared3(PULLS, pulls);
+    const pulls = Object.fromEntries(read.filter((entry) => entry[1] !== null));
+    savePulls(pulls, snapshot.pulls);
     return DONE;
   };
 }
@@ -1295,7 +1308,7 @@ function focusSoon(input, cx) {
   input.focus();
   cx.timer.after(REFOCUS_AFTER, () => input.focus());
 }
-function label2(colors, text) {
+function label(colors, text) {
   return div2().pt(4).text_size(11.5).text_color(colors.dim).child(text);
 }
 function textField(colors, state, invalid) {
@@ -1345,11 +1358,11 @@ class NewProjectDialog {
       hint: this.starting ? `Starting the orchestrator on ${this.machine ?? "this computer"}. This can take a minute.` : "Starts an orchestrator. It runs the project's threads on the same machine.",
       error: this.problem?.message ?? null,
       fields: [
-        label2(colors, "Name"),
+        label(colors, "Name"),
         textField(colors, this.name, this.problem?.field === "name"),
-        label2(colors, "Machine"),
+        label(colors, "Machine"),
         this.machinePicker(colors),
-        label2(colors, "Folder"),
+        label(colors, "Folder"),
         textField(colors, this.folder, this.problem?.field === "folder")
       ],
       buttons: [
@@ -1615,6 +1628,39 @@ class ProjectList {
 // src/parts/project-menu.ts
 import { v_flex as v_flex4 } from "gpui-base";
 import { closeOverlay as closeOverlay2 } from "herdr";
+
+// src/lifecycle.ts
+function label2(address, labels) {
+  return core(["label", address, ...labels]);
+}
+function setResolved(thread, resolved) {
+  reportFailureOf("Could not change the thread", () => label2(thread.key, [`resolved=${resolved ? "true" : ""}`]));
+}
+async function renameProject(project, name) {
+  const moved = await all(project.machines.map((on) => moveMemory(on, project.name, name)));
+  if (!moved.ok)
+    return moved;
+  const labelled = await all(project.members.map((member) => label2(member.address, [`project=${name}`])));
+  if (!labelled.ok)
+    return labelled;
+  renameStored(project.name, name);
+  const lead = leadOf(project);
+  if (!lead || !(lead.agent || lead.status !== null))
+    return DONE;
+  return sendToSession(lead.address, `The person renamed this project to "${name}". Its memory folder has that name now.`);
+}
+async function closeProject(ownSpace, outside) {
+  const closed = ownSpace ? runCommand("space.close", { id: ownSpace, confirmed: true }) : DONE;
+  if (!closed.ok)
+    return closed;
+  return all(outside.map((address) => core(["kill", address])));
+}
+function ungroupProject(project) {
+  const cleared = LABELS.map((name) => `${name}=`);
+  return all(project.members.map((member) => label2(member.address, cleared)));
+}
+
+// src/parts/project-menu.ts
 function endings(project) {
   const { snapshot } = readScene();
   const { space, outside } = projectFootprint(snapshot, project);
@@ -2446,13 +2492,13 @@ function inTreeOrder(files) {
 }
 
 // src/review/store.ts
-import { setShared as setShared4, shared as shared3 } from "herdr";
+import { setShared as setShared2, shared as shared3 } from "herdr";
 var REVIEWS = `${MOD}.reviews`;
 function readDraft(key) {
   return parseDrafts(shared3(REVIEWS))[key] ?? NO_DRAFT;
 }
 function saveDraft(key, draft) {
-  setShared4(REVIEWS, withDraft(parseDrafts(shared3(REVIEWS)), key, draft));
+  setShared2(REVIEWS, withDraft(parseDrafts(shared3(REVIEWS)), key, draft));
 }
 
 // src/review/target.ts

@@ -85,3 +85,8 @@ export function moveProject(names: readonly string[], moved: string, target: str
   const after = names.indexOf(moved) < names.indexOf(target);
   return [...rest.slice(0, at + (after ? 1 : 0)), moved, ...rest.slice(at + (after ? 1 : 0))];
 }
+
+/** The order after a project got another name: it keeps its place. */
+export function renameInOrder(order: readonly string[], from: string, to: string): string[] {
+  return order.map((name) => (name === from ? to : name));
+}

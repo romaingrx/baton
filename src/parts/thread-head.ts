@@ -1,6 +1,7 @@
 import { div, type Element } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { canRename, openReview, renameThread, setResolved } from "../actions";
+import { setResolved } from "../lifecycle";
+import { canRename, openReview, renameThread } from "../overlays";
 import type { Drawer } from "../layout-tree";
 import { reportView, showThreadList } from "../navigation";
 import { readPanel, toggleDrawer } from "../panel";

@@ -266,6 +266,9 @@ bun run reload    # install.sh --reload: make Herdr load the mods again
 - `src/host.ts` is the boundary: it runs programs, `hc` and the app commands
   that Herdr can refuse, and each of its functions returns a `Result`.
   `result.ts` alone catches. Only a bug or a broken setup throws.
+- `src/store.ts` owns the shared keys of `projects`, and `src/review/store.ts`
+  those of the review: each key is read with its parser and written in that
+  module only.
 - Work that nothing waits for (a `cx.spawn` task, a notice after a click) runs
   its step through `settle` or `settleSync`. A bug there has nobody above to
   show it, so it becomes a failure, and no "Reading…" or "Sending…" stays for

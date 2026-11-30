@@ -1,6 +1,8 @@
 import type { AsyncContext } from "gpui-kit";
 import { checking, nextCommand, setBadge, window } from "herdr";
-import { openNewProjectDialog, openReview, putKit, reportFailure, reportFailureOf } from "./actions";
+import { putKit } from "./agent";
+import { reportFailure, reportFailureOf } from "./notices";
+import { openNewProjectDialog, openReview } from "./overlays";
 import { staleMachines } from "./kit";
 import { MOD } from "./mod";
 import { openNextWait, selectProject, showThreadList, stepProject } from "./navigation";

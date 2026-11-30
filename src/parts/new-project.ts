@@ -1,7 +1,8 @@
 import type { AsyncContext, Context, Element } from "gpui-kit";
 import { h_flex, InputState } from "gpui-base";
 import { closeOverlay } from "herdr";
-import { reportFailureOf, startProject } from "../actions";
+import { startProject } from "../agent";
+import { reportFailureOf } from "../notices";
 import { dialog, focusSoon, label, textField } from "../dialog";
 import { LOCAL, nameProblem } from "../projects";
 import { settle, type Outcome } from "../result";

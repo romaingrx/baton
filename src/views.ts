@@ -17,3 +17,10 @@ export function rememberedThread(views: Views, project: string, threads: readonl
   const thread = views[project] ?? null;
   return thread !== null && threads.includes(thread) ? thread : null;
 }
+
+/** The views after a project got another name: it keeps the thread it had open. */
+export function withRename(views: Views, from: string, to: string): Views {
+  if (!(from in views)) return views;
+  const { [from]: open = null, ...rest } = views;
+  return withView(rest, to, open);
+}

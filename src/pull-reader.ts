@@ -1,4 +1,3 @@
-import { setShared } from "herdr";
 import { runProgram } from "./host";
 import {
   afterAnswer,
@@ -12,7 +11,8 @@ import {
 } from "./pull-asks";
 import { PULL_FIELDS, type Pull } from "./pulls";
 import { DONE, ok, settle, type Outcome } from "./result";
-import { PULLS, readScene } from "./snapshot";
+import { readScene } from "./snapshot";
+import { savePulls } from "./store";
 import { projectThreads } from "./threads";
 
 /** How long one read of a pull request may take. */
@@ -55,8 +55,8 @@ export function pullPoll(): () => Promise<Outcome> {
     const read = await Promise.all(
       asks.map(async (ask) => [ask.key, await answer(ask, snapshot.pulls[ask.key] ?? null)] as const),
     );
-    const pulls = Object.fromEntries(read.filter(([, pull]) => pull !== null));
-    if (JSON.stringify(pulls) !== JSON.stringify(snapshot.pulls)) setShared(PULLS, pulls);
+    const pulls = Object.fromEntries(read.filter((entry): entry is readonly [string, Pull] => entry[1] !== null));
+    savePulls(pulls, snapshot.pulls);
     return DONE;
   };
 }
