@@ -126,7 +126,13 @@ function discussion(fields: Partial<Discussion> & Pick<Discussion, "path" | "lin
 }
 
 function texts(rows: readonly Row[]): string[] {
-  return rows.map((row) => (row.kind === "card" ? `> ${row.lines.map((line) => line.text).join(" / ")}` : row.text));
+  return rows.map((row) =>
+    row.kind === "card"
+      ? `> ${row.lines.map((line) => line.text).join(" / ")}`
+      : row.kind === "file"
+        ? row.entry.file.path
+        : row.text,
+  );
 }
 
 describe("a branch's diff", () => {
@@ -647,7 +653,7 @@ describe("a comment on several lines", () => {
     const code = quoteOf(spanRows(rows, span));
     const draft = withComment(NO_DRAFT, span, { code, body: "One name for both.", about: null });
     expect(parseDrafts(JSON.parse(JSON.stringify({ t1: draft }))).t1).toEqual(draft);
-    expect(reviewMessage(draft, ["src/app.ts"])).toBe(
+    expect(reviewMessage(draft, ["src/app.ts"], null)).toBe(
       [
         "Review of your branch: 1 comment.",
         "1. src/app.ts:2-3\n   > const b = 3;\n   > const c = 4;\n   One name for both.",
