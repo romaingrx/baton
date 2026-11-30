@@ -1,5 +1,6 @@
 import { div, type Context, type Element } from "gpui-kit";
 import { v_flex } from "gpui-base";
+import { readHint } from "../host/hints";
 import { openNewProjectDialog, openProjectMenu } from "../host/overlays";
 import { projectEntry } from "../model/entries";
 import { dropProject, openProject } from "../host/navigation";
@@ -43,7 +44,12 @@ export class ProjectList implements Part {
         heading(colors, {
           id: "projects",
           label: "Projects",
-          action: { id: "new-project", icon: chromeIcon("plus"), tip: "New project", onClick: openNewProjectDialog },
+          action: {
+            id: "new-project",
+            icon: chromeIcon("plus"),
+            tip: readHint()(null, "new"),
+            onClick: openNewProjectDialog,
+          },
         }),
       )
       .children(rows)

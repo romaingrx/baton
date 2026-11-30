@@ -10,6 +10,7 @@ import {
   withThread,
   type Drawer,
   type LayoutNode,
+  type PanelState,
 } from "../model/layout-tree";
 import { MOD } from "../mod";
 import { isRecord, parseJson } from "../../kit/parse";
@@ -21,16 +22,6 @@ export type Panel = "threads" | "files" | "changes" | typeof THREAD;
 
 /** The layout's tree as the mod ships it. The app's copy, `layouts/projects.json`, is made from it. */
 const BASE = `mods/${MOD}/layout.json`;
-
-export interface PanelState {
-  readonly hidden: boolean;
-  /** The block the panel shows, also while it is hidden. */
-  readonly active: string | null;
-  /** The terminal of the open thread, if one is open. */
-  readonly thread: string | null;
-  /** What the drawer under the open thread shows, or null while it is closed. */
-  readonly drawer: string | null;
-}
 
 /** A layout tree is an object; what its nodes hold is read field by field. */
 function asNode(value: unknown): LayoutNode | undefined {
@@ -69,6 +60,10 @@ export function togglePanel(): Outcome {
   return runCommand("layout.toggle", { id: PANEL });
 }
 
+export function showPanel(): Outcome {
+  return runCommand("layout.show", { id: PANEL });
+}
+
 /** Opens the drawer under the open thread on one of its panels, or closes it when that panel shows. */
 export function toggleDrawer(drawer: Drawer): Outcome {
   if (readPanel().drawer === drawer) return runCommand("layout.hide", { id: THREAD_DRAWER });
@@ -90,7 +85,9 @@ function setLayout(tree: LayoutNode, thread: string | null): Outcome {
  * Opens a thread's terminal in the panel, in place of the thread list. The
  * rest of the layout stays as the person left it. With `focus`, the keyboard
  * goes to the thread: a terminal that was never shown takes the size of its
- * block only once it has the focus.
+ * block only once it has the focus. The panel then shows too, also when a key
+ * opened the thread while it was hidden: the keyboard must not be in a
+ * terminal that is not on screen.
  */
 export function showThreadInPanel(terminal: string, focus: boolean): Outcome {
   const shown = shownLayout();
@@ -99,7 +96,8 @@ export function showThreadInPanel(terminal: string, focus: boolean): Outcome {
   if (!set.ok) return set;
   const selected = selectPanel(THREAD);
   if (!selected.ok || !focus) return selected;
-  return focusTerminal(terminal);
+  const visible = showPanel();
+  return visible.ok ? focusTerminal(terminal) : visible;
 }
 
 /** The tree that the text of the mod's layout file holds. */

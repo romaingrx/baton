@@ -35,7 +35,7 @@ the name `projects`.
 | `hc`, 0.1.21 or later | It comes with Herdr. The sessions and the mod talk through it. |
 | [Claude Code](https://claude.com/claude-code) (`claude`) | Each orchestrator and each thread is a Claude Code session. It must have the flags `--append-system-prompt`, `--worktree` and `--permission-mode`. Baton is tested with 2.1.327. |
 | `gh`, signed in | A thread opens its pull requests with it. The mod reads their state and the discussions of a review with it. |
-| `git`, `jq`, `bash`, `tar` | The scripts in `mods/projects/agent`. |
+| `git`, `jq`, `bash`, `tar` | The scripts in `mods/projects/agent`. `install.sh` adds the keys with `jq`. |
 
 Before a session starts, the kit looks at the machine of the session, in your
 login shell there. The start stops, and says why, when one of these is not so:
@@ -77,19 +77,18 @@ running while your computer is off.
    that the repository has, then runs `install.sh`. That script links
    `mods/projects` and `mods/review` into `~/.config/herdr-app/mods` and copies
    `layouts/projects.json` into `~/.config/herdr-app/layouts` when no such file
-   is there. It changes no other file. While Baton has no release,
+   is there. It adds the keys of `keys.json` to `~/.config/herdr-app/keys.json`
+   (see Keys). It changes no other file. While Baton has no release,
    `update.sh` installs what the clone holds.
 3. Show the layout.
    ```sh
    herdr-app do layout.switch '{"name":"projects"}'
    ```
-4. Optional: add the keys in `keys.json` to `~/.config/herdr-app/keys.json`.
-   The section `layout:projects` binds `cmd-1` to `cmd-9` to the first nine
-   projects.
 
 Without the script, copy `mods/projects` and `mods/review` into
 `~/.config/herdr-app/mods`, and `layouts/projects.json` to
-`~/.config/herdr-app/layouts/projects.json`.
+`~/.config/herdr-app/layouts/projects.json`. Then add the section of
+`keys.json` to `~/.config/herdr-app/keys.json`.
 
 A second run of `install.sh` changes nothing that is in place.
 
@@ -109,8 +108,9 @@ never replaces a mod that is a folder and no link.
 
 **Remove:** switch to another layout. Then remove
 `~/.config/herdr-app/mods/projects`, `~/.config/herdr-app/mods/review` and
-`~/.config/herdr-app/layouts/projects.json`. These stay on each machine that
-ran a session, until you remove them:
+`~/.config/herdr-app/layouts/projects.json`, and the section `layout:projects`
+of `~/.config/herdr-app/keys.json`. These stay on each machine that ran a
+session, until you remove them:
 
 - `~/.local/share/baton`: the copy of the kit.
 - `~/.config/baton`: your settings, if you wrote some.
@@ -127,21 +127,142 @@ ran a session, until you remove them:
 5. To merge, tell the thread in its own terminal. Only a thread merges its pull
    requests, and only on your word.
 
-The command palette has these commands:
-
-| Command | What it does |
-|---|---|
-| `projects.new` | Starts a project. |
-| `projects.next`, `projects.prev` | Shows the next or the previous project. |
-| `projects.next-waiting` | Shows the next session that waits for you. Does nothing when no session waits. |
-| `projects.threads` | Shows the thread list. |
-| `projects.review` | Opens the review of the open thread. |
-| `projects.select-1` to `projects.select-9` | Shows the project at that place in the list. |
-
-The copy of the mod in the sidebar runs the commands. Keep the sidebar on show.
-
 If the layout stays empty or a thread does not open after an update of Herdr,
 look at `herdr-app status` first.
+
+## Keys
+
+You can do the work of a day without the mouse: go to the session that waits
+for you, answer it, review its branch, send the review and resolve the thread.
+
+### In the layout
+
+These keys apply while the `projects` layout shows, also while you type in a
+terminal. Each runs a command of the mod, which the command palette has too
+(the nine `select` commands are not in the palette).
+
+<!-- made:project-keys by `bun run generate` -->
+| Key | Command | What it does |
+|---|---|---|
+| `⇧⌘N` | `projects.new` | New project |
+| `⌘J` | `projects.next-waiting` | Next session that waits for you |
+| `⌥⌘]` | `projects.next` | Next project |
+| `⌥⌘[` | `projects.prev` | Previous project |
+| `⌘]` | `projects.next-thread` | Next thread |
+| `⌘[` | `projects.prev-thread` | Previous thread |
+| `⌘L` | `projects.threads` | Thread list |
+| `⇧⌘←` | `projects.orchestrator` | Keyboard to the orchestrator |
+| `⇧⌘→` | `projects.thread` | Keyboard to the open thread |
+| `⌘R` | `projects.review` | Review the open thread |
+| `⌘O` | `projects.pull-request` | Open the pull request of the open thread in the browser |
+| `⌘E` | `projects.resolve` | Resolve the open thread, or reopen it |
+| `F2` | `projects.rename-thread` | Rename the open thread |
+| `⇧F2` | `projects.rename-project` | Rename the project |
+| `⇧⌘F` | `projects.files` | Files of the open thread, else of the project |
+| `⇧⌘C` | `projects.changes` | Changes of the open thread, else of the project |
+| `⇧⌘B` | `projects.panel` | Show or hide the right panel |
+| `⌘1` | `projects.select-1` | Show project 1 |
+| `⌘2` | `projects.select-2` | Show project 2 |
+| `⌘3` | `projects.select-3` | Show project 3 |
+| `⌘4` | `projects.select-4` | Show project 4 |
+| `⌘5` | `projects.select-5` | Show project 5 |
+| `⌘6` | `projects.select-6` | Show project 6 |
+| `⌘7` | `projects.select-7` | Show project 7 |
+| `⌘8` | `projects.select-8` | Show project 8 |
+| `⌘9` | `projects.select-9` | Show project 9 |
+<!-- /made:project-keys -->
+
+- "The open thread" is the thread that the right panel shows. A command on it
+  does nothing while the panel shows a list.
+- `projects.next-waiting` does nothing when no session waits.
+- `projects.next-thread` and `projects.prev-thread` step through the threads of
+  the project on show in the order of the list, and over a resolved one. The
+  keyboard goes to the thread.
+- `projects.threads`, `projects.resolve` and `projects.panel` take the open
+  thread off the screen. When that thread had the keyboard, the keyboard goes
+  to the orchestrator.
+- The copy of the mod in the sidebar runs the commands. Keep the sidebar on
+  show.
+
+The keys are in the section `layout:projects` of
+`~/.config/herdr-app/keys.json`. `install.sh` adds them there from the
+`keys.json` of the clone, and Herdr's own list of keys (`app.help`) shows them.
+Your file stays yours:
+
+- A key that your file binds in that section is never changed.
+- A command that your file binds to a key, in any section, gets no second key.
+- So to move a command, bind it to another key. To turn a key off, bind that
+  key to what you want of it, such as the command that the `global` section
+  has for it, or `terminal` to give it to the program.
+- A `keys.json` that is a link is kept somewhere else: the script changes
+  nothing there, and says so. It needs `jq`.
+- Herdr gives the new default keys of a later version only to a `keys.json`
+  that nobody changed. Once the script added keys to yours, such keys are
+  yours to add.
+
+Some of the keys take the place of a key of Herdr's `global` section while
+this layout shows. With Herdr's own keys these are the keys for a tab by its
+number, for the next and the previous agent, for the next and the previous
+space, and to rename the tab and the space: here each does the same for a
+project or a thread.
+
+A tooltip of a button names the key that your `keys.json` binds to its command
+now.
+
+### In a review
+
+These keys apply while the review has the keyboard. A key without Command
+writes into a text field that has the keyboard: to leave a field, press
+Escape. In the comment box, Escape keeps what you typed and closes the box.
+The review's own list of keys (`review.keys`) shows this table.
+
+<!-- made:review-keys by `bun run generate` -->
+| Key | Command | What it does |
+|---|---|---|
+| `J` or `↓` | `review.next-line` | Next line |
+| `K` or `↑` | `review.prev-line` | Previous line |
+| `⇧J` or `⇧↓` | `review.more-below` | Take the next line too, for a comment on several lines |
+| `⇧K` or `⇧↑` | `review.more-above` | Take the line above too |
+| `]` | `review.next-file` | Next file |
+| `[` | `review.prev-file` | Previous file |
+| `↩` or `C` | `review.comment` | Write a comment on the lines, or open the one that is there |
+| `⌘↩` | `review.keep` | Keep the comment. An answer goes where it went before: to the thread only, unless you chose GitHub |
+| `⌘G` | `review.reply` | Keep the answer as a reply on GitHub |
+| `⇧⌘⌫` | `review.delete` | Delete the open comment |
+| `Esc` | `review.back` | Close the comment and keep what is typed, else leave the field, else close the review |
+| `}` | `review.next-pull` | Next pull request of the stack |
+| `{` | `review.prev-pull` | Previous pull request of the stack |
+| `/` | `review.filter` | Filter the files |
+| `M` | `review.note` | Write a word on the whole branch |
+| `R` | `review.refresh` | Read the diff again |
+| `⌘S` | `review.send` | Send the review to the thread |
+| `?` | `review.keys` | Show these keys, or the diff again |
+| `Q` | `review.close` | Close the review. The draft stays |
+<!-- /made:review-keys -->
+
+- `review.next-line` and `review.prev-line` move over the lines of the diff.
+  `review.more-below` and `review.more-above` take more lines, inside one
+  file. `review.comment` then opens a comment on those lines.
+- On a line with a discussion on GitHub, `review.keep` keeps a new answer for
+  the thread only, and `review.reply` keeps it as a reply on GitHub. An answer
+  that you kept as a reply before stays one. Nothing is posted before Send.
+- The review's keys are not in `keys.json`: the review reads them itself. To
+  have another key for one, bind it to `review.<command>` in `keys.json`.
+- The keys with a sign, such as the ones for the next file and the next pull
+  request, are tried with a US keyboard only.
+
+### What is left to the mouse
+
+- To close or to ungroup a project (its right-click menu): each ends or
+  changes many sessions, and asks once more.
+- To drag a project to another place in the list, and to fold a group of the
+  thread list or a folder of the review's tree.
+- To pick a thread by its row. The keys step through the threads instead, and
+  over a resolved one: to reopen a thread, open it from the Resolved group
+  with a click first.
+- "Ask to address it" on a discussion in the review, and a comment on a line
+  that is no longer in the diff.
+- What Herdr's own Files and Changes panels show.
 
 ## Configure
 

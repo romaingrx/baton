@@ -125,3 +125,33 @@ export function rowToReveal(
   while (last + 1 < tops.length && fits(last + 1)) last++;
   return last;
 }
+
+/** The first row that starts at or under a point of the list; the last row for a point under them all. */
+export function rowUnder(tops: readonly number[], point: number): number {
+  const at = tops.findIndex((top) => top >= point);
+  return at < 0 ? Math.max(tops.length - 1, 0) : at;
+}
+
+/**
+ * The row to ask the list for, to show the row `row` whole: null when it shows
+ * already. The list brings a row that is over the screen to its top edge,
+ * where the head that stays there covers `covered` px. So for such a row, ask
+ * for the row that starts that far over it. A row under the screen comes to
+ * the bottom edge by itself.
+ */
+export function rowToShow(
+  tops: readonly number[],
+  heights: readonly number[],
+  row: number,
+  scrolled: number,
+  screen: number,
+  covered: number,
+): number | null {
+  const top = tops[row] ?? 0;
+  if (top < scrolled + covered) {
+    let first = row;
+    while (first > 0 && top - (tops[first] ?? 0) < covered) first--;
+    return first;
+  }
+  return top + (heights[row] ?? 0) > scrolled + screen ? row : null;
+}

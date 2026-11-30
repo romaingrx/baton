@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentInfo } from "herdr";
 import { GROUPS, isYourMove } from "@baton/projects/model/status";
-import { agentOrder, groupThreads } from "@baton/projects/model/thread-order";
+import { agentOrder, groupThreads, steppedThread } from "@baton/projects/model/thread-order";
 import { threadAge, threadDetail, threadSummary } from "@baton/projects/model/thread-summary";
 import { projectThreads } from "@baton/projects/model/threads";
 import { terminal, pull, snapshot, only } from "../../fixtures/projects";
@@ -72,6 +72,34 @@ describe("the thread list", () => {
   test("the person's move is a thread to review or one that waits on them", () => {
     const yours = GROUPS.map((group) => group.id).filter(isYourMove);
     expect(yours).toEqual(["review", "waiting"]);
+  });
+
+  test("a key steps through the threads in the list's order, around the ends and over a resolved one", () => {
+    const step = (open: string | null, by: 1 | -1) => steppedThread(threads, open, by)?.key;
+    expect(step("t3", 1)).toBe("t2");
+    expect(step("t2", 1)).toBe("t1");
+    expect(step("t1", 1)).toBe("t3");
+    expect(step("t3", -1)).toBe("t1");
+    // The open thread is one that is put away: the step starts before the first one.
+    expect(step("t4", 1)).toBe("t3");
+  });
+
+  test("without an open thread, the step starts at the thread with the keyboard, else before the first one", () => {
+    expect(steppedThread(threads, null, 1)?.key).toBe("t3");
+    expect(steppedThread(threads, null, -1)?.key).toBe("t1");
+    const typing = threads.map((thread) => ({ ...thread, active: thread.key === "t2" }));
+    expect(steppedThread(typing, null, 1)?.key).toBe("t1");
+    expect(steppedThread([], null, 1)).toBeUndefined();
+  });
+
+  test("the step starts at the thread with the keyboard, also when the panel shows another one", () => {
+    // A thread in a pane of its own takes the keyboard and leaves the panel on the thread it showed.
+    const typing = threads.map((thread) => ({ ...thread, active: thread.key === "t2" }));
+    expect(steppedThread(typing, "t3", 1)?.key).toBe("t1");
+    expect(steppedThread(typing, "t3", -1)?.key).toBe("t3");
+    // A thread that is put away has the keyboard: the step starts at the one the panel shows.
+    const away = threads.map((thread) => ({ ...thread, active: thread.key === "t4" }));
+    expect(steppedThread(away, "t3", 1)?.key).toBe("t2");
   });
 
   test("agents follow the list's order, the rest keep theirs after", () => {

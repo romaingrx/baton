@@ -115,6 +115,51 @@ of a thread's state and pull requests: when the terminal ends, they are gone.
 - **Commands:** the copy of the mod in the sidebar runs the `projects.*`
   commands, and watches the waits, so they need the sidebar on show.
 
+## Commands and keys
+
+Each mod names its commands once: `src/projects/model/commands.ts` and
+`src/review/model/commands.ts`. A command has a name, what it does in words,
+more words for the palette, and its keys in Herdr's spelling (`cmd-shift-r`).
+No key and no title is written in a second place:
+
+- `bun run generate` (`scripts/generate.ts`) writes the palette of
+  `mods/projects/mod.json`, the shipped `keys.json` and the two tables of
+  `docs/guide.md`, between their marks. A test fails while one of these files
+  is not what the script writes.
+- A handler for each command is a field of a record whose keys are the
+  command names: a command without a handler does not compile.
+- A tooltip in the layout names the key that `keys()` gives for its command:
+  the person's `keys.json` as it is now, not the shipped default.
+
+Where a key applies is the difference between the two mods.
+
+- **`projects`:** a terminal has the keyboard nearly all the time, and takes
+  every key that keys.json does not bind. So each key is in the section
+  `layout:projects` of keys.json and has Command in it (or is a function
+  key), and Herdr sends `projects.<command>` to the sidebar's copy. A test
+  refuses a key that would write in a terminal.
+- **`review`:** the dialog has the keyboard, so it reads the keys itself with
+  `on_key_down`, and plain keys such as `J` are free. A key that writes runs
+  no command while a text field of the review has the keyboard; a key with
+  Command, Control or Option does, and so does Escape. Herdr's sections of
+  keys.json have no word on what `mod:<name>` covers, so the review's keys are
+  not shipped there. The review also runs `review.<command>` from
+  `nextCommand`: a person can bind one in keys.json, and
+  `herdr-app do review.next-line` drives a review without a key press.
+- `install.sh` adds the shipped keys to the person's keys.json with `jq`,
+  and only adds: a key that the file binds in that section stays, and a
+  command that the file binds anywhere gets no second key. Herdr brings its
+  own new default keys only to a keys.json that nobody changed, so a file
+  that got Baton's keys is the person's from then on.
+- The key of a command is tried by a person, not by a test: `herdr-app do`
+  sends a command, and nothing sends a key press.
+
+The design of the registry follows the shortcuts of
+[ui-sdk](https://ui-sdk.dev/docs/react/hooks/shortcuts): one entry with a
+description for each shortcut, a list of them for a help view, a formatter
+for a key, and plain keys that stay with a text field. Its components need a
+browser's DOM, so no code of it is in the bundle.
+
 ## The agent kit
 
 `mods/projects/agent` is the kit: the scripts and the role files of a session.
@@ -240,7 +285,7 @@ its bundle from it.
 
 ```sh
 bun install
-bun run build     # type check, lint, format check, tests, bundle
+bun run build     # type check, lint, format check, generate, tests, bundle
 bun run reload    # install.sh --reload: make Herdr load the mods again
 ```
 

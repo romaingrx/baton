@@ -1,10 +1,11 @@
 import { div, type Element } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { setResolved } from "../host/lifecycle";
 import { canRename, openReview, renameThread } from "../host/overlays";
 import type { Drawer } from "../model/layout-tree";
-import { reportView, showThreadList } from "../host/navigation";
+import { readHint, type Hint } from "../host/hints";
+import { leaveThread, reportView, settleThread } from "../host/navigation";
 import { readPanel, toggleDrawer } from "../host/panel";
+import type { Named } from "../model/commands";
 import { leadPull } from "../model/pulls";
 import { threadMark } from "../view/rows";
 import { readScene } from "../host/snapshot";
@@ -33,17 +34,25 @@ const BUTTON = ICON_BUTTON.regular.box;
 /** The room between the parts of a line. */
 const GAP = 6;
 
-const DRAWERS: readonly { readonly id: Drawer; readonly tip: string; readonly icon: string }[] = [
-  { id: "thread-files", tip: "Files of this thread", icon: "mods/files/file.svg" },
-  { id: "thread-changes", tip: "Changes of this thread", icon: "mods/changes/changes.svg" },
+interface DrawerButton {
+  readonly id: Drawer;
+  readonly tip: string;
+  readonly icon: string;
+  /** The command that opens the same drawer. */
+  readonly command: Named;
+}
+
+const DRAWERS: readonly DrawerButton[] = [
+  { id: "thread-files", tip: "Files of this thread", icon: "mods/files/file.svg", command: "files" },
+  { id: "thread-changes", tip: "Changes of this thread", icon: "mods/changes/changes.svg", command: "changes" },
 ];
 
-function drawerButtons(colors: Theme, shown: string | null): Element[] {
+function drawerButtons(colors: Theme, shown: string | null, hint: Hint): Element[] {
   return DRAWERS.map((drawer) =>
     iconButton(colors, {
       id: drawer.id,
       icon: drawer.icon,
-      tip: drawer.tip,
+      tip: hint(drawer.tip, drawer.command),
       active: shown === drawer.id,
       onClick: () => reportView(toggleDrawer(drawer.id)),
     }),
@@ -51,11 +60,11 @@ function drawerButtons(colors: Theme, shown: string | null): Element[] {
 }
 
 /** The buttons for the thread's work: the review of its branch, and its pull request by its number. */
-function workButtons(colors: Theme, thread: Thread): Element[] {
+function workButtons(colors: Theme, thread: Thread, hint: Hint): Element[] {
   const review = labelButton(colors, {
     id: "review",
     label: "Review",
-    tip: "Review its branch",
+    tip: hint("Review its branch", "review"),
     icon: REVIEW_ICON,
     raised: true,
     onClick: () => openReview(thread),
@@ -66,7 +75,7 @@ function workButtons(colors: Theme, thread: Thread): Element[] {
         labelButton(colors, {
           id: "pull-request",
           label: `#${pull.number}`,
-          tip: `Open pull request #${pull.number} in the browser`,
+          tip: hint(`Open pull request #${pull.number} in the browser`, "pull-request"),
           onClick: (cx) => cx.open_url(pull.url),
         }),
       ]
@@ -74,22 +83,23 @@ function workButtons(colors: Theme, thread: Thread): Element[] {
   return [...(thread.checkout ? [review] : []), ...link];
 }
 
-function resolveButton(colors: Theme, thread: Thread): Element {
+function resolveButton(colors: Theme, thread: Thread, hint: Hint): Element {
   return iconButton(colors, {
     id: "resolve",
     icon: chromeIcon("circle-check"),
-    tip: resolveTip(thread.resolved),
+    tip: hint(resolveTip(thread.resolved), "resolve"),
     active: thread.resolved,
-    onClick: () => {
-      setResolved(thread, !thread.resolved);
-      showThreadList();
-    },
+    onClick: () => settleThread(thread),
   });
 }
 
 /** The buttons at the right end, in groups: the thread's work, its drawers, and resolve last. */
-function controls(colors: Theme, thread: Thread, drawer: string | null): Element {
-  const groups = [workButtons(colors, thread), drawerButtons(colors, drawer), [resolveButton(colors, thread)]];
+function controls(colors: Theme, thread: Thread, drawer: string | null, hint: Hint): Element {
+  const groups = [
+    workButtons(colors, thread, hint),
+    drawerButtons(colors, drawer, hint),
+    [resolveButton(colors, thread, hint)],
+  ];
   return h_flex()
     .flex_none()
     .gap(10)
@@ -97,13 +107,13 @@ function controls(colors: Theme, thread: Thread, drawer: string | null): Element
 }
 
 /** The thread's name. A click on it renames the thread, where Herdr holds a name for it. */
-function title(colors: Theme, thread: Thread): Element {
+function title(colors: Theme, thread: Thread, hint: Hint): Element {
   const name = div().min_w(0).truncate().font_medium().text_color(colors.foreground).child(thread.title);
   if (!canRename(thread)) return name;
   return name
     .id("thread-title")
     .cursor_pointer()
-    .tooltip("Rename thread")
+    .tooltip(hint("Rename thread", "rename-thread"))
     .on_click(() => renameThread(thread));
 }
 
@@ -125,12 +135,13 @@ export const threadHead: Part = {
   render(): Element {
     const colors = readTheme();
     const panel = readPanel();
+    const hint = readHint();
     const { snapshot, projects } = readScene();
     const thread = threadAt(snapshot, projects, panel.thread);
     const name = h_flex()
       .flex_1()
       .min_w(0)
-      .child(thread ? title(colors, thread) : fitted("This thread has ended.", colors.dim));
+      .child(thread ? title(colors, thread, hint) : fitted("This thread has ended.", colors.dim));
     const first = h_flex()
       .h(BUTTON)
       .gap(GAP)
@@ -139,8 +150,8 @@ export const threadHead: Part = {
         iconButton(colors, {
           id: "back",
           icon: chromeIcon("chevron-left"),
-          tip: "All threads",
-          onClick: showThreadList,
+          tip: hint("All threads", "threads"),
+          onClick: leaveThread,
         }),
       )
       .child(thread ? threadMark(colors, thread) : markBox())
@@ -152,7 +163,7 @@ export const threadHead: Part = {
       .gap(2)
       .bg(colors.chrome)
       .text_size(TEXT.title)
-      .child(optional(first, thread, (el, open) => el.child(controls(colors, open, panel.drawer))));
+      .child(optional(first, thread, (el, open) => el.child(controls(colors, open, panel.drawer, hint))));
     return optional(bar, thread, (el, open) => el.child(stateLine(colors, open)));
   },
 };

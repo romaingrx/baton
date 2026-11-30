@@ -1,0 +1,96 @@
+// What each command of the mod does. Their names, words and keys are in
+// `src/projects/model/commands.ts`.
+
+import type { AsyncContext } from "gpui-kit";
+import { nextCommand } from "herdr";
+import { actionOf } from "../../kit/commands";
+import { reportFailure } from "../../kit/notices";
+import { attemptSync } from "../../kit/result";
+import { MOD } from "../mod";
+import { namedCommand, selectedPlace, type Named } from "../model/commands";
+import { leadPull } from "../model/pulls";
+import type { Thread } from "../model/threads";
+import {
+  CHANGES,
+  FILES,
+  focusOrchestrator,
+  leaveThread,
+  openNextWait,
+  openThread,
+  readOpenThread,
+  selectProject,
+  settleThread,
+  stepProject,
+  stepThread,
+  toggleRightPanel,
+  toggleSide,
+} from "./navigation";
+import { openNewProjectDialog, openRenameProjectDialog, openReview, renameThread } from "./overlays";
+import { readScene } from "./snapshot";
+
+type Run = (cx: AsyncContext) => void;
+
+/** A command on the thread that the panel shows. Without one on show, it does nothing. */
+function onOpenThread(act: (thread: Thread, cx: AsyncContext) => void): Run {
+  return (cx) => {
+    const thread = readOpenThread();
+    if (thread) act(thread, cx);
+  };
+}
+
+function openPullRequest(thread: Thread, cx: AsyncContext): void {
+  const pull = leadPull(thread.pulls);
+  if (pull) cx.open_url(pull.url);
+}
+
+function renameShownProject(): void {
+  const { shown } = readScene();
+  if (shown) openRenameProjectDialog(shown.name);
+}
+
+const RUN: Readonly<Record<Named, Run>> = {
+  new: openNewProjectDialog,
+  "next-waiting": openNextWait,
+  next: () => stepProject(1),
+  prev: () => stepProject(-1),
+  "next-thread": () => stepThread(1),
+  "prev-thread": () => stepThread(-1),
+  threads: leaveThread,
+  orchestrator: focusOrchestrator,
+  thread: onOpenThread(openThread),
+  review: onOpenThread(openReview),
+  "pull-request": onOpenThread(openPullRequest),
+  resolve: onOpenThread(settleThread),
+  "rename-thread": onOpenThread(renameThread),
+  "rename-project": renameShownProject,
+  files: () => toggleSide(FILES),
+  changes: () => toggleSide(CHANGES),
+  panel: toggleRightPanel,
+};
+
+/** Runs the command of a name that keys.json or the palette gave. A name that is no command does nothing. */
+function run(name: string, cx: AsyncContext): void {
+  const named = namedCommand(name);
+  if (named) {
+    RUN[named](cx);
+    return;
+  }
+  const place = selectedPlace(name);
+  if (place !== null) selectProject(place);
+}
+
+/**
+ * Runs the commands as they come. A build of the mod that was replaced still
+ * waits here: the use of `cx` ends its loop before it runs a command twice.
+ * A command that throws has a bug: the loop says so and takes the next one.
+ */
+export async function runCommands(cx: AsyncContext): Promise<void> {
+  for (;;) {
+    const name = await nextCommand();
+    cx.notify();
+    reportFailure(
+      `Could not run ${actionOf(MOD, name)}`,
+      attemptSync(() => run(name, cx)),
+    );
+  }
+}

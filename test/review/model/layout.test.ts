@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { fileKey, type ReviewFile, type Row } from "@baton/review/model/rows";
-import { buildFile, fileAt, listOf, rowToReveal, staleFiles } from "@baton/review/model/layout";
+import { buildFile, fileAt, listOf, rowToReveal, rowToShow, rowUnder, staleFiles } from "@baton/review/model/layout";
 import { MODIFIED, BINARY, comment, only } from "../../fixtures/review";
 
 describe("the review's files in one scroll", () => {
@@ -61,6 +61,31 @@ describe("the review's files in one scroll", () => {
     // Near the end there are fewer rows than a screen.
     expect(row(8, 0)).toBe(9);
     expect(row(9, 0)).toBe(9);
+  });
+
+  test("ask the list for the row that shows a line whole, under the head that stays at the top", () => {
+    // Ten rows of 20, a screen of 100 and a head of 40 over its top: the rows from 40 to 100 show whole.
+    const heights = Array.from({ length: 10 }, () => 20);
+    const tops = heights.map((_height, index) => index * 20);
+    const row = (line: number, scrolled: number) => rowToShow(tops, heights, line, scrolled, 100, 40);
+    // On screen and not under the head: nothing to ask for.
+    expect(row(2, 0)).toBeNull();
+    expect(row(4, 0)).toBeNull();
+    // Under the screen: the row itself, which comes to the bottom edge.
+    expect(row(5, 0)).toBe(5);
+    // Over the screen or under the head: the row two rows over it, so that the head covers those.
+    expect(row(5, 80)).toBe(3);
+    expect(row(3, 100)).toBe(1);
+    expect(row(1, 100)).toBe(0);
+    expect(row(0, 100)).toBe(0);
+  });
+
+  test("say which row is the first at or under a point", () => {
+    const tops = [0, 40, 60, 80];
+    expect(rowUnder(tops, 0)).toBe(0);
+    expect(rowUnder(tops, 41)).toBe(2);
+    expect(rowUnder(tops, 500)).toBe(3);
+    expect(rowUnder([], 10)).toBe(0);
   });
 
   test("say which file is on show for how far the list is scrolled", () => {

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Install the layouts and the mods of this repository into the Herdr app's
 # folder. A mod is a link to this clone, so a change of the clone changes it:
-# update.sh moves the clone to a release. What is in place already is left as
-# it is: a second run changes nothing.
+# update.sh moves the clone to a release. The keys of this clone are added to
+# the app's keys.json. What is in place already is left as it is: a second run
+# changes nothing.
 set -euo pipefail
 shopt -s nullglob
 
@@ -98,6 +99,62 @@ copy_layout() {
   fi
 }
 
+# What jq makes of the person's keys.json and the one of this clone: the keys
+# to add, and the person's file with them. Their file is theirs: a key that it
+# binds in a section stays, and a command that it binds to a key, in any
+# section, gets no second key. So a second run adds nothing, and a key that
+# the person changed is never changed back. A key is bound to a command by its
+# name, or by an object that names it as its `command`. jq reads every value
+# of the file (`-s`): a file that is not one object is not read as keys. The
+# names with a `$` are jq's.
+# shellcheck disable=SC2016
+merge_keys='
+  def actions: [.[] | objects | .[] | (strings, (objects | .command | strings))];
+  (if length == 1 and (.[0] | type) == "object" then .[0] else error("it does not hold one object") end) as $mine
+  | ($mine | actions) as $bound
+  | [ $shipped[0] | to_entries[] | .key as $section | .value | to_entries[]
+      | .key as $key | .value as $action
+      | select((($mine[$section] // {}) | has($key) | not) and (any($bound[]; . == $action) | not))
+      | { section: $section, key: $key, action: $action } ] as $added
+  | { added: $added, merged: (reduce $added[] as $one ($mine; .[$one.section][$one.key] = $one.action)) }
+'
+
+# Adds the keys of this clone to the app's keys.json. A file that is a link is
+# kept somewhere else, and one that is not there or cannot be read is not this
+# script's to make: each is left alone, with a word on what to do by hand. The
+# mods are installed all the same.
+add_keys() {
+  local shipped=$repo/keys.json keys=$app/keys.json result added
+  [[ -f $shipped ]] || return 0
+  if [[ -L $keys ]]; then
+    echo "left $keys alone, since it is a link: add the keys of $shipped where that file is kept"
+    return 0
+  fi
+  if [[ ! -f $keys ]]; then
+    echo "added no key, since $keys is not there: start the Herdr app once, then run this again"
+    return 0
+  fi
+  if ! command -v jq >/dev/null; then
+    echo "added no key, since jq is not installed: add the keys of $shipped to $keys by hand"
+    return 0
+  fi
+  if ! result=$(jq -s --slurpfile shipped "$shipped" "$merge_keys" "$keys" 2>&1); then
+    echo "left $keys alone, since jq cannot read it ($result): add the keys of $shipped by hand"
+    return 0
+  fi
+  added=$(jq -r '.added[] | "  \(.section)  \(.key)  \(.action)"' <<<"$result")
+  [[ -n $added ]] || return 0
+  # The new file has the mode of the old one, and takes its place in one step:
+  # Herdr never reads half of it. A file that cannot be written stays as it is.
+  if ! { cp -p "$keys" "$keys.new" && jq '.merged' <<<"$result" >"$keys.new" && mv "$keys.new" "$keys"; }; then
+    rm -f "$keys.new"
+    echo "left $keys alone, since it cannot be written: add the keys of $shipped by hand"
+    return 0
+  fi
+  echo "added these keys to $keys:"
+  echo "$added"
+}
+
 relink=false
 reload=false
 for option in "$@"; do
@@ -155,3 +212,4 @@ done
 for layout in "$repo"/layouts/*.json; do
   copy_layout "$layout"
 done
+add_keys

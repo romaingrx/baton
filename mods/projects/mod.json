@@ -2,11 +2,103 @@
   "place": "none",
   "title": "Projects",
   "palette": [
-    { "title": "New project", "command": "projects.new", "group": "Projects", "words": "start orchestrator" },
-    { "title": "Next waiting session", "command": "projects.next-waiting", "group": "Projects", "words": "needs you blocked thread" },
-    { "title": "Next project", "command": "projects.next", "group": "Projects" },
-    { "title": "Previous project", "command": "projects.prev", "group": "Projects" },
-    { "title": "Thread list", "command": "projects.threads", "group": "Projects", "words": "back all threads" },
-    { "title": "Review the open thread", "command": "projects.review", "group": "Projects", "words": "diff comment code branch" }
+    {
+      "title": "New project",
+      "command": "projects.new",
+      "group": "Projects",
+      "words": "start orchestrator"
+    },
+    {
+      "title": "Next session that waits for you",
+      "command": "projects.next-waiting",
+      "group": "Projects",
+      "words": "needs you blocked thread"
+    },
+    {
+      "title": "Next project",
+      "command": "projects.next",
+      "group": "Projects"
+    },
+    {
+      "title": "Previous project",
+      "command": "projects.prev",
+      "group": "Projects"
+    },
+    {
+      "title": "Next thread",
+      "command": "projects.next-thread",
+      "group": "Projects",
+      "words": "open"
+    },
+    {
+      "title": "Previous thread",
+      "command": "projects.prev-thread",
+      "group": "Projects",
+      "words": "open"
+    },
+    {
+      "title": "Thread list",
+      "command": "projects.threads",
+      "group": "Projects",
+      "words": "back all threads"
+    },
+    {
+      "title": "Keyboard to the orchestrator",
+      "command": "projects.orchestrator",
+      "group": "Projects",
+      "words": "focus middle"
+    },
+    {
+      "title": "Keyboard to the open thread",
+      "command": "projects.thread",
+      "group": "Projects",
+      "words": "focus panel"
+    },
+    {
+      "title": "Review the open thread",
+      "command": "projects.review",
+      "group": "Projects",
+      "words": "diff comment code branch"
+    },
+    {
+      "title": "Open the pull request of the open thread in the browser",
+      "command": "projects.pull-request",
+      "group": "Projects",
+      "words": "github pr"
+    },
+    {
+      "title": "Resolve the open thread, or reopen it",
+      "command": "projects.resolve",
+      "group": "Projects",
+      "words": "done put away"
+    },
+    {
+      "title": "Rename the open thread",
+      "command": "projects.rename-thread",
+      "group": "Projects"
+    },
+    {
+      "title": "Rename the project",
+      "command": "projects.rename-project",
+      "group": "Projects"
+    },
+    {
+      "title": "Files of the open thread, else of the project",
+      "command": "projects.files",
+      "group": "Projects",
+      "words": "drawer panel"
+    },
+    {
+      "title": "Changes of the open thread, else of the project",
+      "command": "projects.changes",
+      "group": "Projects",
+      "words": "drawer panel git"
+    },
+    {
+      "title": "Show or hide the right panel",
+      "command": "projects.panel",
+      "group": "Projects",
+      "words": "threads toggle"
+    }
   ]
 }
