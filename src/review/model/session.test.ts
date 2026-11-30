@@ -63,7 +63,6 @@ const DISCUSSION: Discussion = {
 const ABOUT: About = {
   author: "ana",
   url: "https://example.test/pull/7#r1",
-  quote: "Rename this.",
   discussion: "D1",
   post: "none",
 };

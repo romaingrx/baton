@@ -87,6 +87,9 @@ of a thread's state and pull requests: when the terminal ends, they are gone.
     thread. When a reply fails, the footer says why, nothing goes to the
     thread, and the next Send posts only what is not posted yet. Nothing else
     of a review goes to GitHub.
+  - An answer names the comment on GitHub by its link and its author only.
+    The text someone wrote there never goes into the thread: it would read as
+    the person's own words.
 - **Waits:** a session waits on the person when its agent is blocked, or when
   its thread reported `needs-you`. The mod puts the number of waits on the
   app's icon, and the project row says who waits and who works. It posts no

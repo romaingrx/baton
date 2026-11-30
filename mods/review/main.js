@@ -201,9 +201,9 @@ function parseAbout(value) {
   const author = text(value.author);
   const url = text(value.url);
   const discussion = text(value.discussion);
-  if (!author || !url || !discussion || typeof value.quote !== "string")
+  if (!author || !url || !discussion)
     return null;
-  return { author, url, quote: value.quote, discussion, post: parsePosting(value.post) };
+  return { author, url, discussion, post: parsePosting(value.post) };
 }
 function parseComment(value) {
   if (!isRecord(value))
@@ -290,8 +290,7 @@ function quoted(code) {
 }
 function answerText(about) {
   const posted = about.post === "done" ? ", where this answer is posted too" : "";
-  return `In answer to @${about.author} on GitHub (${about.url})${posted}:
-> ${about.quote}`;
+  return `In answer to @${about.author} on GitHub (${about.url})${posted}:`;
 }
 function commentText(comment, index) {
   const removed = comment.side === "old" ? " (a line the branch removes)" : "";
@@ -365,15 +364,11 @@ function parseDiscussions(answer) {
   const pull = asRecord(asRecord(asRecord(answer).data).repository).pullRequest;
   return nodes(asRecord(pull).reviewThreads).map(parseDiscussion).filter((discussion) => discussion !== null);
 }
-var QUOTE = 160;
 function aboutOf(discussion) {
   const [first] = discussion.remarks;
   if (!first)
     return null;
-  const start = first.body.trim().split(`
-`)[0] ?? "";
-  const quote = start.length > QUOTE ? `${start.slice(0, QUOTE)}…` : start;
-  return { author: first.author, url: first.url, quote, discussion: discussion.id, post: "none" };
+  return { author: first.author, url: first.url, discussion: discussion.id, post: "none" };
 }
 function discussionsAt(discussions, anchor) {
   const key = anchorKey(anchor);

@@ -82,9 +82,6 @@ export function parseDiscussions(answer: unknown): Discussion[] {
     .filter((discussion) => discussion !== null);
 }
 
-/** How much of a comment on GitHub a comment of the review quotes. */
-const QUOTE = 160;
-
 /**
  * What a comment of the review answers when its line has a discussion: the
  * comment that opened it. The answer goes to the thread only, until the person
@@ -93,9 +90,7 @@ const QUOTE = 160;
 export function aboutOf(discussion: Discussion): About | null {
   const [first] = discussion.remarks;
   if (!first) return null;
-  const start = first.body.trim().split("\n")[0] ?? "";
-  const quote = start.length > QUOTE ? `${start.slice(0, QUOTE)}…` : start;
-  return { author: first.author, url: first.url, quote, discussion: discussion.id, post: "none" };
+  return { author: first.author, url: first.url, discussion: discussion.id, post: "none" };
 }
 
 /** The discussions on one line. People can start more than one there. */

@@ -17,8 +17,6 @@ export interface Anchor {
 export interface About {
   readonly author: string;
   readonly url: string;
-  /** The start of what they wrote. */
-  readonly quote: string;
   /** The discussion they wrote it in, as GitHub calls it. */
   readonly discussion: string;
   readonly post: Posting;
@@ -88,8 +86,8 @@ function parseAbout(value: unknown): About | null {
   const author = text(value.author);
   const url = text(value.url);
   const discussion = text(value.discussion);
-  if (!author || !url || !discussion || typeof value.quote !== "string") return null;
-  return { author, url, quote: value.quote, discussion, post: parsePosting(value.post) };
+  if (!author || !url || !discussion) return null;
+  return { author, url, discussion, post: parsePosting(value.post) };
 }
 
 function parseComment(value: unknown): Comment | null {
@@ -205,10 +203,15 @@ function quoted(code: string): string[] {
   ];
 }
 
-/** Says which comment on GitHub an answer is to, and that the answer is there too when it was posted. */
+/**
+ * Says which comment on GitHub an answer is to, and that the answer is there
+ * too when it was posted. It names the comment by its link and its author, and
+ * carries none of its text: what someone wrote on GitHub is not typed into the
+ * thread as if the person said it.
+ */
 function answerText(about: About): string {
   const posted = about.post === "done" ? ", where this answer is posted too" : "";
-  return `In answer to @${about.author} on GitHub (${about.url})${posted}:\n> ${about.quote}`;
+  return `In answer to @${about.author} on GitHub (${about.url})${posted}:`;
 }
 
 function commentText(comment: Comment, index: number): string {
