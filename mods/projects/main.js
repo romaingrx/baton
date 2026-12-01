@@ -1,5 +1,5 @@
 // src/mods/projects.ts
-import { View, div as div9 } from "gpui-kit";
+import { View, div as div11 } from "gpui-kit";
 import { props } from "herdr";
 
 // src/projects/host/background.ts
@@ -160,6 +160,26 @@ function actionOf(mod, id) {
 function titleOf(commands, id) {
   return commands.find((command) => command.id === id)?.title ?? id;
 }
+function familyRow(members, family) {
+  const ends = [members[0]?.[0], members[members.length - 1]?.[0]].filter((key) => key !== undefined);
+  return { keys: ends, through: true, title: family };
+}
+function rowsOf(commands, keysOf) {
+  return commands.flatMap((command) => {
+    const { family } = command;
+    if (family === undefined)
+      return [{ keys: keysOf(command), through: false, title: command.title }];
+    const members = commands.filter((other) => other.family === family);
+    return members[0] === command ? [familyRow(members.map(keysOf), family)] : [];
+  });
+}
+function keyGroups(commands, scopes, active, keysOf = (command) => command.keys) {
+  return scopes.map((scope) => ({
+    title: scope.title,
+    live: active.includes(scope.id),
+    rows: rowsOf(commands.filter((command) => command.scope === scope.id), keysOf)
+  }));
+}
 
 // src/kit/notices.ts
 import { notify } from "herdr";
@@ -173,44 +193,80 @@ function reportFailureOf(title, work) {
 
 // src/projects/model/commands.ts
 var KEY_SECTION = "layout:projects";
+var SCOPES = [
+  { id: "layout", title: "In the layout" },
+  { id: "thread", title: "On the open thread" }
+];
+function scopesAt(threadOpen) {
+  return threadOpen ? ["layout", "thread"] : ["layout"];
+}
 var NAMED = [
-  { id: "new", title: "New project", words: "start orchestrator", keys: ["cmd-shift-n"] },
+  { id: "new", title: "New project", words: "start orchestrator", keys: ["cmd-shift-n"], scope: "layout" },
   {
     id: "next-waiting",
     title: "Next session that waits for you",
     words: "needs you blocked thread",
-    keys: ["cmd-j"]
+    keys: ["cmd-j"],
+    scope: "layout"
   },
-  { id: "next", title: "Next project", keys: ["cmd-alt-]"] },
-  { id: "prev", title: "Previous project", keys: ["cmd-alt-["] },
-  { id: "next-thread", title: "Next thread", words: "open", keys: ["cmd-]"] },
-  { id: "prev-thread", title: "Previous thread", words: "open", keys: ["cmd-["] },
-  { id: "threads", title: "Thread list", words: "back all threads", keys: ["cmd-l"] },
-  { id: "orchestrator", title: "Keyboard to the orchestrator", words: "focus middle", keys: ["cmd-shift-left"] },
-  { id: "thread", title: "Keyboard to the open thread", words: "focus panel", keys: ["cmd-shift-right"] },
-  { id: "review", title: "Review the open thread", words: "diff comment code branch", keys: ["cmd-r"] },
+  { id: "next", title: "Next project", keys: ["cmd-alt-]"], scope: "layout" },
+  { id: "prev", title: "Previous project", keys: ["cmd-alt-["], scope: "layout" },
+  { id: "next-thread", title: "Next thread", words: "open", keys: ["cmd-]"], scope: "layout" },
+  { id: "prev-thread", title: "Previous thread", words: "open", keys: ["cmd-["], scope: "layout" },
+  { id: "threads", title: "Thread list", words: "back all threads", keys: ["cmd-l"], scope: "layout" },
   {
-    id: "pull-request",
-    title: "Open the pull request of the open thread in the browser",
-    words: "github pr",
-    keys: ["cmd-o"]
+    id: "orchestrator",
+    title: "Keyboard to the orchestrator",
+    words: "focus middle",
+    keys: ["cmd-shift-left"],
+    scope: "layout"
   },
-  { id: "resolve", title: "Resolve the open thread, or reopen it", words: "done put away", keys: ["cmd-e"] },
-  { id: "rename-thread", title: "Rename the open thread", keys: ["f2"] },
-  { id: "rename-project", title: "Rename the project", keys: ["shift-f2"] },
+  { id: "rename-project", title: "Rename the project", keys: ["shift-f2"], scope: "layout" },
   {
     id: "files",
     title: "Files of the open thread, else of the project",
-    words: "drawer panel",
-    keys: ["cmd-shift-f"]
+    words: "drawer panel explorer",
+    keys: ["cmd-shift-e"],
+    scope: "layout"
   },
   {
     id: "changes",
     title: "Changes of the open thread, else of the project",
     words: "drawer panel git",
-    keys: ["cmd-shift-c"]
+    keys: ["cmd-shift-g"],
+    scope: "layout"
   },
-  { id: "panel", title: "Show or hide the right panel", words: "threads toggle", keys: ["cmd-shift-b"] }
+  { id: "panel", title: "Show or hide the right panel", words: "threads toggle", keys: ["cmd-alt-b"], scope: "layout" },
+  { id: "keys", title: "Show these keys, or hide them", words: "shortcuts help", keys: ["cmd-/"], scope: "layout" },
+  {
+    id: "thread",
+    title: "Keyboard to the open thread",
+    words: "focus panel",
+    keys: ["cmd-shift-right"],
+    scope: "thread"
+  },
+  {
+    id: "review",
+    title: "Review the open thread",
+    words: "diff comment code branch",
+    keys: ["cmd-r"],
+    scope: "thread"
+  },
+  {
+    id: "pull-request",
+    title: "Open the pull request of the open thread in the browser",
+    words: "github pr",
+    keys: ["cmd-o"],
+    scope: "thread"
+  },
+  {
+    id: "resolve",
+    title: "Resolve the open thread, or reopen it",
+    words: "done put away archive",
+    keys: ["cmd-e"],
+    scope: "thread"
+  },
+  { id: "rename-thread", title: "Rename the open thread", keys: ["f2"], scope: "thread" }
 ];
 var PLACES = 9;
 var SELECT_PREFIX = "select-";
@@ -219,7 +275,9 @@ var SELECT = Array.from({ length: PLACES }, (_, index) => ({
   id: `${SELECT_PREFIX}${index + 1}`,
   title: `Show project ${index + 1}`,
   keys: [`cmd-${index + 1}`],
-  unlisted: true
+  scope: "layout",
+  unlisted: true,
+  family: "Show the project at that place of the list"
 }));
 var NAMED_COMMANDS = NAMED;
 var COMMANDS = [...NAMED, ...SELECT];
@@ -986,6 +1044,9 @@ function threadAt(snapshot, projects, address) {
   const owner = ownerOf(projects, address);
   return owner && projectThreads(snapshot, owner).find((thread) => thread.key === address);
 }
+function openThreadOf(snapshot, projects, shown) {
+  return threadAt(snapshot, projects, snapshot.focused) ?? threadAt(snapshot, projects, shown);
+}
 function projectHome(snapshot, project) {
   const { seated } = places(snapshot);
   return project.members.find((member) => seated.has(member.address))?.address ?? null;
@@ -1060,7 +1121,7 @@ function stepProject(step) {
 }
 function readOpenThread() {
   const { snapshot, projects } = readScene();
-  return threadAt(snapshot, projects, shownThread(readPanel()));
+  return openThreadOf(snapshot, projects, shownThread(readPanel()));
 }
 function stepThread(step) {
   const { snapshot, shown } = readScene();
@@ -1132,7 +1193,7 @@ function selectProject(index) {
 }
 
 // src/projects/host/overlays.ts
-import { openOverlay as openOverlay2 } from "herdr";
+import { closeOverlay, openOverlay as openOverlay2 } from "herdr";
 
 // src/review/open.ts
 import { openOverlay } from "herdr";
@@ -1189,6 +1250,19 @@ function openRenameProjectDialog(project) {
 function openProjectMenu(project) {
   openOverlay2({ mod: MOD, kind: "popup", width: 220, height: 103, props: { part: "project-menu", project } });
 }
+var keySheet = null;
+var KEY_SHEET = { key: "baton-keys", width: 360, height: 0.8, at: { x: 8, y: 44 } };
+function toggleKeySheet() {
+  if (keySheet !== null) {
+    closeOverlay(keySheet);
+    keySheet = null;
+    return;
+  }
+  keySheet = openOverlay2({ mod: MOD, kind: "window", ...KEY_SHEET, props: { part: "keys" } });
+}
+function keySheetClosed() {
+  keySheet = null;
+}
 function openReview2(thread) {
   const request = reviewOf(thread, kitScript("tell.sh"));
   if (request)
@@ -1230,7 +1304,8 @@ var RUN = {
   "rename-project": renameShownProject,
   files: () => toggleSide(FILES),
   changes: () => toggleSide(CHANGES),
-  panel: toggleRightPanel
+  panel: toggleRightPanel,
+  keys: toggleKeySheet
 };
 function run2(name, cx) {
   const named = namedCommand(name);
@@ -1371,13 +1446,21 @@ function startBackground(cx) {
   watchKits(cx);
 }
 
-// src/projects/parts/new-project.ts
-import { h_flex as h_flex2, InputState } from "gpui-base";
-import { closeOverlay } from "herdr";
+// src/projects/parts/key-sheet.ts
+import { div as div3 } from "gpui-kit";
+import { h_flex as h_flex3, v_flex as v_flex2 } from "gpui-base";
+import { closeOverlay as closeOverlay2, keys as keys2 } from "herdr";
 
-// src/ui/dialog.ts
+// src/projects/host/hints.ts
+import { keys } from "herdr";
+function readHint() {
+  const bound = keys();
+  return (tip, command) => withKey(tip ?? titleOf(NAMED_COMMANDS, command), boundKey(bound, actionOf(MOD, command), KEY_SECTION));
+}
+
+// src/ui/key-list.ts
 import { div as div2 } from "gpui-kit";
-import { Input, v_flex } from "gpui-base";
+import { h_flex as h_flex2, v_flex } from "gpui-base";
 
 // src/ui/ui.ts
 import { div, svg } from "gpui-kit";
@@ -1511,7 +1594,72 @@ function optional(el, value, add) {
   return value === null || value === undefined ? el : add(el, value);
 }
 
+// src/ui/key-list.ts
+var KEYS_WIDTH = 104;
+var AWAY = 0.45;
+function keyCap(colors, keys) {
+  return div2().px(6).h(20).flex().flex_none().items_center().rounded(5).border_1().border_color(colors.input).text_color(colors.muted).child(formatKey(keys));
+}
+function caps(colors, row) {
+  if (row.keys.length === 0)
+    return [div2().text_color(colors.dim).child("no key")];
+  const all = row.keys.map((keys) => keyCap(colors, keys));
+  const [first, ...rest] = all;
+  if (!row.through || first === undefined)
+    return all;
+  return [first, div2().text_color(colors.dim).child("…"), ...rest];
+}
+function line(colors, row) {
+  return h_flex2().gap(10).items_start().child(h_flex2().w(KEYS_WIDTH).flex_none().gap(4).items_center().children(caps(colors, row))).child(div2().flex_1().min_w(0).pt(2).text_color(colors.foreground).child(row.title));
+}
+function group(colors, keys) {
+  const head = div2().pb(2).text_size(TEXT.detail).font_medium().text_color(keys.live ? colors.accent : colors.dim).child(keys.live ? keys.title : `${keys.title} · not now`);
+  const rows = v_flex().gap(6).child(head).children(keys.rows.map((row) => line(colors, row)));
+  return keys.live ? rows : rows.opacity(AWAY);
+}
+function keySheet2(colors, id, groups) {
+  return v_flex().id(id).size_full().min_h(0).p(14).gap(14).text_size(TEXT.label).overflow_y_scrollbar().children(groups.filter((keys) => keys.rows.length > 0).map((keys) => group(colors, keys)));
+}
+
+// src/projects/parts/key-sheet.ts
+var ALL_KEYS = "app.help";
+function keysNow(bound) {
+  return (command) => {
+    const key = boundKey(bound, actionOf(MOD, command.id), KEY_SECTION);
+    return key === null ? [] : [key];
+  };
+}
+
+class KeySheet {
+  overlay;
+  constructor(overlay) {
+    this.overlay = overlay;
+  }
+  render() {
+    const colors = readTheme();
+    const bound = keys2();
+    const groups = keyGroups(COMMANDS, SCOPES, scopesAt(readOpenThread() !== undefined), keysNow(bound));
+    const head = h_flex3().h(38).flex_none().pl(14).pr(8).items_center().border_b(1).border_color(colors.border).child(div3().flex_1().font_semibold().text_size(TEXT.title).child("Keys")).child(iconButton(colors, {
+      id: "key-sheet-close",
+      icon: chromeIcon("x"),
+      tip: readHint()("Hide these keys", "keys"),
+      onClick: () => closeOverlay2(this.overlay)
+    }));
+    const foot = div3().flex_none().px(14).py(9).border_t(1).border_color(colors.border).text_size(TEXT.detail).text_color(colors.muted).child(withKey("Every key of Herdr is in its own list", boundKey(bound, ALL_KEYS, KEY_SECTION)));
+    return v_flex2().id("key-sheet").size_full().bg(colors.popover).text_color(colors.foreground).child(head).child(div3().flex_1().min_h(0).child(keySheet2(colors, "key-sheet-list", groups))).child(foot);
+  }
+  close() {
+    keySheetClosed();
+  }
+}
+
+// src/projects/parts/new-project.ts
+import { h_flex as h_flex4, InputState } from "gpui-base";
+import { closeOverlay as closeOverlay3 } from "herdr";
+
 // src/ui/dialog.ts
+import { div as div4 } from "gpui-kit";
+import { Input, v_flex as v_flex3 } from "gpui-base";
 var REFOCUS_AFTER = 600;
 function focusSoon(target, cx, wanted = () => true) {
   target.focus();
@@ -1521,18 +1669,18 @@ function focusSoon(target, cx, wanted = () => true) {
   });
 }
 function label2(colors, text) {
-  return div2().pt(4).text_size(11.5).text_color(colors.dim).child(text);
+  return div4().pt(4).text_size(11.5).text_color(colors.dim).child(text);
 }
 function textField(colors, state, invalid) {
   return fieldFace(colors, Input.new(state).h(36).px(10), invalid);
 }
-function line(color, text) {
-  return div2().text_size(11.5).text_color(color).child(text);
+function line2(color, text) {
+  return div4().text_size(11.5).text_color(color).child(text);
 }
 function dialog(colors, props) {
-  const head = v_flex().id(props.id).w_full().p(18).gap(8).bg(colors.popover).text_color(colors.foreground).child(div2().text_size(15).font_semibold().child(props.title));
-  const fields = optional(head, props.hint, (el, hint) => el.child(line(colors.dim, hint))).children([...props.fields]);
-  return optional(fields, props.error, (el, error) => el.child(line(colors.blocked, error))).child(buttonRow(colors, props.buttons).pt(8));
+  const head = v_flex3().id(props.id).w_full().p(18).gap(8).bg(colors.popover).text_color(colors.foreground).child(div4().text_size(15).font_semibold().child(props.title));
+  const fields = optional(head, props.hint, (el, hint) => el.child(line2(colors.dim, hint))).children([...props.fields]);
+  return optional(fields, props.error, (el, error) => el.child(line2(colors.blocked, error))).child(buttonRow(colors, props.buttons).pt(8));
 }
 
 // src/projects/parts/new-project.ts
@@ -1578,7 +1726,7 @@ class NewProjectDialog {
         textField(colors, this.folder, this.problem?.field === "folder")
       ],
       buttons: [
-        { id: "cancel", label: this.starting ? "Hide" : "Cancel", onClick: () => closeOverlay(this.overlay) },
+        { id: "cancel", label: this.starting ? "Hide" : "Cancel", onClick: () => closeOverlay3(this.overlay) },
         {
           id: "create",
           label: this.starting ? "Starting…" : "Create",
@@ -1590,7 +1738,7 @@ class NewProjectDialog {
     });
   }
   machinePicker(colors) {
-    return h_flex2().gap(6).flex_wrap().children(choices().map((choice) => textButton(colors, {
+    return h_flex4().gap(6).flex_wrap().children(choices().map((choice) => textButton(colors, {
       id: `machine-${choice.name ?? LOCAL}`,
       label: machineLabel(choice),
       primary: choice.name === this.machine,
@@ -1627,7 +1775,7 @@ class NewProjectDialog {
   async follow(start, cx) {
     const started = await start;
     if (started.ok) {
-      closeOverlay(this.overlay);
+      closeOverlay3(this.overlay);
       return;
     }
     this.starting = false;
@@ -1646,7 +1794,7 @@ class NewProjectDialog {
 }
 
 // src/projects/parts/panel-tabs.ts
-import { h_flex as h_flex3 } from "gpui-base";
+import { h_flex as h_flex5 } from "gpui-base";
 var TABS = [
   { id: "threads", label: "Threads" },
   { id: "files", label: "Files" },
@@ -1670,20 +1818,13 @@ var panelTabs = {
     const { active } = readPanel();
     const { shown } = readScene();
     const waiting = shown ? waitingOn(shown) : 0;
-    return h_flex3().size_full().px(8).gap(2).items_center().bg(colors.chrome).children(TABS.map((tab) => tabButton(colors, tab, isActive(tab, active), tab.id === "threads" ? waiting : 0, () => open(tab))));
+    return h_flex5().size_full().px(8).gap(2).items_center().bg(colors.chrome).children(TABS.map((tab) => tabButton(colors, tab, isActive(tab, active), tab.id === "threads" ? waiting : 0, () => open(tab))));
   }
 };
 
 // src/projects/parts/project-head.ts
-import { div as div3, svg as svg2 } from "gpui-kit";
-import { h_flex as h_flex4 } from "gpui-base";
-
-// src/projects/host/hints.ts
-import { keys } from "herdr";
-function readHint() {
-  const bound = keys();
-  return (tip, command) => withKey(tip ?? titleOf(NAMED_COMMANDS, command), boundKey(bound, actionOf(MOD, command), KEY_SECTION));
-}
+import { div as div5, svg as svg2 } from "gpui-kit";
+import { h_flex as h_flex6 } from "gpui-base";
 
 // src/projects/model/middle.ts
 function middleSession(snapshot, projects) {
@@ -1703,7 +1844,7 @@ function middleSession(snapshot, projects) {
 function title(colors, session) {
   return [
     statusMark(colors, session.status),
-    div3().flex_none().font_semibold().text_color(colors.foreground).child(session.project),
+    div5().flex_none().font_semibold().text_color(colors.foreground).child(session.project),
     svg2(chromeIcon("chevron-right")).size(11).flex_none().text_color(colors.dim),
     fitted(session.title, colors.muted).text_size(TEXT.label)
   ];
@@ -1713,7 +1854,7 @@ var projectHead = {
     const colors = readTheme();
     const { snapshot, projects } = readScene();
     const session = middleSession(snapshot, projects);
-    return h_flex4().size_full().pl(14).pr(8).gap(7).items_center().text_size(TEXT.title).children(session ? title(colors, session) : [fitted("No project", colors.dim)]).child(iconButton(colors, {
+    return h_flex6().size_full().pl(14).pr(8).gap(7).items_center().text_size(TEXT.title).children(session ? title(colors, session) : [fitted("No project", colors.dim)]).child(iconButton(colors, {
       id: "toggle-panel",
       icon: chromeIcon("panel-right"),
       tip: readHint()("Threads panel", "panel"),
@@ -1724,8 +1865,8 @@ var projectHead = {
 };
 
 // src/projects/parts/project-list.ts
-import { div as div5 } from "gpui-kit";
-import { v_flex as v_flex3 } from "gpui-base";
+import { div as div7 } from "gpui-kit";
+import { v_flex as v_flex5 } from "gpui-base";
 
 // src/projects/model/entries.ts
 function place2(project, offline) {
@@ -1769,8 +1910,8 @@ function projectEntry(project, { selected, offline, groups }) {
 }
 
 // src/projects/view/rows.ts
-import { div as div4, svg as svg3 } from "gpui-kit";
-import { h_flex as h_flex5, v_flex as v_flex2 } from "gpui-base";
+import { div as div6, svg as svg3 } from "gpui-kit";
+import { h_flex as h_flex7, v_flex as v_flex4 } from "gpui-base";
 
 // src/kit/time.ts
 var MINUTE = 60000;
@@ -1805,7 +1946,7 @@ function withMenu(row, onMenu) {
 }
 function entryRow(colors, entry, actions) {
   const name = fitted(entry.name, entry.quiet && !entry.selected ? colors.muted : colors.foreground);
-  const row = h_flex5().id(entry.id).px(8).py(5).flex_none().gap(7).items_center().rounded(8).cursor_pointer().when(entry.selected, (el) => el.bg(colors.selected)).hover((style) => style.bg(colors.hover)).on_click((_event, cx) => actions.onOpen(cx)).on_mouse_down("left", (_event, cx) => actions.onPress(cx)).on_mouse_up("left", (_event, cx) => actions.onDrop(cx)).child(statusMark(colors, entry.status)).child(v_flex2().flex_1().min_w(0).child(optional(h_flex5().gap(6).items_center().child(entry.detail.yours === null ? name : name.font_medium()), entry.aside, (el, aside) => el.child(div4().flex_none().text_size(TEXT.detail).text_color(colors.dim).child(aside)))).child(toneLine(colors, entry.detail.yours, entry.detail.rest)));
+  const row = h_flex7().id(entry.id).px(8).py(5).flex_none().gap(7).items_center().rounded(8).cursor_pointer().when(entry.selected, (el) => el.bg(colors.selected)).hover((style) => style.bg(colors.hover)).on_click((_event, cx) => actions.onOpen(cx)).on_mouse_down("left", (_event, cx) => actions.onPress(cx)).on_mouse_up("left", (_event, cx) => actions.onDrop(cx)).child(statusMark(colors, entry.status)).child(v_flex4().flex_1().min_w(0).child(optional(h_flex7().gap(6).items_center().child(entry.detail.yours === null ? name : name.font_medium()), entry.aside, (el, aside) => el.child(div6().flex_none().text_size(TEXT.detail).text_color(colors.dim).child(aside)))).child(toneLine(colors, entry.detail.yours, entry.detail.rest)));
   return withMenu(row, actions.onMenu);
 }
 function threadMark(colors, thread) {
@@ -1829,7 +1970,7 @@ function threadEnd(colors, thread, view, onResolve) {
   if (view.hovered)
     return resolveButton(colors, thread, onResolve);
   const age = threadAge(thread, view.now);
-  return age === null ? null : div4().flex_none().text_size(TEXT.detail).text_color(colors.dim).child(age);
+  return age === null ? null : div6().flex_none().text_size(TEXT.detail).text_color(colors.dim).child(age);
 }
 function threadLines(colors, thread) {
   const lines = [
@@ -1840,8 +1981,8 @@ function threadLines(colors, thread) {
 }
 function threadRow(colors, thread, view, actions) {
   const title = fitted(thread.title, thread.resolved && !thread.active ? colors.muted : colors.foreground);
-  const first = h_flex5().h(TITLE_LINE).gap(7).items_center().child(isYourMove(thread.group) ? title.font_medium() : title);
-  const row = h_flex5().id(`thread-${thread.key}`).px(10).py(7).flex_none().gap(7).items_start().rounded(8).cursor_pointer().when(thread.active, (el) => el.bg(colors.selected)).hover((style) => style.bg(colors.hover)).on_hover((on, cx) => actions.onHover(on, cx)).on_click((_event, cx) => actions.onOpen(cx)).child(h_flex5().h(TITLE_LINE).flex_none().items_center().child(threadMark(colors, thread))).child(v_flex2().flex_1().min_w(0).child(optional(first, threadEnd(colors, thread, view, actions.onResolve), (el, end) => el.child(end))).children(threadLines(colors, thread)));
+  const first = h_flex7().h(TITLE_LINE).gap(7).items_center().child(isYourMove(thread.group) ? title.font_medium() : title);
+  const row = h_flex7().id(`thread-${thread.key}`).px(10).py(7).flex_none().gap(7).items_start().rounded(8).cursor_pointer().when(thread.active, (el) => el.bg(colors.selected)).hover((style) => style.bg(colors.hover)).on_hover((on, cx) => actions.onHover(on, cx)).on_click((_event, cx) => actions.onOpen(cx)).child(h_flex7().h(TITLE_LINE).flex_none().items_center().child(threadMark(colors, thread))).child(v_flex4().flex_1().min_w(0).child(optional(first, threadEnd(colors, thread, view, actions.onResolve), (el, end) => el.child(end))).children(threadLines(colors, thread)));
   return optional(row, actions.onMenu, withMenu);
 }
 
@@ -1853,7 +1994,7 @@ class ProjectList {
     const scene = readScene();
     const offline = readOffline();
     const rows = scene.projects.map((project) => this.row(colors, scene, project, project.machines.some((machine) => offline.has(machine))));
-    return v_flex3().id("project-list").size_full().min_h(0).px(8).pb(8).gap(1).bg(colors.chrome).text_size(TEXT.title).overflow_y_scrollbar().on_mouse_up("left", () => this.release()).child(heading(colors, {
+    return v_flex5().id("project-list").size_full().min_h(0).px(8).pb(8).gap(1).bg(colors.chrome).text_size(TEXT.title).overflow_y_scrollbar().on_mouse_up("left", () => this.release()).child(heading(colors, {
       id: "projects",
       label: "Projects",
       action: {
@@ -1862,7 +2003,7 @@ class ProjectList {
         tip: readHint()(null, "new"),
         onClick: openNewProjectDialog
       }
-    })).children(rows).when(rows.length === 0, (el) => el.child(div5().px(8).text_size(TEXT.label).text_color(colors.muted).child("No project yet. Start one with the + above.")));
+    })).children(rows).when(rows.length === 0, (el) => el.child(div7().px(8).text_size(TEXT.label).text_color(colors.muted).child("No project yet. Start one with the + above.")));
   }
   row(colors, scene, project, offline) {
     const groups = projectThreads(scene.snapshot, project).map((thread) => thread.group);
@@ -1891,8 +2032,8 @@ class ProjectList {
 }
 
 // src/projects/parts/project-menu.ts
-import { v_flex as v_flex4 } from "gpui-base";
-import { closeOverlay as closeOverlay2 } from "herdr";
+import { v_flex as v_flex6 } from "gpui-base";
+import { closeOverlay as closeOverlay4 } from "herdr";
 
 // src/projects/model/footprint.ts
 function projectFootprint(snapshot, project) {
@@ -1944,7 +2085,7 @@ class ProjectMenu {
     const all = project ? endings(project) : [];
     const asked = all.find((ending) => ending.id === this.asked);
     const items = asked ? this.confirmation(asked) : this.choices(all);
-    return v_flex4().id("project-menu").w_full().p(5).bg(colors.popover).text_size(12.8).children(items.map((item) => menuItem(colors, item)));
+    return v_flex6().id("project-menu").w_full().p(5).bg(colors.popover).text_size(12.8).children(items.map((item) => menuItem(colors, item)));
   }
   choices(all) {
     const rename = {
@@ -1967,7 +2108,7 @@ class ProjectMenu {
     ];
   }
   rename() {
-    closeOverlay2(this.overlay);
+    closeOverlay4(this.overlay);
     openRenameProjectDialog(this.name);
   }
   ask(id, cx) {
@@ -1975,14 +2116,14 @@ class ProjectMenu {
     cx.notify();
   }
   end(ending) {
-    closeOverlay2(this.overlay);
+    closeOverlay4(this.overlay);
     reportFailureOf(`Could not end ${this.name}`, ending.run);
   }
 }
 
 // src/projects/parts/rename-project.ts
 import { InputState as InputState2 } from "gpui-base";
-import { closeOverlay as closeOverlay3 } from "herdr";
+import { closeOverlay as closeOverlay5 } from "herdr";
 class RenameProjectDialog {
   overlay;
   project;
@@ -2008,7 +2149,7 @@ class RenameProjectDialog {
       error: this.error,
       fields: [textField(colors, this.input, this.error !== null)],
       buttons: [
-        { id: "cancel", label: "Cancel", onClick: () => closeOverlay3(this.overlay) },
+        { id: "cancel", label: "Cancel", onClick: () => closeOverlay5(this.overlay) },
         { id: "save", label: "Save", primary: true, onClick: (cx) => this.rename(cx) }
       ]
     });
@@ -2023,7 +2164,7 @@ class RenameProjectDialog {
       cx.notify();
       return;
     }
-    closeOverlay3(this.overlay);
+    closeOverlay5(this.overlay);
     if (name === this.project)
       return;
     reportFailureOf(`Could not rename ${this.project}`, () => renameProject(project, name));
@@ -2031,8 +2172,8 @@ class RenameProjectDialog {
 }
 
 // src/projects/parts/thread-head.ts
-import { div as div6 } from "gpui-kit";
-import { h_flex as h_flex6, v_flex as v_flex5 } from "gpui-base";
+import { div as div8 } from "gpui-kit";
+import { h_flex as h_flex8, v_flex as v_flex7 } from "gpui-base";
 var BUTTON = ICON_BUTTON.regular.box;
 var GAP = 6;
 var DRAWERS = [
@@ -2083,10 +2224,10 @@ function controls(colors, thread, drawer, hint) {
     drawerButtons(colors, drawer, hint),
     [resolveButton2(colors, thread, hint)]
   ];
-  return h_flex6().flex_none().gap(10).children(groups.filter((group) => group.length > 0).map((group) => h_flex6().gap(4).children(group)));
+  return h_flex8().flex_none().gap(10).children(groups.filter((group) => group.length > 0).map((group) => h_flex8().gap(4).children(group)));
 }
 function title2(colors, thread, hint) {
-  const name = div6().min_w(0).truncate().font_medium().text_color(colors.foreground).child(thread.title);
+  const name = div8().min_w(0).truncate().font_medium().text_color(colors.foreground).child(thread.title);
   if (!canRename(thread))
     return name;
   return name.id("thread-title").cursor_pointer().tooltip(hint("Rename thread", "rename-thread")).on_click(() => renameThread(thread));
@@ -2094,7 +2235,7 @@ function title2(colors, thread, hint) {
 function stateLine(colors, thread) {
   const { state, rest } = threadSummary(thread, Date.now());
   const line = toneLine(colors, state, rest).id("thread-state").flex_1().tooltip(joinParts([state, rest]) ?? state);
-  return h_flex6().gap(GAP).child(div6().w(BUTTON).flex_none()).child(markBox()).child(line);
+  return h_flex8().gap(GAP).child(div8().w(BUTTON).flex_none()).child(markBox()).child(line);
 }
 var threadHead = {
   render() {
@@ -2103,21 +2244,21 @@ var threadHead = {
     const hint = readHint();
     const { snapshot, projects } = readScene();
     const thread = threadAt(snapshot, projects, panel.thread);
-    const name = h_flex6().flex_1().min_w(0).child(thread ? title2(colors, thread, hint) : fitted("This thread has ended.", colors.dim));
-    const first = h_flex6().h(BUTTON).gap(GAP).items_center().child(iconButton(colors, {
+    const name = h_flex8().flex_1().min_w(0).child(thread ? title2(colors, thread, hint) : fitted("This thread has ended.", colors.dim));
+    const first = h_flex8().h(BUTTON).gap(GAP).items_center().child(iconButton(colors, {
       id: "back",
       icon: chromeIcon("chevron-left"),
       tip: hint("All threads", "threads"),
       onClick: leaveThread
     })).child(thread ? threadMark(colors, thread) : markBox()).child(name);
-    const bar = v_flex5().size_full().px(8).py(7).gap(2).bg(colors.chrome).text_size(TEXT.title).child(optional(first, thread, (el, open) => el.child(controls(colors, open, panel.drawer, hint))));
+    const bar = v_flex7().size_full().px(8).py(7).gap(2).bg(colors.chrome).text_size(TEXT.title).child(optional(first, thread, (el, open) => el.child(controls(colors, open, panel.drawer, hint))));
     return optional(bar, thread, (el, open) => el.child(stateLine(colors, open)));
   }
 };
 
 // src/projects/parts/thread-panel.ts
-import { div as div7 } from "gpui-kit";
-import { v_flex as v_flex6 } from "gpui-base";
+import { div as div9 } from "gpui-kit";
+import { v_flex as v_flex8 } from "gpui-base";
 import { setAgentOrder } from "herdr";
 var AGE_REFRESH = 60000;
 function emptyText(shown) {
@@ -2144,7 +2285,7 @@ class ThreadPanel {
     const groups = groupThreads(shown ? projectThreads(snapshot, shown) : []);
     const threads = groups.flatMap((group) => group.threads);
     this.publishOrder(agentOrder(snapshot.agents, threads));
-    return v_flex6().id("threads").size_full().min_h(0).px(8).pb(8).bg(colors.chrome).text_size(TEXT.title).overflow_y_scrollbar().children(groups.flatMap((group) => this.group(colors, group, now))).when(threads.length === 0, (el) => el.child(div7().px(8).pt(12).text_size(TEXT.label).text_color(colors.muted).child(emptyText(shown))));
+    return v_flex8().id("threads").size_full().min_h(0).px(8).pb(8).bg(colors.chrome).text_size(TEXT.title).overflow_y_scrollbar().children(groups.flatMap((group) => this.group(colors, group, now))).when(threads.length === 0, (el) => el.child(div9().px(8).pt(12).text_size(TEXT.label).text_color(colors.muted).child(emptyText(shown))));
   }
   group(colors, group, now) {
     const open = !this.folded.has(group.id);
@@ -2190,10 +2331,10 @@ class ThreadPanel {
 }
 
 // src/projects/parts/top-bar.ts
-import { div as div8 } from "gpui-kit";
+import { div as div10 } from "gpui-kit";
 var topBar = {
   render() {
-    return div8().size_full().bg(readTheme().chrome);
+    return div10().size_full().bg(readTheme().chrome);
   }
 };
 
@@ -2223,7 +2364,8 @@ var PARTS = {
   "thread-head": () => threadHead,
   "new-project": (given, cx) => new NewProjectDialog(need(given.overlay, "its overlay"), cx),
   "rename-project": (given, cx) => new RenameProjectDialog(need(given.overlay, "its overlay"), need(given.project, "a project"), cx),
-  "project-menu": (given) => new ProjectMenu(need(given.overlay, "its overlay"), need(given.project, "a project"))
+  "project-menu": (given) => new ProjectMenu(need(given.overlay, "its overlay"), need(given.project, "a project")),
+  keys: (given) => new KeySheet(need(given.overlay, "its overlay"))
 };
 function createPart(given, cx) {
   const factory = PARTS[given.part];
@@ -2238,7 +2380,7 @@ class Projects extends View {
     this.part = createPart(readGiven(), cx);
   }
   render(cx) {
-    return this.part?.render(cx) ?? div9();
+    return this.part?.render(cx) ?? div11();
   }
   close() {
     this.part?.close?.();

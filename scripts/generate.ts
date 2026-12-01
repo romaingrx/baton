@@ -9,9 +9,14 @@ import { paletteOf, sectionOf, tableOf } from "../src/kit/commands";
 import { isRecord, parseJson } from "../src/kit/parse";
 import { fail, ok, type Result } from "../src/kit/result";
 import { MOD } from "../src/projects/mod";
-import { COMMANDS as PROJECT_COMMANDS, KEY_SECTION, PALETTE_GROUP } from "../src/projects/model/commands";
+import {
+  COMMANDS as PROJECT_COMMANDS,
+  KEY_SECTION,
+  PALETTE_GROUP,
+  SCOPES as PROJECT_SCOPES,
+} from "../src/projects/model/commands";
 import { REVIEW } from "../src/review/mod";
-import { COMMANDS as REVIEW_COMMANDS } from "../src/review/model/commands";
+import { COMMANDS as REVIEW_COMMANDS, SCOPES as REVIEW_SCOPES } from "../src/review/model/commands";
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -61,8 +66,8 @@ const MOD_FILE = `mods/${MOD}/mod.json`;
 /** Every file that is made from the commands, given how to read a file as it is now. */
 export function made(read: (path: string) => string): Result<Made[]> {
   const tables = withParts(read(GUIDE), [
-    { name: "project-keys", body: tableOf(MOD, PROJECT_COMMANDS) },
-    { name: "review-keys", body: tableOf(REVIEW, REVIEW_COMMANDS) },
+    { name: "project-keys", body: tableOf(MOD, PROJECT_COMMANDS, PROJECT_SCOPES) },
+    { name: "review-keys", body: tableOf(REVIEW, REVIEW_COMMANDS, REVIEW_SCOPES) },
   ]);
   if (!tables.ok) return tables;
   const mod = withPalette(read(MOD_FILE), paletteOf(MOD, PALETTE_GROUP, PROJECT_COMMANDS));

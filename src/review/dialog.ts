@@ -1,13 +1,13 @@
 import type { AsyncContext, Context, Element, FocusHandle, KeyEvent } from "gpui-kit";
 import { h_flex, InputState, TextareaState, v_flex, VirtualListScrollHandle } from "gpui-base";
 import { closeOverlay, nextCommand } from "herdr";
-import { actionOf, commandOn } from "../kit/commands";
+import { actionOf, commandOn, keyGroups } from "../kit/commands";
 import { reportFailure } from "../kit/notices";
 import { attemptSync, settle } from "../kit/result";
 import { neighbor } from "../kit/step";
 import { DiffCursor } from "./cursor";
 import { REVIEW } from "./mod";
-import { commandNamed, COMMANDS, type ReviewCommand } from "./model/commands";
+import { commandNamed, COMMANDS, SCOPES, scopesAt, type Field, type ReviewCommand, type Where } from "./model/commands";
 import { rangeLabel, type DiffFile } from "./model/diff";
 import { aboutOf, discussionsAt, type Discussion } from "./model/discussions";
 import {
@@ -73,7 +73,7 @@ import { commentColumns, rowHeight, type Type } from "./view/metrics";
 import { fileList } from "./view/tree";
 import { readType } from "./view/type";
 import { focusSoon } from "../ui/dialog";
-import { keyList } from "../ui/key-list";
+import { keySheet } from "../ui/key-list";
 import { readTheme, type TextButton, type Theme } from "../ui/ui";
 import { remember, sameParts } from "../kit/memo";
 import type { Part } from "../ui/part";
@@ -93,6 +93,9 @@ const SHOW_EVERY = 150;
 
 /** The width the diff is taken to have before the app says how wide it is. */
 const FIRST_WIDTH = 900;
+
+/** The width of the sheet of keys beside the diff. */
+const SHEET_WIDTH = 330;
 
 /** What the person asks of the thread with one click on a discussion. */
 const ADDRESS = "Address this comment.";
@@ -131,8 +134,10 @@ export class ReviewDialog implements Part {
   private target: Target | null = null;
   /** The lines that the keyboard has picked in the diff. */
   private readonly cursor = new DiffCursor(this.scroll);
-  /** Set while the list of the review's keys shows in place of the diff. */
+  /** Set while the sheet of the review's keys shows beside the diff. */
   private keysShown = false;
+  /** The text field that has the keyboard, if one has. */
+  private typingIn: Field | null = null;
   /** Set once a text field of the review had the keyboard: the dialog then no longer takes it by itself. */
   private fieldUsed = false;
   /** Whether Shift was held at the last press on the diff. */
@@ -180,8 +185,8 @@ export class ReviewDialog implements Part {
     back: (cx) => this.back(cx),
     "next-pull": (cx) => this.stepPull(1, cx),
     "prev-pull": (cx) => this.stepPull(-1, cx),
-    filter: () => this.type(this.filter),
-    note: () => this.type(this.note),
+    filter: () => this.type("filter", this.filter),
+    note: () => this.type("note", this.note),
     refresh: (cx) => this.readAgain(cx),
     send: (cx) => this.done(() => this.send(cx)),
     keys: (cx) => this.done(() => this.toggleKeys(cx)),
@@ -198,17 +203,14 @@ export class ReviewDialog implements Part {
     this.note.set_value(readDraft(this.key()).note);
     this.note.on("change", (_event, change) => change.notify());
     this.filter.on("change", (_event, change) => change.notify());
-    this.note.on("blur", () => this.keepNote());
     // Enter alone is a new line of the comment. With Command it is also the key of `keep`: whichever of the
     // field and the dialog gets the press keeps the comment, and the second of the two finds none open.
     this.field.on("submit", (event, submit) => {
       if (event.secondary) this.keepComment(submit);
     });
-    for (const field of [this.field, this.note, this.filter]) {
-      field.on("focus", () => {
-        this.fieldUsed = true;
-      });
-    }
+    this.watch("comment", this.field);
+    this.watch("note", this.note, () => this.keepNote());
+    this.watch("filter", this.filter);
     focusSoon(this.handle, cx, () => !this.fieldUsed);
     cx.spawn((task) => this.listen(task));
     this.load(cx, NOTHING_READ);
@@ -239,7 +241,8 @@ export class ReviewDialog implements Part {
           .min_h(0)
           .items_start()
           .child(this.tree(colors, files, drawn, open))
-          .child(this.diffSide(colors, type, drawn, shown)),
+          .child(this.diffSide(colors, type, drawn, shown))
+          .children(this.keysShown ? [this.sheet(colors)] : []),
       )
       .child(this.foot(colors, draft));
   }
@@ -329,14 +332,13 @@ export class ReviewDialog implements Part {
     this.field.set_value("");
     this.note.set_value(readDraft(this.key()).note);
     // The comment that had the keyboard is no longer drawn.
-    this.handle.focus();
+    this.toDialog();
     this.load(cx, lastRead(this.kept, layer));
   }
 
   /** The right side: the diff of every file in one scroll, and the comment being written under it. */
   private diffSide(colors: Theme, type: Type, drawn: Drawn, shown: DiffFile | null): Element {
     const side = v_flex().flex_1().min_w(0).h_full();
-    if (this.keysShown) return side.child(keyList(colors, "review-keys-list", COMMANDS));
     if (drawn.rows.length === 0) return side;
     const { target } = this;
     const picked = target
@@ -539,7 +541,7 @@ export class ReviewDialog implements Part {
     const written = commentAt(readDraft(this.key()), row.anchor);
     this.target = targetAt(own, row.anchor, written, answerOf(written, this.aboutAt(row.anchor)));
     this.field.set_value(written?.body ?? "");
-    this.field.focus();
+    this.type("comment", this.field);
     cx.notify();
   }
 
@@ -559,7 +561,7 @@ export class ReviewDialog implements Part {
     this.target = { ...target, anchor: span, code: quoteOf(spanRows(rows, span)), about };
     // A comment that was written moves with its last line.
     if (moved) this.moveComment(target.anchor, this.target);
-    this.field.focus();
+    this.type("comment", this.field);
     cx.notify();
     return true;
   }
@@ -623,7 +625,7 @@ export class ReviewDialog implements Part {
   private closeComposer(cx: Context): void {
     this.target = null;
     this.field.set_value("");
-    this.handle.focus();
+    this.toDialog();
     cx.notify();
   }
 
@@ -637,10 +639,46 @@ export class ReviewDialog implements Part {
     }
   }
 
+  /**
+   * What the review is in now, for which of its commands apply. While the
+   * dialog itself has the keyboard, no field has it, whatever was last heard
+   * of one.
+   */
+  private where(): Where {
+    return { commenting: this.target !== null, typingIn: this.handle.is_focused() ? null : this.typingIn };
+  }
+
+  /** Follows which field has the keyboard, and does `onBlur` when this one gives it up. */
+  private watch(name: Field, field: InputState | TextareaState, onBlur?: () => void): void {
+    field.on("focus", (_event, cx) => {
+      this.fieldUsed = true;
+      this.typingIn = name;
+      cx.notify();
+    });
+    field.on("blur", (_event, cx) => {
+      // The next field may have taken the keyboard already.
+      if (this.typingIn === name) this.typingIn = null;
+      onBlur?.();
+      cx.notify();
+    });
+  }
+
+  /** The sheet of the review's keys, beside the diff: the commands that apply now are lit. */
+  private sheet(colors: Theme): Element {
+    return v_flex()
+      .w(SHEET_WIDTH)
+      .h_full()
+      .flex_none()
+      .border_l(1)
+      .border_color(colors.border)
+      .bg(colors.chrome)
+      .child(keySheet(colors, "review-keys-sheet", keyGroups(COMMANDS, SCOPES, scopesAt(this.where()))));
+  }
+
   /** A key that was pressed while the review, or a field of it, has the keyboard. */
   private onKey(event: KeyEvent, cx: Context): void {
     const press = { keystroke: event.keystroke, typed: event.key_char ?? null };
-    const command = commandOn(COMMANDS, press, !this.handle.is_focused());
+    const command = commandOn(COMMANDS, press, !this.handle.is_focused(), scopesAt(this.where()));
     if (command && this.run(command.id, cx)) cx.stop_propagation();
   }
 
@@ -664,10 +702,10 @@ export class ReviewDialog implements Part {
     return true;
   }
 
-  /** Does something with the diff as it is drawn. Nothing while the diff does not show, or a comment is open on it. */
+  /** Does something with the diff as it is drawn. Nothing before it is drawn, or while a comment is open on it. */
   private onList(cx: Context, act: (list: Drawn) => void): boolean {
     const { drawn } = this;
-    if (!drawn || this.keysShown || this.target) return false;
+    if (!drawn || this.target) return false;
     act(drawn);
     cx.notify();
     return true;
@@ -697,7 +735,7 @@ export class ReviewDialog implements Part {
 
   /** Opens the comment of the lines that the keyboard picked, as a click and a Shift-click on them do. */
   private commentOnPicked(cx: Context): boolean {
-    const rows = this.keysShown || this.target ? [] : (this.drawn?.rows ?? []);
+    const rows = this.target ? [] : (this.drawn?.rows ?? []);
     const ends = this.cursor.ends(rows);
     if (!ends) return false;
     this.compose(ends.pivot, cx);
@@ -721,21 +759,31 @@ export class ReviewDialog implements Part {
     return true;
   }
 
-  /** Puts the keyboard in a field of the review. */
-  private type(field: { focus(): void }): boolean {
+  /**
+   * Puts the keyboard in a field of the review. The field says so itself when
+   * a click puts the keyboard there; a move from here is known at once.
+   */
+  private type(name: Field, field: { focus(): void }): boolean {
+    this.typingIn = name;
     field.focus();
     return true;
   }
 
+  /** Puts the keyboard on the dialog itself: its plain keys run commands again. */
+  private toDialog(): void {
+    this.typingIn = null;
+    this.handle.focus();
+  }
+
   /**
-   * Goes one step back: from the list of keys, else from the open comment,
-   * else from a field, else out of the review. What is typed in the comment
+   * Goes one step back: from the open comment, else from a field, else from
+   * the sheet of keys, else out of the review. What is typed in the comment
    * is kept, as when the review closes: only Cancel throws it away.
    */
   private back(cx: Context): boolean {
-    if (this.keysShown) this.keysShown = false;
-    else if (this.target) this.keepComment(cx);
-    else if (!this.handle.is_focused()) this.handle.focus();
+    if (this.target) this.keepComment(cx);
+    else if (!this.handle.is_focused()) this.toDialog();
+    else if (this.keysShown) this.keysShown = false;
     else closeOverlay(this.overlay);
     cx.notify();
     return true;

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { projectFootprint } from "@baton/projects/model/footprint";
-import { projectHome, projectThreads, threadAt, type Thread } from "@baton/projects/model/threads";
+import { openThreadOf, projectHome, projectThreads, threadAt, type Thread } from "@baton/projects/model/threads";
 import { terminal, tab, pane, space, snapshot, only } from "../../fixtures/projects";
 
 function byTitle(threads: Thread[], title: string): Thread {
@@ -72,6 +72,15 @@ describe("a project started by the launcher", () => {
     expect(threadAt(scene, [project], "t3")?.title).toBe("Log audit");
     expect(threadAt(scene, [project], "t1")).toBeUndefined();
     expect(threadAt(scene, [project], null)).toBeUndefined();
+  });
+
+  test("the open thread is the one with the keyboard, else the one the panel shows", () => {
+    // The scene has the keyboard in "Fix Safari export", while the panel shows another thread.
+    expect(openThreadOf(scene, [project], "t3")?.title).toBe("Fix Safari export");
+    const inOrchestrator = { ...scene, focused: "t1" };
+    expect(openThreadOf(inOrchestrator, [project], "t3")?.title).toBe("Log audit");
+    expect(openThreadOf(inOrchestrator, [project], null)).toBeUndefined();
+    expect(openThreadOf({ ...scene, focused: null }, [project], null)).toBeUndefined();
   });
 
   test("resolved is the label on the thread's terminal, and nothing else", () => {

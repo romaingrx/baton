@@ -93,6 +93,20 @@ export function threadAt(snapshot: Snapshot, projects: readonly Project[], addre
   return owner && projectThreads(snapshot, owner).find((thread) => thread.key === address);
 }
 
+/**
+ * The thread that a command "on the open thread" is on: the one that has the
+ * keyboard, else the one the panel shows, by its terminal `shown`. The one
+ * with the keyboard comes first: without an orchestrator in the middle a
+ * thread opens in a pane of its own, and the panel keeps another one.
+ */
+export function openThreadOf(
+  snapshot: Snapshot,
+  projects: readonly Project[],
+  shown: string | null,
+): Thread | undefined {
+  return threadAt(snapshot, projects, snapshot.focused) ?? threadAt(snapshot, projects, shown);
+}
+
 /** The terminal a click on a project goes to: its orchestrator, else its first session, when that one has a pane. */
 export function projectHome(snapshot: Snapshot, project: Project): string | null {
   const { seated } = places(snapshot);

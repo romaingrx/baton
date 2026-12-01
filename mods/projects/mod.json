@@ -49,6 +49,35 @@
       "words": "focus middle"
     },
     {
+      "title": "Rename the project",
+      "command": "projects.rename-project",
+      "group": "Projects"
+    },
+    {
+      "title": "Files of the open thread, else of the project",
+      "command": "projects.files",
+      "group": "Projects",
+      "words": "drawer panel explorer"
+    },
+    {
+      "title": "Changes of the open thread, else of the project",
+      "command": "projects.changes",
+      "group": "Projects",
+      "words": "drawer panel git"
+    },
+    {
+      "title": "Show or hide the right panel",
+      "command": "projects.panel",
+      "group": "Projects",
+      "words": "threads toggle"
+    },
+    {
+      "title": "Show these keys, or hide them",
+      "command": "projects.keys",
+      "group": "Projects",
+      "words": "shortcuts help"
+    },
+    {
       "title": "Keyboard to the open thread",
       "command": "projects.thread",
       "group": "Projects",
@@ -70,35 +99,12 @@
       "title": "Resolve the open thread, or reopen it",
       "command": "projects.resolve",
       "group": "Projects",
-      "words": "done put away"
+      "words": "done put away archive"
     },
     {
       "title": "Rename the open thread",
       "command": "projects.rename-thread",
       "group": "Projects"
-    },
-    {
-      "title": "Rename the project",
-      "command": "projects.rename-project",
-      "group": "Projects"
-    },
-    {
-      "title": "Files of the open thread, else of the project",
-      "command": "projects.files",
-      "group": "Projects",
-      "words": "drawer panel"
-    },
-    {
-      "title": "Changes of the open thread, else of the project",
-      "command": "projects.changes",
-      "group": "Projects",
-      "words": "drawer panel git"
-    },
-    {
-      "title": "Show or hide the right panel",
-      "command": "projects.panel",
-      "group": "Projects",
-      "words": "threads toggle"
     }
   ]
 }

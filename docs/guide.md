@@ -141,39 +141,51 @@ These keys apply while the `projects` layout shows, also while you type in a
 terminal. Each runs a command of the mod, which the command palette has too
 (the nine `select` commands are not in the palette).
 
+`projects.keys` shows a sheet of these keys over the layout, and hides it. The
+sheet takes no keyboard: read a key, then press it. It shows the keys that your
+`keys.json` has now, and the commands on the open thread are faint while no
+thread is open. Drag it where you want it: Herdr keeps the place.
+
+Where another app has a key for the same thing, the key is that one: Files and
+the right panel as in VS Code, the sheet of keys as in Slack, rename on F2, and
+the keys that Herdr has for a tab, an agent and a space, here for a project
+and a thread.
+
 <!-- made:project-keys by `bun run generate` -->
-| Key | Command | What it does |
-|---|---|---|
-| `⇧⌘N` | `projects.new` | New project |
-| `⌘J` | `projects.next-waiting` | Next session that waits for you |
-| `⌥⌘]` | `projects.next` | Next project |
-| `⌥⌘[` | `projects.prev` | Previous project |
-| `⌘]` | `projects.next-thread` | Next thread |
-| `⌘[` | `projects.prev-thread` | Previous thread |
-| `⌘L` | `projects.threads` | Thread list |
-| `⇧⌘←` | `projects.orchestrator` | Keyboard to the orchestrator |
-| `⇧⌘→` | `projects.thread` | Keyboard to the open thread |
-| `⌘R` | `projects.review` | Review the open thread |
-| `⌘O` | `projects.pull-request` | Open the pull request of the open thread in the browser |
-| `⌘E` | `projects.resolve` | Resolve the open thread, or reopen it |
-| `F2` | `projects.rename-thread` | Rename the open thread |
-| `⇧F2` | `projects.rename-project` | Rename the project |
-| `⇧⌘F` | `projects.files` | Files of the open thread, else of the project |
-| `⇧⌘C` | `projects.changes` | Changes of the open thread, else of the project |
-| `⇧⌘B` | `projects.panel` | Show or hide the right panel |
-| `⌘1` | `projects.select-1` | Show project 1 |
-| `⌘2` | `projects.select-2` | Show project 2 |
-| `⌘3` | `projects.select-3` | Show project 3 |
-| `⌘4` | `projects.select-4` | Show project 4 |
-| `⌘5` | `projects.select-5` | Show project 5 |
-| `⌘6` | `projects.select-6` | Show project 6 |
-| `⌘7` | `projects.select-7` | Show project 7 |
-| `⌘8` | `projects.select-8` | Show project 8 |
-| `⌘9` | `projects.select-9` | Show project 9 |
+| Key | Where | Command | What it does |
+|---|---|---|---|
+| `⇧⌘N` | In the layout | `projects.new` | New project |
+| `⌘J` | In the layout | `projects.next-waiting` | Next session that waits for you |
+| `⌥⌘]` | In the layout | `projects.next` | Next project |
+| `⌥⌘[` | In the layout | `projects.prev` | Previous project |
+| `⌘]` | In the layout | `projects.next-thread` | Next thread |
+| `⌘[` | In the layout | `projects.prev-thread` | Previous thread |
+| `⌘L` | In the layout | `projects.threads` | Thread list |
+| `⇧⌘←` | In the layout | `projects.orchestrator` | Keyboard to the orchestrator |
+| `⇧F2` | In the layout | `projects.rename-project` | Rename the project |
+| `⇧⌘E` | In the layout | `projects.files` | Files of the open thread, else of the project |
+| `⇧⌘G` | In the layout | `projects.changes` | Changes of the open thread, else of the project |
+| `⌥⌘B` | In the layout | `projects.panel` | Show or hide the right panel |
+| `⌘/` | In the layout | `projects.keys` | Show these keys, or hide them |
+| `⇧⌘→` | On the open thread | `projects.thread` | Keyboard to the open thread |
+| `⌘R` | On the open thread | `projects.review` | Review the open thread |
+| `⌘O` | On the open thread | `projects.pull-request` | Open the pull request of the open thread in the browser |
+| `⌘E` | On the open thread | `projects.resolve` | Resolve the open thread, or reopen it |
+| `F2` | On the open thread | `projects.rename-thread` | Rename the open thread |
+| `⌘1` | In the layout | `projects.select-1` | Show project 1 |
+| `⌘2` | In the layout | `projects.select-2` | Show project 2 |
+| `⌘3` | In the layout | `projects.select-3` | Show project 3 |
+| `⌘4` | In the layout | `projects.select-4` | Show project 4 |
+| `⌘5` | In the layout | `projects.select-5` | Show project 5 |
+| `⌘6` | In the layout | `projects.select-6` | Show project 6 |
+| `⌘7` | In the layout | `projects.select-7` | Show project 7 |
+| `⌘8` | In the layout | `projects.select-8` | Show project 8 |
+| `⌘9` | In the layout | `projects.select-9` | Show project 9 |
 <!-- /made:project-keys -->
 
-- "The open thread" is the thread that the right panel shows. A command on it
-  does nothing while the panel shows a list.
+- "The open thread" is the thread that has the keyboard, else the thread that
+  the right panel shows. A command on it does nothing while the keyboard is in
+  the orchestrator and the panel shows a list.
 - `projects.next-waiting` does nothing when no session waits.
 - `projects.next-thread` and `projects.prev-thread` step through the threads of
   the project on show in the order of the list, and over a resolved one. The
@@ -214,30 +226,38 @@ now.
 These keys apply while the review has the keyboard. A key without Command
 writes into a text field that has the keyboard: to leave a field, press
 Escape. In the comment box, Escape keeps what you typed and closes the box.
-The review's own list of keys (`review.keys`) shows this table.
+
+`review.keys` shows a sheet of these keys beside the diff, and hides it. The
+sheet stays while you work, and lights the keys that apply at that point: on
+the diff, in a comment, or in the note on the branch.
+
+The keys are the ones of GitHub and Gerrit where they have one. Command with
+Enter sends the form you are in: the comment from the comment box, and the
+whole review from the note on the branch. On the diff it sends nothing, so a
+second press after a comment is kept sends no review.
 
 <!-- made:review-keys by `bun run generate` -->
-| Key | Command | What it does |
-|---|---|---|
-| `J` or `↓` | `review.next-line` | Next line |
-| `K` or `↑` | `review.prev-line` | Previous line |
-| `⇧J` or `⇧↓` | `review.more-below` | Take the next line too, for a comment on several lines |
-| `⇧K` or `⇧↑` | `review.more-above` | Take the line above too |
-| `]` | `review.next-file` | Next file |
-| `[` | `review.prev-file` | Previous file |
-| `↩` or `C` | `review.comment` | Write a comment on the lines, or open the one that is there |
-| `⌘↩` | `review.keep` | Keep the comment. An answer goes where it went before: to the thread only, unless you chose GitHub |
-| `⌘G` | `review.reply` | Keep the answer as a reply on GitHub |
-| `⇧⌘⌫` | `review.delete` | Delete the open comment |
-| `Esc` | `review.back` | Close the comment and keep what is typed, else leave the field, else close the review |
-| `}` | `review.next-pull` | Next pull request of the stack |
-| `{` | `review.prev-pull` | Previous pull request of the stack |
-| `/` | `review.filter` | Filter the files |
-| `M` | `review.note` | Write a word on the whole branch |
-| `R` | `review.refresh` | Read the diff again |
-| `⌘S` | `review.send` | Send the review to the thread |
-| `?` | `review.keys` | Show these keys, or the diff again |
-| `Q` | `review.close` | Close the review. The draft stays |
+| Key | Where | Command | What it does |
+|---|---|---|---|
+| `J` or `↓` | On the diff | `review.next-line` | Next line |
+| `K` or `↑` | On the diff | `review.prev-line` | Previous line |
+| `⇧J` or `⇧↓` | On the diff | `review.more-below` | Take the next line too, for a comment on several lines |
+| `⇧K` or `⇧↑` | On the diff | `review.more-above` | Take the line above too |
+| `]` | On the diff | `review.next-file` | Next file |
+| `[` | On the diff | `review.prev-file` | Previous file |
+| `↩` or `C` | On the diff | `review.comment` | Write a comment on the lines, or open the one that is there |
+| `}` | On the diff | `review.next-pull` | Next pull request of the stack |
+| `{` | On the diff | `review.prev-pull` | Previous pull request of the stack |
+| `/` | On the diff | `review.filter` | Filter the files |
+| `M` | On the diff | `review.note` | Write a word on the whole branch |
+| `R` | On the diff | `review.refresh` | Read the diff again |
+| `?` | On the diff | `review.keys` | Show these keys, or hide them |
+| `Q` | On the diff | `review.close` | Close the review. The draft stays |
+| `⌘↩` | In a comment | `review.keep` | Keep the comment. An answer goes where it went before: to the thread only, unless you chose GitHub |
+| `⌘G` | In a comment | `review.reply` | Keep the answer as a reply on GitHub |
+| `⇧⌘⌫` | In a comment | `review.delete` | Delete the open comment |
+| `⌘↩` | In the note on the branch | `review.send` | Send the review to the thread |
+| `Esc` | Anywhere in the review | `review.back` | Close the comment and keep what is typed, else leave the field, else close the review |
 <!-- /made:review-keys -->
 
 - `review.next-line` and `review.prev-line` move over the lines of the diff.
@@ -246,6 +266,8 @@ The review's own list of keys (`review.keys`) shows this table.
 - On a line with a discussion on GitHub, `review.keep` keeps a new answer for
   the thread only, and `review.reply` keeps it as a reply on GitHub. An answer
   that you kept as a reply before stays one. Nothing is posted before Send.
+- To send the review from the keyboard, go to the note with `review.note`,
+  write a word or none, and send with `review.send`.
 - The review's keys are not in `keys.json`: the review reads them itself. To
   have another key for one, bind it to `review.<command>` in `keys.json`.
 - The keys with a sign, such as the ones for the next file and the next pull

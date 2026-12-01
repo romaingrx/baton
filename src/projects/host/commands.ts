@@ -25,7 +25,7 @@ import {
   toggleRightPanel,
   toggleSide,
 } from "./navigation";
-import { openNewProjectDialog, openRenameProjectDialog, openReview, renameThread } from "./overlays";
+import { openNewProjectDialog, openRenameProjectDialog, openReview, renameThread, toggleKeySheet } from "./overlays";
 import { readScene } from "./snapshot";
 
 type Run = (cx: AsyncContext) => void;
@@ -66,6 +66,7 @@ const RUN: Readonly<Record<Named, Run>> = {
   files: () => toggleSide(FILES),
   changes: () => toggleSide(CHANGES),
   panel: toggleRightPanel,
+  keys: toggleKeySheet,
 };
 
 /** Runs the command of a name that keys.json or the palette gave. A name that is no command does nothing. */

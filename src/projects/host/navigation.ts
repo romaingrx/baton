@@ -18,7 +18,7 @@ import { readScene } from "./snapshot";
 import { neighbor } from "../../kit/step";
 import { readViews, saveOrder, saveView } from "./store";
 import { steppedThread } from "../model/thread-order";
-import { projectHome, projectThreads, threadAt, type Thread } from "../model/threads";
+import { openThreadOf, projectHome, projectThreads, threadAt, type Thread } from "../model/threads";
 import { rememberedThread } from "../model/views";
 import { nextWait, waits } from "../model/waits";
 
@@ -97,10 +97,10 @@ export function stepProject(step: 1 | -1): void {
   if (next) openProject(scene, next);
 }
 
-/** The thread that the panel shows now, whatever project is on show. */
+/** The thread that a command on the open thread is on now, whatever project is on show. */
 export function readOpenThread(): Thread | undefined {
   const { snapshot, projects } = readScene();
-  return threadAt(snapshot, projects, shownThread(readPanel()));
+  return openThreadOf(snapshot, projects, shownThread(readPanel()));
 }
 
 /**

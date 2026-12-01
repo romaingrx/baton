@@ -87,9 +87,12 @@ of a pull request, and 10.5px in a badge.
   project, the thread list, the review, resolve, rename, Files and Changes,
   the panel, the keyboard to the orchestrator or to the thread, and the first
   nine projects by their place (`keys.json`). In the review, plain keys move
-  over the lines, take several of them, open and keep a comment, step through
-  the files and the pull requests, and send. The review lists them itself.
-  `docs/guide.md` has both tables, and what is left to the mouse.
+  over the lines, take several of them, open and keep a comment, and step
+  through the files and the pull requests; Command with Enter keeps the
+  comment from the comment box and sends the review from the note. A sheet of
+  keys shows what applies now: a window over the layout, and a column beside
+  the diff in the review. `docs/guide.md` has both tables, and what is left to
+  the mouse.
 - **The app's icon** shows the number of sessions that wait. A session that
   waits posts no notice and plays no sound. Only a step that failed posts one.
 - **Review.** An overlay with the files that the thread's branch changed, as a

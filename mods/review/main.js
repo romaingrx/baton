@@ -116,10 +116,31 @@ function titleOf(commands, id) {
 function keyOf(commands, id) {
   return commands.find((command) => command.id === id)?.keys[0] ?? null;
 }
-function commandOn(commands, press, typing) {
+function commandOn(commands, press, typing, scopes) {
   if (typing && writesText(press.keystroke))
     return null;
-  return commands.find((command) => command.keys.some((keys) => pressIs(press, keys))) ?? null;
+  const applies = (command) => scopes.includes(command.scope) && command.keys.some((keys) => pressIs(press, keys));
+  return commands.find(applies) ?? null;
+}
+function familyRow(members, family) {
+  const ends = [members[0]?.[0], members[members.length - 1]?.[0]].filter((key) => key !== undefined);
+  return { keys: ends, through: true, title: family };
+}
+function rowsOf(commands, keysOf) {
+  return commands.flatMap((command) => {
+    const { family } = command;
+    if (family === undefined)
+      return [{ keys: keysOf(command), through: false, title: command.title }];
+    const members = commands.filter((other) => other.family === family);
+    return members[0] === command ? [familyRow(members.map(keysOf), family)] : [];
+  });
+}
+function keyGroups(commands, scopes, active, keysOf = (command) => command.keys) {
+  return scopes.map((scope) => ({
+    title: scope.title,
+    live: active.includes(scope.id),
+    rows: rowsOf(commands.filter((command) => command.scope === scope.id), keysOf)
+  }));
 }
 
 // src/kit/notices.ts
@@ -667,40 +688,61 @@ class DiffCursor {
 var REVIEW = "review";
 
 // src/review/model/commands.ts
+var SCOPES = [
+  { id: "diff", title: "On the diff" },
+  { id: "comment", title: "In a comment" },
+  { id: "note", title: "In the note on the branch" },
+  { id: "anywhere", title: "Anywhere in the review" }
+];
 var LIST = [
-  { id: "next-line", title: "Next line", keys: ["j", "down"] },
-  { id: "prev-line", title: "Previous line", keys: ["k", "up"] },
+  { id: "next-line", title: "Next line", keys: ["j", "down"], scope: "diff" },
+  { id: "prev-line", title: "Previous line", keys: ["k", "up"], scope: "diff" },
   {
     id: "more-below",
     title: "Take the next line too, for a comment on several lines",
-    keys: ["shift-j", "shift-down"]
+    keys: ["shift-j", "shift-down"],
+    scope: "diff"
   },
-  { id: "more-above", title: "Take the line above too", keys: ["shift-k", "shift-up"] },
-  { id: "next-file", title: "Next file", keys: ["]"] },
-  { id: "prev-file", title: "Previous file", keys: ["["] },
-  { id: "comment", title: "Write a comment on the lines, or open the one that is there", keys: ["enter", "c"] },
+  { id: "more-above", title: "Take the line above too", keys: ["shift-k", "shift-up"], scope: "diff" },
+  { id: "next-file", title: "Next file", keys: ["]"], scope: "diff" },
+  { id: "prev-file", title: "Previous file", keys: ["["], scope: "diff" },
+  {
+    id: "comment",
+    title: "Write a comment on the lines, or open the one that is there",
+    keys: ["enter", "c"],
+    scope: "diff"
+  },
+  { id: "next-pull", title: "Next pull request of the stack", keys: ["}"], scope: "diff" },
+  { id: "prev-pull", title: "Previous pull request of the stack", keys: ["{"], scope: "diff" },
+  { id: "filter", title: "Filter the files", keys: ["/"], scope: "diff" },
+  { id: "note", title: "Write a word on the whole branch", keys: ["m"], scope: "diff" },
+  { id: "refresh", title: "Read the diff again", keys: ["r"], scope: "diff" },
+  { id: "keys", title: "Show these keys, or hide them", keys: ["?"], scope: "diff" },
+  { id: "close", title: "Close the review. The draft stays", keys: ["q"], scope: "diff" },
   {
     id: "keep",
     title: "Keep the comment. An answer goes where it went before: to the thread only, unless you chose GitHub",
-    keys: ["cmd-enter"]
+    keys: ["cmd-enter"],
+    scope: "comment"
   },
-  { id: "reply", title: "Keep the answer as a reply on GitHub", keys: ["cmd-g"] },
-  { id: "delete", title: "Delete the open comment", keys: ["cmd-shift-backspace"] },
+  { id: "reply", title: "Keep the answer as a reply on GitHub", keys: ["cmd-g"], scope: "comment" },
+  { id: "delete", title: "Delete the open comment", keys: ["cmd-shift-backspace"], scope: "comment" },
+  { id: "send", title: "Send the review to the thread", keys: ["cmd-enter"], scope: "note" },
   {
     id: "back",
     title: "Close the comment and keep what is typed, else leave the field, else close the review",
-    keys: ["escape"]
-  },
-  { id: "next-pull", title: "Next pull request of the stack", keys: ["}"] },
-  { id: "prev-pull", title: "Previous pull request of the stack", keys: ["{"] },
-  { id: "filter", title: "Filter the files", keys: ["/"] },
-  { id: "note", title: "Write a word on the whole branch", keys: ["m"] },
-  { id: "refresh", title: "Read the diff again", keys: ["r"] },
-  { id: "send", title: "Send the review to the thread", keys: ["cmd-s"] },
-  { id: "keys", title: "Show these keys, or the diff again", keys: ["?"] },
-  { id: "close", title: "Close the review. The draft stays", keys: ["q"] }
+    keys: ["escape"],
+    scope: "anywhere"
+  }
 ];
 var COMMANDS = LIST;
+function scopesAt(where) {
+  if (where.commenting)
+    return ["comment", "anywhere"];
+  if (where.typingIn === "note")
+    return ["note", "anywhere"];
+  return where.typingIn === null ? ["diff", "anywhere"] : ["anywhere"];
+}
 function commandNamed(name) {
   return COMMANDS.find((command) => command.id === name)?.id ?? null;
 }
@@ -1182,12 +1224,12 @@ function joined(node) {
     return node;
   return joined({ ...only, name: `${node.name}/${only.name}` });
 }
-function rowsOf(node, depth, folded) {
+function rowsOf2(node, depth, folded) {
   const folders = [...node.folders.values()].map(joined).sort((a, b) => a.name.localeCompare(b.name));
   const below = folders.flatMap((child) => {
     const open = !folded.has(child.path);
     const head = { kind: "folder", path: child.path, name: child.name, depth, open };
-    return open ? [head, ...rowsOf(child, depth + 1, folded)] : [head];
+    return open ? [head, ...rowsOf2(child, depth + 1, folded)] : [head];
   });
   const files = node.files.map(({ name, entry }) => ({ kind: "file", name, depth, entry }));
   return [...below, ...files];
@@ -1196,7 +1238,7 @@ function fileTree(files, folded) {
   const root = folder("", "");
   for (const entry of files)
     place(root, entry);
-  return rowsOf(root, 0, folded);
+  return rowsOf2(root, 0, folded);
 }
 function filterFiles(files, typed) {
   const word = typed.trim().toLowerCase();
@@ -1726,13 +1768,30 @@ function focusSoon(target, cx, wanted = () => true) {
 // src/ui/key-list.ts
 import { div as div9 } from "gpui-kit";
 import { h_flex as h_flex7, v_flex as v_flex5 } from "gpui-base";
-var KEYS_WIDTH = 130;
+var KEYS_WIDTH = 104;
+var AWAY = 0.45;
 function keyCap(colors, keys) {
   return div9().px(6).h(20).flex().flex_none().items_center().rounded(5).border_1().border_color(colors.input).text_color(colors.muted).child(formatKey(keys));
 }
-function keyList(colors, id, commands) {
-  const rows = commands.map((command) => h_flex7().gap(12).items_center().child(h_flex7().w(KEYS_WIDTH).flex_none().gap(5).children(command.keys.map((keys) => keyCap(colors, keys)))).child(div9().flex_1().min_w(0).text_color(colors.foreground).child(command.title)));
-  return v_flex5().id(id).size_full().min_h(0).p(18).gap(7).text_size(TEXT.label).overflow_y_scrollbar().children(rows);
+function caps(colors, row) {
+  if (row.keys.length === 0)
+    return [div9().text_color(colors.dim).child("no key")];
+  const all = row.keys.map((keys) => keyCap(colors, keys));
+  const [first, ...rest] = all;
+  if (!row.through || first === undefined)
+    return all;
+  return [first, div9().text_color(colors.dim).child("…"), ...rest];
+}
+function line(colors, row) {
+  return h_flex7().gap(10).items_start().child(h_flex7().w(KEYS_WIDTH).flex_none().gap(4).items_center().children(caps(colors, row))).child(div9().flex_1().min_w(0).pt(2).text_color(colors.foreground).child(row.title));
+}
+function group(colors, keys) {
+  const head = div9().pb(2).text_size(TEXT.detail).font_medium().text_color(keys.live ? colors.accent : colors.dim).child(keys.live ? keys.title : `${keys.title} · not now`);
+  const rows = v_flex5().gap(6).child(head).children(keys.rows.map((row) => line(colors, row)));
+  return keys.live ? rows : rows.opacity(AWAY);
+}
+function keySheet(colors, id, groups) {
+  return v_flex5().id(id).size_full().min_h(0).p(14).gap(14).text_size(TEXT.label).overflow_y_scrollbar().children(groups.filter((keys) => keys.rows.length > 0).map((keys) => group(colors, keys)));
 }
 
 // src/kit/memo.ts
@@ -1754,6 +1813,7 @@ function sameParts(a, b) {
 var NO_FILES = [];
 var SHOW_EVERY = 150;
 var FIRST_WIDTH = 900;
+var SHEET_WIDTH = 330;
 var ADDRESS2 = "Address this comment.";
 
 class ReviewDialog {
@@ -1777,6 +1837,7 @@ class ReviewDialog {
   target = null;
   cursor = new DiffCursor(this.scroll);
   keysShown = false;
+  typingIn = null;
   fieldUsed = false;
   shift = false;
   width = FIRST_WIDTH;
@@ -1802,8 +1863,8 @@ class ReviewDialog {
     back: (cx) => this.back(cx),
     "next-pull": (cx) => this.stepPull(1, cx),
     "prev-pull": (cx) => this.stepPull(-1, cx),
-    filter: () => this.type(this.filter),
-    note: () => this.type(this.note),
+    filter: () => this.type("filter", this.filter),
+    note: () => this.type("note", this.note),
     refresh: (cx) => this.readAgain(cx),
     send: (cx) => this.done(() => this.send(cx)),
     keys: (cx) => this.done(() => this.toggleKeys(cx)),
@@ -1817,16 +1878,13 @@ class ReviewDialog {
     this.note.set_value(readDraft(this.key()).note);
     this.note.on("change", (_event, change) => change.notify());
     this.filter.on("change", (_event, change) => change.notify());
-    this.note.on("blur", () => this.keepNote());
     this.field.on("submit", (event, submit) => {
       if (event.secondary)
         this.keepComment(submit);
     });
-    for (const field of [this.field, this.note, this.filter]) {
-      field.on("focus", () => {
-        this.fieldUsed = true;
-      });
-    }
+    this.watch("comment", this.field);
+    this.watch("note", this.note, () => this.keepNote());
+    this.watch("filter", this.filter);
     focusSoon(this.handle, cx, () => !this.fieldUsed);
     cx.spawn((task) => this.listen(task));
     this.load(cx, NOTHING_READ);
@@ -1840,7 +1898,7 @@ class ReviewDialog {
     const drawn = this.draw(files, type, cx);
     const open = files.some((entry) => entry.file.path === this.open) ? this.open : fileAt(drawn.starts, 0);
     const shown = files.find((entry) => entry.file.path === open)?.file ?? null;
-    return v_flex6().id("review").size_full().bg(colors.popover).text_color(colors.foreground).track_focus(this.handle).on_key_down((event, key) => this.onKey(event, key)).child(this.head(colors, contents)).children(this.strip(colors)).child(h_flex8().flex_1().min_h(0).items_start().child(this.tree(colors, files, drawn, open)).child(this.diffSide(colors, type, drawn, shown))).child(this.foot(colors, draft));
+    return v_flex6().id("review").size_full().bg(colors.popover).text_color(colors.foreground).track_focus(this.handle).on_key_down((event, key) => this.onKey(event, key)).child(this.head(colors, contents)).children(this.strip(colors)).child(h_flex8().flex_1().min_h(0).items_start().child(this.tree(colors, files, drawn, open)).child(this.diffSide(colors, type, drawn, shown)).children(this.keysShown ? [this.sheet(colors)] : [])).child(this.foot(colors, draft));
   }
   close() {
     this.keepTyped();
@@ -1904,13 +1962,11 @@ class ReviewDialog {
     this.scroll.scroll_to_item(0);
     this.field.set_value("");
     this.note.set_value(readDraft(this.key()).note);
-    this.handle.focus();
+    this.toDialog();
     this.load(cx, lastRead(this.kept, layer));
   }
   diffSide(colors, type, drawn, shown) {
     const side = v_flex6().flex_1().min_w(0).h_full();
-    if (this.keysShown)
-      return side.child(keyList(colors, "review-keys-list", COMMANDS));
     if (drawn.rows.length === 0)
       return side;
     const { target } = this;
@@ -2079,7 +2135,7 @@ class ReviewDialog {
     const written = commentAt(readDraft(this.key()), row.anchor);
     this.target = targetAt(own, row.anchor, written, answerOf(written, this.aboutAt(row.anchor)));
     this.field.set_value(written?.body ?? "");
-    this.field.focus();
+    this.type("comment", this.field);
     cx.notify();
   }
   extend(rows, anchor, cx) {
@@ -2094,7 +2150,7 @@ class ReviewDialog {
     this.target = { ...target, anchor: span, code: quoteOf(spanRows(rows, span)), about };
     if (moved)
       this.moveComment(target.anchor, this.target);
-    this.field.focus();
+    this.type("comment", this.field);
     cx.notify();
     return true;
   }
@@ -2146,7 +2202,7 @@ class ReviewDialog {
   closeComposer(cx) {
     this.target = null;
     this.field.set_value("");
-    this.handle.focus();
+    this.toDialog();
     cx.notify();
   }
   async listen(cx) {
@@ -2157,9 +2213,28 @@ class ReviewDialog {
         this.run(command, cx);
     }
   }
+  where() {
+    return { commenting: this.target !== null, typingIn: this.handle.is_focused() ? null : this.typingIn };
+  }
+  watch(name, field, onBlur) {
+    field.on("focus", (_event, cx) => {
+      this.fieldUsed = true;
+      this.typingIn = name;
+      cx.notify();
+    });
+    field.on("blur", (_event, cx) => {
+      if (this.typingIn === name)
+        this.typingIn = null;
+      onBlur?.();
+      cx.notify();
+    });
+  }
+  sheet(colors) {
+    return v_flex6().w(SHEET_WIDTH).h_full().flex_none().border_l(1).border_color(colors.border).bg(colors.chrome).child(keySheet(colors, "review-keys-sheet", keyGroups(COMMANDS, SCOPES, scopesAt(this.where()))));
+  }
   onKey(event, cx) {
     const press = { keystroke: event.keystroke, typed: event.key_char ?? null };
-    const command = commandOn(COMMANDS, press, !this.handle.is_focused());
+    const command = commandOn(COMMANDS, press, !this.handle.is_focused(), scopesAt(this.where()));
     if (command && this.run(command.id, cx))
       cx.stop_propagation();
   }
@@ -2180,7 +2255,7 @@ class ReviewDialog {
   }
   onList(cx, act) {
     const { drawn } = this;
-    if (!drawn || this.keysShown || this.target)
+    if (!drawn || this.target)
       return false;
     act(drawn);
     cx.notify();
@@ -2208,7 +2283,7 @@ class ReviewDialog {
     return true;
   }
   commentOnPicked(cx) {
-    const rows = this.keysShown || this.target ? [] : this.drawn?.rows ?? [];
+    const rows = this.target ? [] : this.drawn?.rows ?? [];
     const ends = this.cursor.ends(rows);
     if (!ends)
       return false;
@@ -2231,17 +2306,22 @@ class ReviewDialog {
     this.act(button.action, target, cx);
     return true;
   }
-  type(field) {
+  type(name, field) {
+    this.typingIn = name;
     field.focus();
     return true;
   }
+  toDialog() {
+    this.typingIn = null;
+    this.handle.focus();
+  }
   back(cx) {
-    if (this.keysShown)
-      this.keysShown = false;
-    else if (this.target)
+    if (this.target)
       this.keepComment(cx);
     else if (!this.handle.is_focused())
-      this.handle.focus();
+      this.toDialog();
+    else if (this.keysShown)
+      this.keysShown = false;
     else
       closeOverlay(this.overlay);
     cx.notify();

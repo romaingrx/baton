@@ -4,7 +4,7 @@
 
 import { formatKey, pressIs, sameKey, writesText, type Press } from "./keys";
 
-export interface Command<Id extends string = string> {
+export interface Command<Id extends string = string, Scope extends string = string> {
   /** Its name after the mod's: `projects.<id>` in keys.json and in the palette. */
   readonly id: Id;
   /** What it does, in the words of the palette and of a list of keys. */
@@ -13,8 +13,15 @@ export interface Command<Id extends string = string> {
   readonly words?: string;
   /** Its keys as shipped, in Herdr's spelling. A hint shows the first one. */
   readonly keys: readonly string[];
+  /**
+   * Where it applies: a state of its mod, by the name the mod gives it, such
+   * as "a comment is open". A list of keys shows the commands by their scope.
+   */
+  readonly scope: Scope;
   /** Set for a command that the palette leaves out: one of a row of numbered ones. */
   readonly unlisted?: true;
+  /** Set for one of a row of commands that differ by a number: a list of keys shows the row as one line of this name. */
+  readonly family?: string;
 }
 
 /** The action that keys.json and the palette name a command by. */
@@ -43,10 +50,21 @@ export function sectionOf(mod: string, commands: readonly Command[]): Record<str
   );
 }
 
-/** The keys that more than one command of a list has, in whatever spelling. A list that is right has none. */
-export function clashes(commands: readonly Command[]): string[] {
-  const all = commands.flatMap((command) => command.keys);
-  return all.filter((keys, index) => all.findIndex((other) => sameKey(other, keys)) < index);
+/**
+ * The keys that more than one command has at one time, in whatever spelling.
+ * `states` are the scopes that apply together, one list for each state of the
+ * mod: two commands that never apply at one time can share a key. A list that
+ * is right has no clash.
+ */
+export function clashes<Scope extends string>(
+  commands: readonly Command<string, Scope>[],
+  states: readonly (readonly Scope[])[],
+): string[] {
+  const found = states.flatMap((scopes) => {
+    const all = commands.filter((command) => scopes.includes(command.scope)).flatMap((command) => command.keys);
+    return all.filter((keys, index) => all.findIndex((other) => sameKey(other, keys)) < index);
+  });
+  return [...new Set(found)];
 }
 
 /** What a command does, in the words of its list. */
@@ -60,28 +78,98 @@ export function keyOf<Id extends string>(commands: readonly Command<Id>[], id: I
 }
 
 /**
- * The command that a press of a key runs. While the person types in a text
- * field, a key that writes there runs none: only a key with Command, Control
- * or Option does, and Escape.
+ * The command that a press of a key runs, among those whose scope applies
+ * now. While the person types in a text field, a key that writes there runs
+ * none: only a key with Command, Control or Option does, and Escape.
  */
-export function commandOn<Id extends string>(
-  commands: readonly Command<Id>[],
+export function commandOn<Id extends string, Scope extends string>(
+  commands: readonly Command<Id, Scope>[],
   press: Press,
   typing: boolean,
-): Command<Id> | null {
+  scopes: readonly Scope[],
+): Command<Id, Scope> | null {
   if (typing && writesText(press.keystroke)) return null;
-  return commands.find((command) => command.keys.some((keys) => pressIs(press, keys))) ?? null;
+  const applies = (command: Command<Id, Scope>): boolean =>
+    scopes.includes(command.scope) && command.keys.some((keys) => pressIs(press, keys));
+  return commands.find(applies) ?? null;
 }
 
 function cell(text: string): string {
   return text.replaceAll("|", "\\|");
 }
 
-/** The commands as a table of a Markdown file: the keys, the command and what it does. */
-export function tableOf(mod: string, commands: readonly Command[]): string {
-  const rows = commands.map(({ id, title, keys }) => {
+/** A scope of a mod, with what a list of keys calls it. */
+export interface ScopeTitle<Scope extends string = string> {
+  readonly id: Scope;
+  readonly title: string;
+}
+
+/**
+ * The commands as a table of a Markdown file: the keys, where they apply, the
+ * command and what it does. Two commands can have one key, each in its scope.
+ */
+export function tableOf<Scope extends string>(
+  mod: string,
+  commands: readonly Command<string, Scope>[],
+  scopes: readonly ScopeTitle<Scope>[],
+): string {
+  const rows = commands.map(({ id, title, keys, scope }) => {
     const shown = keys.map((key) => `\`${cell(formatKey(key))}\``).join(" or ");
-    return `| ${shown} | \`${actionOf(mod, id)}\` | ${cell(title)} |`;
+    const where = scopes.find((candidate) => candidate.id === scope)?.title ?? scope;
+    return `| ${shown} | ${cell(where)} | \`${actionOf(mod, id)}\` | ${cell(title)} |`;
   });
-  return ["| Key | Command | What it does |", "|---|---|---|", ...rows].join("\n");
+  return ["| Key | Where | Command | What it does |", "|---|---|---|---|", ...rows].join("\n");
+}
+
+/** A line of a list of keys: a command, or a family of commands as one. */
+export interface KeyRow {
+  /** The keys to show. None for a command that no key is bound to. */
+  readonly keys: readonly string[];
+  /** Set for a family: its two keys are the first and the last of a row of keys. */
+  readonly through: boolean;
+  readonly title: string;
+}
+
+/** The commands of one scope, for a list of keys. */
+export interface KeyGroup {
+  readonly title: string;
+  /** Whether the scope applies now: its commands can run. */
+  readonly live: boolean;
+  readonly rows: readonly KeyRow[];
+}
+
+function familyRow(members: readonly (readonly string[])[], family: string): KeyRow {
+  const ends = [members[0]?.[0], members[members.length - 1]?.[0]].filter((key) => key !== undefined);
+  return { keys: ends, through: true, title: family };
+}
+
+/** The lines of the commands of one scope: a family is one line, where its first command is. */
+function rowsOf(commands: readonly Command[], keysOf: (command: Command) => readonly string[]): KeyRow[] {
+  return commands.flatMap((command) => {
+    const { family } = command;
+    if (family === undefined) return [{ keys: keysOf(command), through: false, title: command.title }];
+    const members = commands.filter((other) => other.family === family);
+    return members[0] === command ? [familyRow(members.map(keysOf), family)] : [];
+  });
+}
+
+/**
+ * The commands for a list of keys: one group for each scope, in the order of
+ * `scopes`, with whether it applies now. `keysOf` gives the keys of a command
+ * as a person has them: its shipped keys unless told.
+ */
+export function keyGroups<Scope extends string>(
+  commands: readonly Command<string, Scope>[],
+  scopes: readonly ScopeTitle<Scope>[],
+  active: readonly Scope[],
+  keysOf: (command: Command) => readonly string[] = (command) => command.keys,
+): KeyGroup[] {
+  return scopes.map((scope) => ({
+    title: scope.title,
+    live: active.includes(scope.id),
+    rows: rowsOf(
+      commands.filter((command) => command.scope === scope.id),
+      keysOf,
+    ),
+  }));
 }
