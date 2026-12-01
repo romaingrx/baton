@@ -20,7 +20,9 @@ the name `projects`.
   you and Landing. A row shows the pull requests of the thread and their state.
   "old kit" on a row says that the session started before the last update of
   Baton: it works on with the instructions it started with. "newer kit" says
-  that this clone is older than the one that started the session.
+  that this clone is older than the one that started the session. "ended" on
+  a row says that the thread's session ended and that the thread is not
+  resolved, as after a restart of the machine.
 - **Review:** the files that a thread changed, as a tree, and the diff of all of
   them in one scroll. A click on a line takes a comment. Send types the comments
   into the thread as one message.
@@ -33,7 +35,7 @@ the name `projects`.
 |---|---|
 | Herdr app, 0.1.18 or later | The window. `install.sh` refuses an older one, when `herdr-app` is on the `PATH`. |
 | `hc`, 0.1.21 or later | It comes with Herdr. The sessions and the mod talk through it. |
-| [Claude Code](https://claude.com/claude-code) (`claude`) | Each orchestrator and each thread is a Claude Code session. It must have the flags `--append-system-prompt`, `--worktree` and `--permission-mode`. Baton is tested with 2.1.327. |
+| [Claude Code](https://claude.com/claude-code) (`claude`) | Each orchestrator and each thread is a Claude Code session. It must have the flags `--append-system-prompt`, `--worktree`, `--permission-mode`, `--session-id` and `--resume`. Baton is tested with 2.1.327. |
 | `gh`, signed in | A thread opens its pull requests with it. The mod reads their state and the discussions of a review with it. |
 | `git`, `jq`, `bash`, `tar` | The scripts in `mods/projects/agent`. `install.sh` adds the keys with `jq`. |
 
@@ -41,7 +43,7 @@ Before a session starts, the kit looks at the machine of the session, in your
 login shell there. The start stops, and says why, when one of these is not so:
 
 - `claude`, `gh` and `hc` are programs on the `PATH`.
-- Claude Code has the three flags, and the permission mode `auto` for an
+- Claude Code has the five flags, and the permission mode `auto` for an
   unattended session.
 - `hc` is 0.1.21 or later.
 
@@ -119,6 +121,10 @@ session, until you remove them:
 - `~/.config/baton`: your settings, if you wrote some.
 - `~/.claude/briefs`: the first message of each session.
 - `~/.claude/projects-memory`: the memory of each project.
+- In Herdr's core, the finished terminal of each thread that was resolved,
+  whose session ended, or whose tab you closed, until its project is closed:
+  `hc ls --all` lists them, and `hc rm` removes one.
+- The worktree of each thread, in `.claude/worktrees` of its repository.
 
 ## Use
 
@@ -129,6 +135,45 @@ session, until you remove them:
    header.
 5. To merge, tell the thread in its own terminal. Only a thread merges its pull
    requests, and only on your word.
+6. When nothing is left to do in a thread, resolve it: the button on its row,
+   or in its header. The orchestrator resolves a thread too.
+
+**A resolved thread** is under Resolved in the thread list. Its session is
+ended: it uses no memory and no processor, and Baton reads nothing for it.
+What stays is its conversation, its folder, its pull requests and its row.
+
+**To resume a thread,** click it in the thread list, or ask the orchestrator.
+The thread goes on with its conversation, in its folder, in a new terminal,
+and is open again. A thread whose session ended another way has "ended" on
+its row, and is resumed the same way: after a restart of the machine, each
+thread is one of those. A thread that the panel still shows then has a Resume
+button in its header, over the shell that Herdr put in its terminal.
+
+- A thread is resumed on the machine it ran on. Claude Code keeps the
+  conversation there.
+- When the thread's worktree is gone, Claude Code makes it again, without
+  what was not committed.
+- A thread is not resumed when its folder is gone, when Claude Code no
+  longer has its conversation, or when a check of yours refuses, such as a
+  limit of threads. A notice says why, and the thread stays as it was. When
+  the start fails after the shell of a restart was ended, the thread is
+  under Resolved, and can be resumed again.
+- A thread that started before this version of Baton has no id of its
+  conversation on its terminal. To resolve it writes the id first. When Baton
+  finds none, the thread is marked as resolved, its session runs on, and a
+  notice says so.
+- "still running" on a resolved thread says that its session did not end. An
+  orchestrator that started before this version of Baton resolves a thread
+  that way, until it is started again. The button on the row ends the
+  session.
+- After `/clear` in a thread, the thread goes on with the conversation that
+  it had when it was resolved.
+- A thread whose tab you close is gone from the list, as before. To end a
+  thread and keep it, resolve it.
+- A new thread cannot take the task name of a thread that ended: it would
+  work in that thread's worktree.
+- Close project removes the resolved threads of the project: they can no
+  longer be resumed. The files of their conversations stay.
 
 If the layout stays empty or a thread does not open after an update of Herdr,
 look at `herdr-app status` first.
@@ -173,7 +218,7 @@ project and a thread.
 | `⌘/` | In the layout | `projects.keys` | Show these keys, or hide them |
 | `⌘R` | On the open thread | `projects.review` | Review the open thread |
 | `⌘O` | On the open thread | `projects.pull-request` | Open the pull request of the open thread in the browser |
-| `⌘E` | On the open thread | `projects.resolve` | Resolve the open thread, or reopen it |
+| `⌘E` | On the open thread | `projects.resolve` | Resolve the open thread, or resume it when its session ended |
 | `F2` | On the open thread | `projects.rename-thread` | Rename the open thread |
 | `⌘1` | In the layout | `projects.select-1` | Show project 1 |
 | `⌘2` | In the layout | `projects.select-2` | Show project 2 |
@@ -196,11 +241,14 @@ project and a thread.
   shows, and Files and Changes open under that thread.
 - `projects.next-waiting` does nothing when no session waits.
 - `projects.next-thread` and `projects.prev-thread` step through the threads of
-  the project on show in the order of the list, and over a resolved one. The
-  keyboard goes to the thread.
+  the project on show in the order of the list, and over a resolved one and
+  one whose terminal is finished. The keyboard goes to the thread.
 - `projects.threads` and `projects.panel` take the panel's thread off the
   screen, and so does `projects.resolve` when it resolves that thread. When
   that thread had the keyboard, the keyboard goes to the orchestrator.
+- `projects.resolve` resolves the open thread, which ends its session. On a
+  thread whose session ended, as each one after a restart of the machine, it
+  resumes the thread.
 - The copy of the mod in the sidebar runs the commands. Keep the sidebar on
   show.
 
@@ -293,8 +341,9 @@ press after a comment is kept sends no review.
 - To drag a project to another place in the list, and to fold a group of the
   thread list or a folder of the review's tree.
 - To pick a thread by its row. The keys step through the threads instead, and
-  over a resolved one: to reopen a thread, open it from the Resolved group
-  with a click first.
+  over a resolved one: to resume a thread, click it in the Resolved group.
+- To put away a thread whose session ended without a resume, and to reopen a
+  resolved thread that still runs: the second button on its row.
 - "Ask to address it" on a discussion in the review, and a comment on a line
   that is no longer in the diff.
 - What Herdr's own Files and Changes panels show.

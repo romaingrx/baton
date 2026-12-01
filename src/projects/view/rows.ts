@@ -1,9 +1,10 @@
 import { div, svg, type Color, type Context, type Element } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import type { Entry } from "../model/entries";
+import { MOD } from "../mod";
 import { isYourMove } from "../model/status";
 import { threadAge, threadDetail } from "../model/thread-summary";
-import type { Thread } from "../model/threads";
+import { stepsOf, type Step, type Thread } from "../model/threads";
 import {
   chromeIcon,
   detailLine,
@@ -12,8 +13,8 @@ import {
   iconButton,
   markBox,
   optional,
-  resolveTip,
   REVIEW_ICON,
+  spinner,
   statusMark,
   TEXT,
   toneLine,
@@ -78,6 +79,8 @@ export function entryRow(colors: Theme, entry: Entry, actions: EntryActions): El
 
 export interface ThreadView {
   readonly hovered: boolean;
+  /** True while a step of the thread runs: the kit ends its session, or starts it again. */
+  readonly stepping: boolean;
   /** The time now, in ms since the epoch, for the row's age. */
   readonly now: number;
 }
@@ -85,10 +88,18 @@ export interface ThreadView {
 export interface ThreadActions {
   readonly onOpen: Handler;
   readonly onHover: (hovered: boolean, cx: Context) => void;
-  readonly onResolve: Handler;
+  /** Takes a step of the thread: resolve, resume or reopen. */
+  readonly onStep: (step: Step, cx: Context) => void;
   /** Set for a thread that owns a tab. */
   readonly onMenu?: Handler;
 }
+
+/** The button of each step of a thread: its icon, and what it says it does. */
+export const STEP_BUTTON: Readonly<Record<Step, { readonly icon: string; readonly tip: string }>> = {
+  resolve: { icon: chromeIcon("check"), tip: "Resolve, and end its session" },
+  resume: { icon: `mods/${MOD}/resume.svg`, tip: "Resume its session" },
+  reopen: { icon: chromeIcon("x"), tip: "Reopen" },
+};
 
 /** A thread that is ready for a review carries the glyph of the review, in place of its state. */
 export function threadMark(colors: Theme, thread: Thread): Element {
@@ -101,19 +112,26 @@ export function threadMark(colors: Theme, thread: Thread): Element {
   return markBox(svg(chromeIcon("terminal")).size(11).text_color(colors.dim));
 }
 
-function resolveButton(colors: Theme, thread: Thread, onResolve: Handler): Element {
-  return iconButton(colors, {
-    id: `resolve-${thread.key}`,
-    icon: chromeIcon(thread.resolved ? "x" : "check"),
-    tip: resolveTip(thread.resolved),
-    small: true,
-    onClick: onResolve,
-  });
+/** A button for each step the thread can take, the usual one first. */
+function stepButtons(colors: Theme, thread: Thread, onStep: ThreadActions["onStep"]): Element {
+  const buttons = stepsOf(thread).map((step) =>
+    iconButton(colors, {
+      id: `${step}-${thread.key}`,
+      ...STEP_BUTTON[step],
+      small: true,
+      onClick: (cx) => onStep(step, cx),
+    }),
+  );
+  return h_flex().flex_none().gap(2).children(buttons);
 }
 
-/** The end of a thread's first line: its age, or the button that resolves it while the pointer is on the row. */
-function threadEnd(colors: Theme, thread: Thread, view: ThreadView, onResolve: Handler): Element | null {
-  if (view.hovered) return resolveButton(colors, thread, onResolve);
+/**
+ * The end of a thread's first line: its age, or the buttons of its steps
+ * while the pointer is on the row, or a spinner while a step runs.
+ */
+function threadEnd(colors: Theme, thread: Thread, view: ThreadView, onStep: ThreadActions["onStep"]): Element | null {
+  if (view.stepping) return markBox(spinner(colors, 12));
+  if (view.hovered) return stepButtons(colors, thread, onStep);
   const age = threadAge(thread, view.now);
   return age === null ? null : div().flex_none().text_size(TEXT.detail).text_color(colors.dim).child(age);
 }
@@ -152,7 +170,7 @@ export function threadRow(colors: Theme, thread: Thread, view: ThreadView, actio
       v_flex()
         .flex_1()
         .min_w(0)
-        .child(optional(first, threadEnd(colors, thread, view, actions.onResolve), (el, end) => el.child(end)))
+        .child(optional(first, threadEnd(colors, thread, view, actions.onStep), (el, end) => el.child(end)))
         .children(threadLines(colors, thread)),
     );
   return optional(row, actions.onMenu, withMenu);

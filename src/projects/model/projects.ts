@@ -9,7 +9,11 @@ const NAME = /^[a-z0-9][a-z0-9-]{0,15}$/;
 /** The rule of `NAME`, in words. `start.sh` enforces the same one. */
 const NAME_RULE = "Use lowercase letters, digits and hyphens, 16 characters at most.";
 
-/** Every live terminal that carries the same `project` label, on any machine. */
+/**
+ * Every terminal that carries the same `project` label, on any machine: the
+ * live ones, and those of its threads whose session ended. A project has a
+ * live terminal: the ended threads of one that was closed are no project.
+ */
 export interface Project {
   readonly name: string;
   /** The orchestrator first, when the project has one. */
@@ -50,6 +54,7 @@ export function projectsOf(terminals: readonly Terminal[]): Project[] {
     byName.set(terminal.project, [...(byName.get(terminal.project) ?? []), terminal]);
   }
   return [...byName.entries()]
+    .filter(([, members]) => members.some((member) => member.live))
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([name, members]) => ({
       name,

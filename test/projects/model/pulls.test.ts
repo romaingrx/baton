@@ -198,7 +198,7 @@ describe("the pull requests a thread declares", () => {
     expect(parseDeclared(7)).toEqual([]);
     const many = Array.from({ length: MAX_DECLARED + 2 }, (_, index) => url(index + 1));
     expect(parseDeclared(many.join(" "))).toEqual(many.slice(0, MAX_DECLARED));
-    expect(parseTerminal({ address: "t1", state: "live", labels: { pulls: url(4) } })?.declared).toEqual([url(4)]);
+    expect(parseTerminal({ address: "t1", state: "live", labels: { pulls: url(4) } }, 0)?.declared).toEqual([url(4)]);
   });
 
   test("say where they are on their host", () => {
@@ -259,6 +259,22 @@ describe("the pull requests a thread declares", () => {
       { key: url(1), args: [url(1)], cwd: null, on: "box", branch: null, since: null },
       { key: url(2), args: [url(2)], cwd: null, on: null, branch: null, since: null },
       { key: "t3", args: [], cwd: "/work/three", on: null, branch: "fix", since: null },
+    ]);
+  });
+
+  test("a thread whose session ended asks for the ones it declared, and for no branch: it has no folder on show", () => {
+    const lead = terminal({ address: "t1", project: "p", role: "orchestrator" });
+    const declared = terminal({
+      address: "box/t2",
+      project: "p",
+      role: "thread",
+      declared: [url(1)],
+      live: false,
+      ended: true,
+    });
+    const bare = terminal({ address: "t3", project: "p", role: "thread", live: false, ended: true });
+    expect(pullAsks(projectThreads(snapshot({}), only([lead, declared, bare])))).toEqual([
+      { key: url(1), args: [url(1)], cwd: null, on: "box", branch: null, since: null },
     ]);
   });
 });

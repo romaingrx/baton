@@ -2,13 +2,14 @@
 # What must hold on this machine before a session starts here. start.sh runs
 # it where the session will run, in the person's login shell, as it runs
 # Claude. A failure says why on stderr.
-# start.sh alone runs it: preflight.sh <orchestrator|thread> <project> <asks|auto>
+# start.sh alone runs it: preflight.sh <orchestrator|thread> <project> <asks|auto> [<session>]
+#   <session>  the id of the conversation that a resumed thread goes on with.
 set -euo pipefail
 
 # What the session is. A settings file that sets the same names, or that
 # changes the arguments of the script that reads it, cannot give it another
-# role or another way to ask.
-readonly role=$1 project=$2 permission=$3
+# role, another way to ask or another conversation.
+readonly role=$1 project=$2 permission=$3 session=${4:-}
 
 kit=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source-path=SCRIPTDIR source=settings.sh
@@ -52,7 +53,7 @@ baton_ready() {
   # a blank, so that `--append-system-prompt-file` alone does not count.
   help=$(command claude --help 2>&1) ||
     baton_refuse "cannot read the flags of Claude Code: \`claude --help\` failed: $help"
-  for flag in --append-system-prompt --worktree --permission-mode; do
+  for flag in --append-system-prompt --worktree --permission-mode --session-id --resume; do
     [[ $help == *"$flag"[[:space:]]* ]] || baton_refuse "this Claude Code has no $flag: update it"
   done
   [[ $permission == asks || $help == *'"auto"'* ]] ||
@@ -64,6 +65,17 @@ baton_ready() {
     baton_refuse "hc $has_hc is older than $needs_hc, the oldest that Baton is tested with: update Herdr"
 }
 baton_ready
+
+# A thread that is resumed goes on with a conversation, which Claude Code
+# keeps on the machine of the session, as a file with the name of its id.
+# Without it Claude would end at once, in a terminal that nobody looks at.
+baton_conversation() {
+  local id='^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' kept=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects
+  [[ $session =~ $id ]] || baton_refuse "this is not the id of a conversation: $session"
+  compgen -G "$kept/*/$session.jsonl" >/dev/null ||
+    baton_refuse "Claude Code has no conversation $session under $kept: the thread cannot be resumed"
+}
+[[ -z $session ]] || baton_conversation
 
 # An unattended session acts without a question to the person. The person
 # allows it on a machine, not the session that starts another one: so the

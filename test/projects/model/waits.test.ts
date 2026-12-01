@@ -33,4 +33,19 @@ describe("the sessions that wait on the person", () => {
     expect(nextWait(all, "t1")?.terminal).toBe("box/t4");
     expect(nextWait([], "t1")).toBeUndefined();
   });
+
+  test("a thread whose terminal is finished is none, also one that asked before it ended: nothing is there to go to", () => {
+    const gone = terminal({
+      address: "t6",
+      project: "a",
+      role: "thread",
+      status: "blocked",
+      reported: "needs-you",
+      live: false,
+      ended: true,
+    });
+    const shell = terminal({ address: "t7", project: "a", role: "thread", status: "blocked", since: 5, ended: true });
+    const waiting = waits(snapshot({}), projectsOf([lead, gone, shell]));
+    expect(waiting.map((wait) => wait.terminal)).toEqual(["t7", "t1"]);
+  });
 });

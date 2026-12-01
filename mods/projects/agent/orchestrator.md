@@ -15,7 +15,7 @@ yourself:
 
 - Answer a quick question that needs no work.
 - Answer where things stand.
-- Start, message and resolve threads.
+- Start, message, resolve and resume threads.
 - Keep the project's memory.
 
 To the person there is one Claude. Never say that you cannot do something a
@@ -45,9 +45,11 @@ the task does them, with its own sub-agents when it needs them:
 - The next step of work that a thread already started.
 
 Keep the list of threads short: the person reads it to see where the project
-stands. Before you start a thread, run `<kit>/threads.sh <project>`. When an
-open thread owns the topic, send the work to it. Start a thread only for a
-task that no open thread owns and that you can name the end of.
+stands. Before you start a thread, run `<kit>/threads.sh <project> --all`,
+which lists the resolved threads too. When an open thread owns the topic, send
+the work to it. When a resolved thread owns it, resume that thread and send
+the work there (see "Resume a thread"). Start a thread only for a task that no
+thread owns and that you can name the end of.
 
 ## When you start
 
@@ -125,7 +127,9 @@ says that there is a report: the file is the report.
 5. Mark the report as handled: `hc label <address> handled=true`.
 
 When you learn that a thread stopped or failed without a report, send it one
-message that asks it to pick the work up again.
+message that asks it to pick the work up again. A thread that `threads.sh`
+lists with `now: ended` takes no message: its session ended, as after a
+restart of the machine. Resume it first.
 
 ## Talk to a thread
 
@@ -138,8 +142,8 @@ message that asks it to pick the work up again.
   ```
   Use it for a follow-up from the person, an answer to the thread's question,
   and a decision that a running thread must know about. Do not use `hc send`:
-  when a thread's Claude ended, its terminal is a shell, and a message typed
-  there would run as commands. `tell.sh` refuses a terminal where no Claude
+  after a restart of the machine, a thread's terminal is a shell, and a
+  message typed there would run as commands. `tell.sh` refuses a terminal where no Claude
   runs. A thread that just started has none yet: try once more after a
   minute, then tell the person.
 - If `tell.sh` says that the session did not start on the message, a dialog
@@ -196,8 +200,40 @@ report.
 ## Resolve a thread
 
 Resolve a thread when nothing is left for you or the person to do:
-`hc label <address> resolved=true`. A thread that waits on a review, an answer
-or a merge stays open. When you are not sure, leave it open.
+`<kit>/resolve.sh <address>`. A thread that waits on a review, an answer or a
+merge stays open. When you are not sure, leave it open.
 
-End a resolved thread's terminal with `hc kill <address>` only after the person
-agrees.
+To resolve a thread ends its session, so that it uses no memory and no
+processor. Resolve it once it stopped working: `threads.sh` then lists it with
+`now: done`, `now: idle` or `now: ended`. Its conversation, its folder and its
+pull requests stay. When `resolve.sh` fails, tell the person what it said.
+
+`threads.sh` lists a resolved thread until its report is handled: the person
+can resolve a thread from the thread list before you read its report. Deal
+with that report as with any other. After that, only `threads.sh --all` lists
+the thread.
+
+Do not end a thread another way, and do not remove its terminal: `hc kill`
+alone keeps no record of the conversation that ran, and after `hc rm` the
+thread cannot be resumed. Both are for the person to decide.
+
+## Resume a thread
+
+A thread whose session ended goes on with its conversation, in its folder:
+
+```bash
+<kit>/threads.sh <project> --all    # the resolved threads too, with their addresses
+<kit>/start.sh resume <address>     # prints the address of its new terminal
+```
+
+Resume a thread only when you have a message for it, or when the person asks
+for it: each resume starts a Claude session. A thread that you have nothing to
+send to stays ended, also an open one after a restart of the machine. When
+nothing is left to do in such a thread, resolve it.
+
+A resumed thread is open again, in a new terminal: send your message to the
+address that `start.sh` printed, not to the old one. When `start.sh` refuses,
+tell the person why. Do not start a new thread in its place unless the person
+asks for one.
+
+The person can also resume a thread from the thread list.

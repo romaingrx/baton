@@ -7,6 +7,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -14,7 +15,9 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { KIT_VERSION, kitMark, LABELS } from "@baton/projects/model/agent-kit";
+import { RESOLVED, THREADS } from "@baton/projects/model/ended";
 import { MAX_DECLARED } from "@baton/projects/model/pulls";
+import { THREAD_ROLE } from "@baton/projects/model/terminal";
 
 const AGENT = join(import.meta.dir, "../../mods/projects/agent");
 /** Where the kit is on a machine, under its home. `put.sh` owns the path, and a test checks it. */
@@ -29,6 +32,8 @@ const HELP = [
   '  --permission-mode <mode>              Permission mode (choices: "acceptEdits", "auto", "plan")',
   "  --tmux                                Create a tmux session (requires --worktree)",
   "  -w, --worktree [name]                 Create a git worktree for this session",
+  "  -r, --resume [value]                  Resume a conversation by session ID or name",
+  "  --session-id <uuid>                   Use a specific session ID for the conversation",
 ];
 
 /**
@@ -54,13 +59,17 @@ function claude(help: readonly string[] = HELP, code = 0): string[] {
  * number, which is no version. It writes each other call to
  * `$HOME/hc-calls`. `exec` runs the program in the folder it names, with only
  * the first bytes of its input when `$HOME/cut-stream` says how many. `ls` gives
- * `$HOME/labelled.json` when the call names a label, else
- * `$HOME/terminals.json`; `get` gives `$HOME/terminal.json`. `run` runs the
- * program as the terminal `t9` and keeps what it printed in `$HOME/started`.
- * `send` writes each of its arguments to `$HOME/sends`, and refuses as many
- * times as `$HOME/refuse-sends` says, as the real one does when the status
- * changed. A send that it takes prints `$HOME/send-result`. `read` gives the
- * screen in `$HOME/screen`.
+ * `$HOME/put-away.json` when the call names the label `handled=true`,
+ * `$HOME/resolved.json` when it names `resolved=true` and not that one,
+ * `$HOME/labelled.json` when it names another label, else
+ * `$HOME/terminals.json`. `get` gives `$HOME/terminal-<address>.json`, else
+ * `$HOME/terminal.json`. `run` runs the program as the terminal `t9` and
+ * keeps what it printed in `$HOME/started`. A command fails when
+ * `$HOME/<command>-fails` is there, such as `run-fails`. `send` writes each
+ * of its arguments to `$HOME/sends`, and refuses as many times as
+ * `$HOME/refuse-sends` says, as the real one does when the status changed. A
+ * send that it takes prints `$HOME/send-result`. `read` gives the screen in
+ * `$HOME/screen`.
  */
 const HC = [
   "#!/bin/sh",
@@ -85,12 +94,25 @@ const HC = [
   "fi",
   "command=$1",
   "shift",
-  "name= cwd= listed=terminals",
+  "name= cwd= listed=terminals target=",
   'while [ $# -gt 0 ] && [ "$1" != "--" ]; do',
-  "  case $1 in --name) name=$2 ;; --cwd) cwd=$2 ;; --label) listed=labelled ;; esac",
+  "  case $1 in",
+  "    --name) name=$2 ;;",
+  "    --cwd) cwd=$2 ;;",
+  "    --label)",
+  "      case $2 in",
+  "        handled=true) listed=put-away ;;",
+  '        resolved=true) [ "$listed" = put-away ] || listed=resolved ;;',
+  '        *) [ "$listed" != terminals ] || listed=labelled ;;',
+  "      esac",
+  "      ;;",
+  "    -*) ;;",
+  '    *) [ -n "$target" ] || target=$1 ;;',
+  "  esac",
   "  shift",
   "done",
   "[ $# -eq 0 ] || shift",
+  'if [ -f "$HOME/$command-fails" ]; then echo "hc: the core is away" >&2; exit 1; fi',
   "case $command in",
   "  exec)",
   '    [ -z "$cwd" ] || cd "$cwd" || exit 1',
@@ -98,10 +120,9 @@ const HC = [
   '    exec "$@"',
   "    ;;",
   "  ls)",
-  '    if [ -f "$HOME/ls-fails" ]; then echo "hc: the core is away" >&2; exit 1; fi',
   '    cat "$HOME/$listed.json" 2>/dev/null || echo \'{"terminals":[]}\'',
   "    ;;",
-  '  get) cat "$HOME/terminal.json" ;;',
+  '  get) cat "$HOME/terminal-$target.json" 2>/dev/null || cat "$HOME/terminal.json" ;;',
   '  read) cat "$HOME/screen" ;;',
   "  run)",
   '    HC_TERMINAL_ID=t9 "$@" >"$HOME/started" 2>&1',
@@ -216,6 +237,15 @@ describe("what the mod and the kit both hold", () => {
     expect(readFileSync(join(AGENT, "report.sh"), "utf8")).toContain(`\nmax_pulls=${MAX_DECLARED}\n`);
   });
 
+  test("the mod asks the core for the labels that the kit sets on a thread", () => {
+    expect(THREADS).toBe(`role=${THREAD_ROLE}`);
+    // `start.sh` takes the role as its first word, and sets it as a label.
+    const start = readFileSync(join(AGENT, "start.sh"), "utf8");
+    expect(start).toContain(`  ${THREAD_ROLE})\n`);
+    expect(start).toContain('--label "role=$role"');
+    expect(readFileSync(join(AGENT, "resolve.sh"), "utf8")).toContain(`marks=(${RESOLVED})`);
+  });
+
   test("the kit has the version that the mod goes with", () => {
     expect(readFileSync(join(AGENT, "version"), "utf8")).toBe(`${KIT_VERSION}\n`);
   });
@@ -227,8 +257,8 @@ describe("what the mod and the kit both hold", () => {
       ...[...start.matchAll(/--label "([a-z-]+)=/g)].map((found) => found[1]),
       ...[...report.matchAll(/[ "]([a-z-]+)=/g)].map((found) => found[1]),
     ]);
-    // Four from start.sh (project, role, kit, title) and six from report.sh.
-    expect(set.size).toBe(10);
+    // Six from start.sh (project, role, kit, session, folder, title) and six from report.sh.
+    expect(set.size).toBe(12);
     expect(LABELS).toEqual(expect.arrayContaining([...set]));
   });
 });
@@ -681,6 +711,53 @@ describe("preflight.sh", () => {
     expect(preflight(home, "auto")).toEqual({ code: 0, out: "", err: "" });
   });
 
+  describe("for a thread that is resumed", () => {
+    const ID = "0a1b2c3d-1111-2222-3333-0a1b2c3d4e5f";
+
+    /** Runs the checks before a thread of `web` goes on with the conversation `session`. */
+    function resumed(home: string, session: string, kept?: string): Ran {
+      const env = { ...environment(home), ...(kept !== undefined && { CLAUDE_CONFIG_DIR: kept }) };
+      const done = Bun.spawnSync([join(home, KIT, "preflight.sh"), "thread", "web", "asks", session], { env });
+      return { code: done.exitCode, out: done.stdout.toString(), err: done.stderr.toString() };
+    }
+
+    test("lets it start when Claude Code kept its conversation, in the folder of any project", () => {
+      const home = machine();
+      write(join(home, `.claude/projects/-work-web--claude-worktrees-web-fix/${ID}.jsonl`), "{}\n");
+      expect(resumed(home, ID)).toEqual({ code: 0, out: "", err: "" });
+    });
+
+    test("looks where the person told Claude Code to keep its files", () => {
+      const home = machine();
+      write(join(home, `elsewhere/projects/-work-web/${ID}.jsonl`), "{}\n");
+      expect(resumed(home, ID, join(home, "elsewhere")).code).toBe(0);
+      expect(resumed(home, ID).code).toBe(1);
+    });
+
+    test("stops the start when the conversation is not on this machine", () => {
+      const home = machine();
+      write(join(home, ".claude/projects/-work-web/another.jsonl"), "{}\n");
+      expect(resumed(home, ID)).toEqual({
+        code: 1,
+        out: "",
+        err: `Claude Code has no conversation ${ID} under ${home}/.claude/projects: the thread cannot be resumed\n`,
+      });
+    });
+
+    test.each([["*"], ["../../x"], ["0a1b2c3d"]])(
+      "stops the start for %p, which is no id of a conversation",
+      (session) => {
+        const home = machine();
+        write(join(home, ".claude/projects/-work-web/x.jsonl"), "{}\n");
+        expect(resumed(home, session)).toEqual({
+          code: 1,
+          out: "",
+          err: `this is not the id of a conversation: ${session}\n`,
+        });
+      },
+    );
+  });
+
   test("refuses two settings files that give their checks one name: the first would never run", () => {
     const home = machine();
     configure(home, "config.d/a.sh", "check() { return 1; }\nprestart+=(check)\n");
@@ -1014,6 +1091,15 @@ describe("launch.sh", () => {
     expect(ran.err).toBe("");
     expect(readFileSync(join(home, "awake"), "utf8")).toBe(`t9 ${ran.out}`);
   });
+
+  test("gives a session that is resumed its conversation, and no first message", () => {
+    const home = machine();
+    // No first message is written: the session has its conversation.
+    const args = ["thread", "web-fix", "--resume", "an-id", "--worktree", "web-fix"];
+    const ran = kitInTerminal(home, "t9", "launch.sh", ...args);
+    expect(ran.err).toBe("");
+    expect(argumentsIn(ran.out).slice(2)).toEqual(["--resume", "an-id", "--worktree", "web-fix"]);
+  });
 });
 
 describe("awake.sh", () => {
@@ -1186,8 +1272,315 @@ describe("awake.sh", () => {
   });
 });
 
+describe("resolve.sh", () => {
+  const ID = "0a1b2c3d-1111-2222-3333-0a1b2c3d4e5f";
+  const OTHER = "9f8e7d6c-4444-5555-6666-9f8e7d6c5b4a";
+
+  /** A machine where `hc get` gives one terminal: that of a thread where Claude runs, unless told. */
+  function withTerminal(terminal: object): string {
+    const home = machine();
+    const thread = {
+      address: "t7",
+      state: "live",
+      status: { app: "claude-code", state: "idle" },
+      created_ms: 0,
+      labels: { role: "thread", project: "web" },
+      ...terminal,
+    };
+    write(join(home, "terminal.json"), JSON.stringify(thread));
+    return home;
+  }
+
+  /** What Claude Code records for a process of its own: the conversation that runs there. */
+  function record(home: string, pid: number, sessionId: string): void {
+    write(join(home, `.claude/sessions/${pid}.json`), JSON.stringify({ pid, sessionId }));
+  }
+
+  /** The calls of `hc` that change the terminal. */
+  function changes(home: string): string[] {
+    return hcCalls(home).filter((call) => /^(label|kill|rm) /.test(call));
+  }
+
+  test("marks the thread, keeps the id of the conversation that runs, and ends its session", () => {
+    const home = withTerminal({ foreground: { pid: 4242 } });
+    record(home, 4242, ID);
+    expect(kit(home, "resolve.sh", "t7")).toEqual({
+      code: 0,
+      out: "resolved, and its session ended. `start.sh resume t7` brings it back.\n",
+      err: "",
+    });
+    expect(changes(home)).toEqual([
+      `label t7 resolved=true handled=true session=${ID}`,
+      "kill t7",
+      "label t7 resolved=true",
+    ]);
+  });
+
+  test("keeps the id of the conversation that runs now, not the one of the start", () => {
+    const home = withTerminal({ foreground: { pid: 4242 }, labels: { role: "thread", session: OTHER } });
+    record(home, 4242, ID);
+    expect(kit(home, "resolve.sh", "t7").code).toBe(0);
+    expect(changes(home)).toEqual([
+      `label t7 resolved=true handled=true session=${ID}`,
+      "kill t7",
+      "label t7 resolved=true",
+    ]);
+  });
+
+  test.each([
+    ["has no record of the process", (_home: string) => undefined],
+    ["holds a record without an id", (home: string) => record(home, 4242, "")],
+    ["holds a record that is no JSON", (home: string) => write(join(home, ".claude/sessions/4242.json"), "oops")],
+  ])("keeps the id of the start when Claude Code %s", (_case, prepare) => {
+    const home = withTerminal({ foreground: { pid: 4242 }, labels: { role: "thread", session: OTHER } });
+    prepare(home);
+    expect(kit(home, "resolve.sh", "t7").code).toBe(0);
+    expect(changes(home)).toEqual([
+      `label t7 resolved=true handled=true session=${OTHER}`,
+      "kill t7",
+      "label t7 resolved=true",
+    ]);
+  });
+
+  test("does not read the record of a process for a shell: another Claude can have left it there", () => {
+    const shell = { status: null, foreground: { pid: 4242 }, labels: { role: "thread", session: OTHER } };
+    const home = withTerminal(shell);
+    record(home, 4242, ID);
+    expect(kit(home, "resolve.sh", "t7").code).toBe(0);
+    expect(hcCalls(home).some((call) => call.startsWith("exec "))).toBe(false);
+    expect(changes(home)).toEqual([
+      `label t7 resolved=true handled=true session=${OTHER}`,
+      "kill t7",
+      "label t7 resolved=true",
+    ]);
+  });
+
+  test("refuses a thread that still starts: it has no conversation yet, and could never be resumed", () => {
+    const home = withTerminal({ status: null, created_ms: Date.now(), labels: { role: "thread", session: ID } });
+    expect(kit(home, "resolve.sh", "t7")).toEqual({
+      code: 1,
+      out: "",
+      err: "resolve: the thread is starting as t7: wait a moment\n",
+    });
+    expect(changes(home)).toEqual([]);
+  });
+
+  test("sets the mark once more after the end: a report of the thread's last moment takes it away", () => {
+    const home = withTerminal({ labels: { role: "thread", session: ID } });
+    expect(kit(home, "resolve.sh", "t7").code).toBe(0);
+    expect(changes(home).at(-1)).toBe("label t7 resolved=true");
+  });
+
+  test("takes a status that is no object for no Claude, and keeps the id of the start", () => {
+    const home = withTerminal({
+      status: "idle",
+      foreground: { pid: 4242 },
+      labels: { role: "thread", session: OTHER },
+    });
+    record(home, 4242, ID);
+    const ran = kit(home, "resolve.sh", "t7");
+    expect(ran).toMatchObject({ code: 0, err: "" });
+    expect(changes(home)[0]).toBe(`label t7 resolved=true handled=true session=${OTHER}`);
+  });
+
+  test("leaves the report of a thread for the orchestrator to handle", () => {
+    const home = withTerminal({ labels: { role: "thread", session: ID, report: "/work/REPORT.md" } });
+    expect(kit(home, "resolve.sh", "t7").code).toBe(0);
+    expect(changes(home)).toEqual([`label t7 resolved=true session=${ID}`, "kill t7", "label t7 resolved=true"]);
+  });
+
+  test("marks a thread without an id, leaves its session running, and says so as a failure", () => {
+    const home = withTerminal({ foreground: { pid: 4242 } });
+    const ran = kit(home, "resolve.sh", "t7");
+    expect(ran.code).toBe(1);
+    expect(ran.out).toBe("");
+    expect(ran.err).toStartWith("resolve: the thread is marked as resolved, but its session runs on: ");
+    expect(changes(home)).toEqual(["label t7 resolved=true handled=true"]);
+  });
+
+  test("only marks a thread whose session ended already", () => {
+    const home = withTerminal({ state: "finished" });
+    expect(kit(home, "resolve.sh", "t7")).toEqual({
+      code: 0,
+      out: "resolved. Its session had ended already.\n",
+      err: "",
+    });
+    expect(changes(home)).toEqual(["label t7 resolved=true handled=true"]);
+  });
+
+  test("asks the machine of the thread for the record", () => {
+    const home = withTerminal({ address: "box/t7", foreground: { pid: 4242 } });
+    record(home, 4242, ID);
+    expect(kit(home, "resolve.sh", "box/t7").code).toBe(0);
+    expect(hcCalls(home).find((call) => call.startsWith("exec "))).toStartWith("exec --on box -- ");
+    expect(changes(home)).toEqual([
+      `label box/t7 resolved=true handled=true session=${ID}`,
+      "kill box/t7",
+      "label box/t7 resolved=true",
+    ]);
+  });
+
+  test.each([["orchestrator"], [undefined]])("refuses a terminal whose role is %p", (role) => {
+    const home = withTerminal({ labels: { role, project: "web" } });
+    expect(kit(home, "resolve.sh", "t7")).toEqual({
+      code: 1,
+      out: "",
+      err: "resolve: t7 is not the terminal of a thread\n",
+    });
+    expect(changes(home)).toEqual([]);
+  });
+
+  test("refuses an address that no terminal has", () => {
+    const home = machine();
+    expect(kit(home, "resolve.sh", "t7")).toEqual({
+      code: 1,
+      out: "",
+      err: "resolve: no terminal has the address t7\n",
+    });
+  });
+});
+
+describe("threads.sh", () => {
+  interface Listed {
+    readonly address: string;
+    readonly state: string;
+    readonly reason?: string;
+    readonly labels?: Record<string, string>;
+  }
+
+  /**
+   * A machine whose core lists these threads of `web`, as `hc ls` does: with
+   * their state and why they ended, and without their labels. Each thread is
+   * what `hc get` gives for its address.
+   */
+  function withThreads(threads: readonly Listed[]): string {
+    const home = machine();
+    const listed = (some: readonly Listed[]): string =>
+      JSON.stringify({ terminals: some.map(({ address, state, reason }) => ({ address, state, reason })) });
+    const resolved = threads.filter((thread) => thread.labels?.resolved === "true");
+    write(join(home, "labelled.json"), listed(threads));
+    write(join(home, "resolved.json"), listed(resolved));
+    write(join(home, "put-away.json"), listed(resolved.filter((thread) => thread.labels?.handled === "true")));
+    for (const thread of threads) write(join(home, `terminal-${thread.address}.json`), JSON.stringify(thread));
+    return home;
+  }
+
+  const working = { address: "t2", name: "web-fix", state: "live", status: { state: "working" }, created_ms: 0 };
+  const shell = { address: "t3", state: "live", status: null, created_ms: 0, labels: { title: "After a restart" } };
+  const starting = { address: "t4", state: "live", status: null, created_ms: Date.now(), labels: { title: "New" } };
+  const putAway = {
+    address: "t5",
+    state: "finished",
+    reason: "killed",
+    labels: { title: "Old work", resolved: "true", state: "done", report: "/r.md", handled: "true" },
+  };
+  const unread = {
+    address: "t6",
+    state: "finished",
+    reason: "killed",
+    labels: { title: "Resolved in the list", resolved: "true", state: "done", report: "/u.md" },
+  };
+  const left = { address: "t7", state: "finished", reason: "exited", labels: { title: "Claude ended" } };
+  const closed = { address: "t8", state: "finished", reason: "killed", labels: { title: "Its tab was closed" } };
+
+  test("lists the open threads, with what runs there now, and counts the ones that are put away", () => {
+    const home = withThreads([working, shell, starting, putAway, left]);
+    expect(kit(home, "threads.sh", "web")).toEqual({
+      code: 0,
+      out: [
+        "t2 | web-fix | now: working | reported: nothing | no report | no pull request | not handled | open",
+        "t3 | After a restart | now: ended | reported: nothing | no report | no pull request | not handled | open",
+        "t4 | New | now: starting | reported: nothing | no report | no pull request | not handled | open",
+        "t7 | Claude ended | now: ended | reported: nothing | no report | no pull request | not handled | open",
+        "1 resolved, not listed: `threads.sh web --all` lists them, and `start.sh resume <address>` brings one back.",
+        "",
+      ].join("\n"),
+      err: "",
+    });
+    // A thread that is put away is not read.
+    expect(hcCalls(home)).not.toContain("get t5 --json");
+  });
+
+  test("lists a resolved thread until its report is handled: the person can resolve it before the orchestrator reads", () => {
+    const home = withThreads([unread, putAway]);
+    expect(kit(home, "threads.sh", "web").out.split("\n")).toEqual([
+      "t6 | Resolved in the list | now: ended | reported: done | report: /u.md | no pull request | not handled | resolved",
+      "1 resolved, not listed: `threads.sh web --all` lists them, and `start.sh resume <address>` brings one back.",
+      "",
+    ]);
+  });
+
+  test("lists the threads that are put away too when asked", () => {
+    const home = withThreads([working, putAway]);
+    expect(kit(home, "threads.sh", "web", "--all").out.split("\n")).toEqual([
+      "t2 | web-fix | now: working | reported: nothing | no report | no pull request | not handled | open",
+      "t5 | Old work | now: ended | reported: done | report: /r.md | no pull request | handled | resolved",
+      "",
+    ]);
+  });
+
+  test("leaves out a thread whose tab the person closed: it was killed, and is not resolved", () => {
+    const home = withThreads([working, closed]);
+    for (const all of [[], ["--all"]]) {
+      expect(kit(home, "threads.sh", "web", ...all).out.split("\n")).toEqual([
+        "t2 | web-fix | now: working | reported: nothing | no report | no pull request | not handled | open",
+        "",
+      ]);
+    }
+    expect(hcCalls(home)).not.toContain("get t8 --json");
+  });
+
+  test("goes on when a terminal went between the list and its read, as one does that is resumed, and says so", () => {
+    const line = "t2 | web-fix | now: working | reported: nothing | no report | no pull request | not handled | open\n";
+    const err = "threads: cannot read t7: it is gone, or the core did not answer\n";
+    // The terminal that went is the first one of the list, then the last one.
+    for (const order of [
+      [left, working],
+      [working, left],
+    ]) {
+      const home = withThreads(order);
+      rmSync(join(home, "terminal-t7.json"));
+      expect(kit(home, "threads.sh", "web")).toEqual({ code: 0, out: line, err });
+    }
+  });
+
+  test("gives a status that is a word as that word, and any other that is no object as none", () => {
+    const word = { address: "t9", state: "live", status: "idle", created_ms: 0, labels: { title: "A word" } };
+    const odd = { address: "t10", state: "live", status: 7, created_ms: 0, labels: { title: "Odd" } };
+    const home = withThreads([word, odd]);
+    expect(kit(home, "threads.sh", "web").out.split("\n")).toEqual([
+      "t9 | A word | now: idle | reported: nothing | no report | no pull request | not handled | open",
+      "t10 | Odd | now: ended | reported: nothing | no report | no pull request | not handled | open",
+      "",
+    ]);
+  });
+
+  test("lists the killed terminals first, then the resolved ones, then those that are put away", () => {
+    const home = withThreads([working]);
+    expect(kit(home, "threads.sh", "web").code).toBe(0);
+    const lists = hcCalls(home).filter((call) => call.startsWith("ls "));
+    expect(lists).toEqual([
+      "ls --all --json --label project=web --label role=thread",
+      "ls --all --json --label project=web --label role=thread --label resolved=true",
+      "ls --all --json --label project=web --label role=thread --label resolved=true --label handled=true",
+    ]);
+  });
+
+  test("asks the core for the threads whose terminal is finished too", () => {
+    const home = withThreads([working]);
+    expect(kit(home, "threads.sh", "web").code).toBe(0);
+    expect(hcCalls(home)).toContain("ls --all --json --label project=web --label role=thread");
+  });
+
+  test("says how it is used for another argument", () => {
+    expect(kit(machine(), "threads.sh", "web", "--every").code).toBe(2);
+  });
+});
+
 describe("start.sh", () => {
   const ORCHESTRATOR = 'You are the orchestrator of the project `web`. Do the steps of "When you start" now.';
+  /** The id of a conversation, as `start.sh` makes one. */
+  const SESSION = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
   /** Runs the mod's own `start.sh`, as the app does. Its folder is the machine's home. */
   function start(home: string, ...args: string[]): Ran {
@@ -1219,11 +1612,19 @@ describe("start.sh", () => {
     const [flag, instructions, ...rest] = started(home);
     expect(flag).toBe("--append-system-prompt");
     expect(instructions).toStartWith("# You are the orchestrator of a project");
-    expect(rest).toEqual(["--", ORCHESTRATOR]);
+    expect(rest).toEqual(["--session-id", expect.stringMatching(SESSION), "--", ORCHESTRATOR]);
     expect(runCall(home)).toBe(
       `run --json --bg --keep --name web --cwd ${home} --label project=web --label role=orchestrator` +
-        ` --label kit=${KIT_VERSION} --no-parent --label herdr.space=spweb --label herdr.tab=tbweb`,
+        ` --label kit=${KIT_VERSION} --label session=${rest[1]} --label folder=${realpathSync(home)}` +
+        " --no-parent --label herdr.space=spweb --label herdr.tab=tbweb",
     );
+  });
+
+  test("gives each session an id of its own, which its terminal carries", () => {
+    const [first, second] = [emptyMachine(), emptyMachine()];
+    expect(start(first, "orchestrator", "web").code).toBe(0);
+    expect(start(second, "orchestrator", "web").code).toBe(0);
+    expect(started(first)[3]).not.toBe(started(second)[3]);
   });
 
   test("starts an unattended session where the person allowed it", () => {
@@ -1280,7 +1681,12 @@ describe("start.sh", () => {
     const leftover = { address: "t1", name: "web", agent: "zsh", created_ms: 0 };
     terminals(home, [leftover], [leftover]);
     expect(start(home, "orchestrator", "web").code).toBe(0);
-    expect(hcCalls(home)).toEqual(expect.arrayContaining(["kill t1", "rm t1"]));
+    // Its shell ends before the new terminal takes its name, and it is removed once the new one exists.
+    const calls = hcCalls(home);
+    const run = calls.findIndex((call) => call.startsWith("run "));
+    expect(calls.indexOf("kill t1")).toBeLessThan(run);
+    expect(calls.indexOf("kill t1")).toBeGreaterThan(-1);
+    expect(calls.indexOf("rm t1")).toBeGreaterThan(run);
     expect(started(home).at(-1)).toBe(ORCHESTRATOR);
   });
 
@@ -1344,11 +1750,11 @@ describe("start.sh", () => {
       expect(startThread(home)).toEqual({ code: 0, out: "started web-fix as terminal t9\n", err: "" });
       const [, instructions, ...rest] = started(home);
       expect(instructions).toStartWith("# You are a thread of a project");
-      expect(rest).toEqual(["--", "# Fix it"]);
+      expect(rest).toEqual(["--session-id", expect.stringMatching(SESSION), "--", "# Fix it"]);
       expect(runCall(home)).toBe(
         `run --json --bg --keep --name web-fix --cwd ${home} --label project=web --label role=thread` +
-          ` --label kit=${KIT_VERSION} --outlive-parent --label title=Fix it` +
-          " --label herdr.space=spweb --label herdr.tab=tbweb-fix",
+          ` --label kit=${KIT_VERSION} --label session=${rest[1]} --label folder=${realpathSync(home)}` +
+          " --outlive-parent --label title=Fix it --label herdr.space=spweb --label herdr.tab=tbweb-fix",
       );
     });
 
@@ -1365,7 +1771,319 @@ describe("start.sh", () => {
       terminals(home, [lead], [lead]);
       expect(Bun.spawnSync(["git", "init", "--quiet", home]).exitCode).toBe(0);
       expect(startThread(home).code).toBe(0);
-      expect(started(home).slice(2)).toEqual(["--worktree", "web-fix", "--", "# Fix it"]);
+      expect(started(home).slice(4)).toEqual(["--worktree", "web-fix", "--", "# Fix it"]);
+    });
+
+    /** A machine whose core has these finished terminals of threads, and lists `resolved` of them as resolved. */
+    function withEnded(finished: readonly object[], resolved: readonly object[] = []): string {
+      const home = emptyMachine();
+      terminals(home, [lead], [lead, ...finished]);
+      write(join(home, "resolved.json"), JSON.stringify({ terminals: resolved }));
+      return home;
+    }
+
+    const REFUSAL =
+      "start: a thread that ended has the name web-fix, and its worktree: " +
+      "resume it (start.sh resume t7), or give the new thread another task name\n";
+
+    test("refuses the name of a resolved thread: that thread has the worktree and the branch of the name", () => {
+      const elsewhere = { address: "box/t6", name: "web-fix", state: "finished", reason: "exited" };
+      const put = { address: "t7", name: "web-fix", state: "finished", reason: "killed" };
+      const home = withEnded([elsewhere, put], [put]);
+      expect(startThread(home)).toEqual({ code: 1, out: "", err: REFUSAL });
+    });
+
+    test("refuses the name of a thread whose Claude ended by itself: it can be resumed too", () => {
+      const home = withEnded([{ address: "t7", name: "web-fix", state: "finished", reason: "exited" }]);
+      expect(startThread(home)).toEqual({ code: 1, out: "", err: REFUSAL });
+    });
+
+    test("gives the name of a thread that the person closed, and of one that runs on another machine", () => {
+      const closed = { address: "t7", name: "web-fix", state: "finished", reason: "killed" };
+      const far = { address: "box/t8", name: "web-fix", state: "finished", reason: "exited" };
+      const home = withEnded([closed, far]);
+      expect(startThread(home).code).toBe(0);
+    });
+
+    test("looks past a thread that the person closed to a later one of that name that ended", () => {
+      const closed = { address: "t6", name: "web-fix", state: "finished", reason: "killed" };
+      const left = { address: "t7", name: "web-fix", state: "finished", reason: "exited" };
+      expect(startThread(withEnded([closed, left]))).toEqual({ code: 1, out: "", err: REFUSAL });
+    });
+
+    test("asks the core for the finished terminals too, the resolved ones last", () => {
+      const home = withEnded([]);
+      expect(startThread(home).code).toBe(0);
+      const lists = hcCalls(home).filter((call) => call.startsWith("ls --json --all"));
+      // `resolve.sh` sets the label before it kills: a terminal that the first list has as killed is in the second.
+      expect(lists).toEqual([
+        "ls --json --all --label role=thread",
+        "ls --json --all --label role=thread --label resolved=true",
+      ]);
+    });
+
+    test("keeps the folder it starts in as the machine names it, not as it was typed", () => {
+      const home = emptyMachine();
+      terminals(home, [lead], [lead]);
+      write(join(home, "task.md"), "# Fix it\n");
+      const done = Bun.spawnSync([join(AGENT, "start.sh"), "thread", "web", "fix", "task.md", "--cwd", "."], {
+        env: environment(home),
+        cwd: home,
+      });
+      expect(done.exitCode).toBe(0);
+      expect(runCall(home)).toContain(` --cwd . --label project=web `);
+      expect(runCall(home)).toContain(` --label folder=${realpathSync(home)} `);
+    });
+  });
+
+  describe("for a thread that is resumed", () => {
+    const lead = { address: "t1", name: "web", agent: "claude-code", labels: { "herdr.space": "spweb" } };
+    const ID = "0a1b2c3d-1111-2222-3333-0a1b2c3d4e5f";
+
+    /** The terminal of the thread `fix` of `web`, as the core keeps it after its session ended. */
+    function ended(home: string, overrides: object = {}, labels: object = {}): object {
+      return {
+        address: "t7",
+        name: "web-fix",
+        state: "finished",
+        cwd: "/somewhere/else",
+        created_ms: 0,
+        labels: {
+          project: "web",
+          role: "thread",
+          title: "Fix it",
+          session: ID,
+          folder: home,
+          kit: "1",
+          resolved: "true",
+          state: "review",
+          report: "/tmp/REPORT.md",
+          "report-turn": "4",
+          handled: "true",
+          pulls: "https://example.test/o/r/pull/1 https://example.test/o/r/pull/2",
+          "herdr.space": "spweb",
+          "herdr.tab": "tbweb-fix",
+          ...labels,
+        },
+        ...overrides,
+      };
+    }
+
+    /** A machine with the orchestrator of `web`, the thread's terminal, and the conversation that Claude Code kept. */
+    function machineWith(thread: (home: string) => object, live: readonly object[] = []): string {
+      const home = emptyMachine();
+      terminals(home, [lead, ...live], [lead]);
+      write(join(home, "terminal-t7.json"), JSON.stringify(thread(home)));
+      write(join(home, `.claude/projects/-work-web/${ID}.jsonl`), "{}\n");
+      return home;
+    }
+
+    /** Resumes the thread at `t7`, from the mod's own kit. */
+    function resume(home: string, ...args: string[]): Ran {
+      return runIn(home, [join(AGENT, "start.sh"), "resume", "t7", ...args]);
+    }
+
+    test("starts it with its conversation, in its folder, and open again", () => {
+      const home = machineWith((at) => ended(at));
+      expect(resume(home)).toEqual({ code: 0, out: "started web-fix as terminal t9\n", err: "" });
+      const [flag, instructions, ...rest] = started(home);
+      expect(flag).toBe("--append-system-prompt");
+      expect(instructions).toStartWith("# You are a thread of a project");
+      expect(rest).toEqual(["--resume", ID]);
+      expect(runCall(home)).toBe(
+        `run --json --bg --keep --name web-fix --cwd ${home} --label project=web --label role=thread` +
+          ` --label kit=${KIT_VERSION} --label session=${ID} --label folder=${realpathSync(home)}` +
+          " --outlive-parent --label title=Fix it --label herdr.space=spweb --label herdr.tab=tbweb-fix" +
+          " --label state=review --label report=/tmp/REPORT.md --label handled=true" +
+          " --label pulls=https://example.test/o/r/pull/1 https://example.test/o/r/pull/2",
+      );
+      // Open again, and its report is behind it: the turns of the new terminal count from zero.
+      expect(runCall(home)).not.toMatch(/resolved=|report-turn=/);
+    });
+
+    test("removes the terminal that ended only once the new one runs", () => {
+      const home = machineWith((at) => ended(at));
+      expect(resume(home).code).toBe(0);
+      const calls = hcCalls(home);
+      expect(calls).not.toContain("kill t7");
+      expect(calls.indexOf("rm t7")).toBeGreaterThan(calls.findIndex((call) => call.startsWith("run ")));
+    });
+
+    test("keeps the terminal that ended when the new one cannot start", () => {
+      const home = machineWith((at) => ended(at));
+      write(join(home, "run-fails"), "");
+      const ran = resume(home);
+      expect(ran.code).not.toBe(0);
+      expect(ran.out).toBe("");
+      expect(hcCalls(home)).not.toContain("rm t7");
+    });
+
+    test("does not carry a label whose value has a line break: its second line would be a label of its own", () => {
+      const home = machineWith((at) => ended(at, {}, { report: "/tmp/REPORT.md\nrole=orchestrator" }));
+      expect(resume(home).code).toBe(0);
+      const labels = hcCalls(home).find((call) => call.startsWith("run ")) ?? "";
+      expect(labels).toContain(" --label state=review --label handled=true ");
+      expect(labels).not.toContain("role=orchestrator");
+    });
+
+    test.each([["Web Fix"], ["web-fix; rm -rf ~"], [undefined]])("refuses a terminal whose name is %p", (name) => {
+      const home = machineWith((at) => ended(at, { name }));
+      expect(resume(home)).toEqual({
+        code: 1,
+        out: "",
+        err: "start: the terminal t7 does not have the name of a thread\n",
+      });
+    });
+
+    test("gives it its worktree again in a git repository", () => {
+      const home = machineWith((at) => ended(at));
+      expect(Bun.spawnSync(["git", "init", "--quiet", home]).exitCode).toBe(0);
+      expect(resume(home).code).toBe(0);
+      expect(started(home).slice(2)).toEqual(["--resume", ID, "--worktree", "web-fix"]);
+    });
+
+    test("takes the place of the shell that a restart of the machine left", () => {
+      const shell = { address: "t7", name: "web-fix", agent: "zsh" };
+      const home = machineWith((at) => ended(at, { state: "live" }), [shell]);
+      expect(resume(home).code).toBe(0);
+      const calls = hcCalls(home);
+      expect(calls.indexOf("kill t7")).toBeLessThan(calls.findIndex((call) => call.startsWith("run ")));
+      expect(calls.at(-1)).toBe("rm t7");
+    });
+
+    test("marks that shell as resolved before it ends it: killed without the mark, it would read as closed", () => {
+      const shell = { address: "t7", name: "web-fix", agent: "zsh" };
+      const home = machineWith((at) => ended(at, { state: "live" }, { resolved: undefined }), [shell]);
+      write(join(home, "run-fails"), "");
+      expect(resume(home).code).not.toBe(0);
+      const changes = hcCalls(home).filter((call) => /^(label|kill|rm) /.test(call));
+      expect(changes).toEqual(["label t7 resolved=true", "kill t7"]);
+    });
+
+    test("marks that shell as handled too when its thread reported nothing, as resolve.sh does", () => {
+      const shell = { address: "t7", name: "web-fix", agent: "zsh" };
+      const home = machineWith((at) => ended(at, { state: "live" }, { report: undefined }), [shell]);
+      expect(resume(home).code).toBe(0);
+      expect(hcCalls(home)).toContain("label t7 resolved=true handled=true");
+    });
+
+    test("leaves that shell running when it cannot mark it", () => {
+      const shell = { address: "t7", name: "web-fix", agent: "zsh" };
+      const home = machineWith((at) => ended(at, { state: "live" }), [shell]);
+      write(join(home, "label-fails"), "");
+      expect(resume(home).code).not.toBe(0);
+      expect(hcCalls(home)).not.toContain("kill t7");
+      expect(existsSync(join(home, "started"))).toBe(false);
+    });
+
+    test("says so when the terminal that ended cannot be removed: it is a second record of the thread", () => {
+      const home = machineWith((at) => ended(at));
+      write(join(home, "rm-fails"), "");
+      expect(resume(home)).toEqual({
+        code: 0,
+        out: "started web-fix as terminal t9\n",
+        err: "start: the terminal t7, which web-fix took the place of, is still there: remove it with `hc rm t7`\n",
+      });
+    });
+
+    test("starts it in the folder its terminal has when its kit set no folder label", () => {
+      const home = machineWith((at) => ended(at, { cwd: at }, { folder: undefined }));
+      expect(resume(home).code).toBe(0);
+      expect(runCall(home)).toContain(` --cwd ${home} `);
+    });
+
+    test("starts an unattended session where the person allowed it", () => {
+      const home = machineWith((at) => ended(at));
+      configure(home, "config.d/own.sh", "allow_auto=true\n");
+      expect(resume(home, "--auto").code).toBe(0);
+      expect(started(home).slice(2)).toEqual(["--permission-mode", "auto", "--resume", ID]);
+    });
+
+    test.each([
+      ["--cwd", "/tmp"],
+      ["--title", "Other"],
+      ["--on", "box"],
+    ])("takes no %s: it keeps what it had", (option, value) => {
+      const home = machineWith((at) => ended(at));
+      const ran = resume(home, option, value);
+      expect(ran.code).toBe(2);
+      expect(ran.err).toStartWith("usage: start.sh ");
+      expect(existsSync(join(home, "started"))).toBe(false);
+    });
+
+    test("refuses a thread whose Claude runs", () => {
+      const running = { address: "t7", name: "web-fix", agent: "claude-code" };
+      const home = machineWith((at) => ended(at, { state: "live" }), [running]);
+      expect(resume(home)).toEqual({ code: 1, out: "", err: "start: the thread web-fix is running already as t7\n" });
+    });
+
+    test("refuses a thread that is still starting", () => {
+      const starting = { address: "t7", name: "web-fix", agent: "sh" };
+      const home = machineWith((at) => ended(at, { state: "live", created_ms: Date.now() }), [starting]);
+      expect(resume(home)).toEqual({
+        code: 1,
+        out: "",
+        err: "start: the thread web-fix is starting as t7: wait a moment\n",
+      });
+    });
+
+    test("refuses a terminal that is no thread", () => {
+      const home = machineWith((at) => ended(at, {}, { role: "orchestrator" }));
+      expect(resume(home)).toEqual({ code: 1, out: "", err: "start: t7 is not the terminal of a thread\n" });
+    });
+
+    test.each([[undefined], ["not-an-id"], [`${ID}; rm -rf /`]])(
+      "refuses a terminal whose session label is %p",
+      (session) => {
+        const home = machineWith((at) => ended(at, {}, { session }));
+        const ran = resume(home);
+        expect(ran.code).toBe(1);
+        expect(ran.err).toStartWith("start: the terminal t7 does not hold the id of a conversation");
+        expect(hcCalls(home).some((call) => call.startsWith("run "))).toBe(false);
+      },
+    );
+
+    test("refuses when Claude Code has no such conversation, and keeps the terminal that ended", () => {
+      const home = machineWith((at) => ended(at));
+      rmSync(join(home, ".claude/projects"), { recursive: true });
+      const ran = resume(home);
+      expect(ran.code).toBe(1);
+      expect(ran.err).toBe(
+        `start: Claude Code has no conversation ${ID} under ${home}/.claude/projects: the thread cannot be resumed\n`,
+      );
+      expect(hcCalls(home)).not.toContain("rm t7");
+      expect(existsSync(join(home, "started"))).toBe(false);
+    });
+
+    test("refuses when its folder is gone", () => {
+      const home = machineWith((at) => ended(at, {}, { folder: join(at, "gone") }));
+      expect(resume(home)).toEqual({ code: 1, out: "", err: `start: cannot use the folder ${home}/gone\n` });
+    });
+
+    test("refuses when no orchestrator of its project runs", () => {
+      const home = machineWith((at) => ended(at));
+      terminals(home, [], []);
+      expect(resume(home)).toEqual({
+        code: 1,
+        out: "",
+        err: "start: no orchestrator of web runs here: start it first\n",
+      });
+    });
+
+    test("refuses when another live terminal has its name", () => {
+      const home = machineWith((at) => ended(at), [{ address: "t8", name: "web-fix", agent: "claude-code" }]);
+      expect(resume(home)).toEqual({ code: 1, out: "", err: "start: a terminal named web-fix runs already\n" });
+    });
+
+    test("resumes it on the machine of its address", () => {
+      const home = emptyMachine();
+      const far = { ...lead, address: "box/t1" };
+      terminals(home, [far], [far]);
+      write(join(home, "terminal.json"), JSON.stringify(ended(home, { address: "box/t7" })));
+      write(join(home, `.claude/projects/-work-web/${ID}.jsonl`), "{}\n");
+      expect(runIn(home, [join(AGENT, "start.sh"), "resume", "box/t7"]).code).toBe(0);
+      expect(hcCalls(home).find((call) => call.startsWith("run "))).toContain(" --on box -- ");
+      expect(hcCalls(home).at(-1)).toBe("rm box/t7");
     });
   });
 });

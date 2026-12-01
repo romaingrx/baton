@@ -38,6 +38,16 @@ describe("projects", () => {
     expect(shownProject(projects, null)).toBeNull();
   });
 
+  test("keeps the threads whose session ended, while a terminal of the project is live", () => {
+    const ended = terminal({ address: "t7", project: "billing", role: "thread", live: false, ended: true });
+    expect(only([lead, ended]).members.map((member) => member.address)).toEqual(["t1", "t7"]);
+  });
+
+  test("is none when only threads whose session ended are left of it, as after it was closed", () => {
+    const ended = terminal({ address: "t7", project: "closed", role: "thread", live: false, ended: true });
+    expect(projectsOf([ended, other]).map((project) => project.name)).toEqual(["audit"]);
+  });
+
   test("counts the threads that wait on the person, not the resolved ones", () => {
     const asks = terminal({ address: "t6", project: "billing", status: "blocked", resolved: true });
     expect(waitingOn(only([lead, local, remote, asks]))).toBe(1);

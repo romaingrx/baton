@@ -4,7 +4,10 @@ import { putKit } from "./agent";
 import { runCommands } from "./commands";
 import { reportFailureOf } from "../../kit/notices";
 import { staleMachines } from "../model/agent-kit";
+import { readEndedThreads } from "./ended-reader";
+import { liveKey } from "../model/ended";
 import { pullPoll } from "./pull-reader";
+import type { Outcome } from "../../kit/result";
 import { readScene } from "./snapshot";
 import { waits } from "../model/waits";
 
@@ -57,6 +60,33 @@ function watchKits(cx: AsyncContext): void {
 }
 
 /**
+ * Reads the threads whose terminal is finished, which Herdr does not give a
+ * mod: when the mod loads, then each time a terminal of a project starts or
+ * ends. A thread that the orchestrator resolved or resumed is one of those.
+ * What the mod stored can be behind, so until one read worked, each record
+ * is read again. A read that fails is not tried again before the next start
+ * or end: the person gets one notice, not one for each look.
+ */
+function watchEnded(cx: AsyncContext): void {
+  let seen: string | null = null;
+  let behind = true;
+  const read = async (): Promise<Outcome> => {
+    const done = await readEndedThreads(behind);
+    if (done.ok) behind = false;
+    return done;
+  };
+  const look = (): void => {
+    const sessions = readScene().snapshot.terminals.filter((terminal) => terminal.live && terminal.project !== null);
+    const key = liveKey(sessions.map((terminal) => terminal.address));
+    if (key === seen) return;
+    seen = key;
+    reportFailureOf("Could not read the threads that ended", read);
+  };
+  look();
+  cx.timer.every(LOOK_EVERY, look);
+}
+
+/**
  * What one copy of the mod does beside drawing. The project list's copy does
  * it: the sidebar is always there. `herdr-app check` loads the mod without an
  * app to act on.
@@ -67,4 +97,5 @@ export function startBackground(cx: AsyncContext): void {
   watchWaits(cx);
   watchPulls(cx);
   watchKits(cx);
+  watchEnded(cx);
 }

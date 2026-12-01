@@ -225,11 +225,6 @@ export function labelButton(colors: Theme, button: LabelButton): Element {
   return asButton(iconed.child(button.label), button.tip, button.onClick);
 }
 
-/** What the button that puts a thread away, or brings it back, says it does. */
-export function resolveTip(resolved: boolean): string {
-  return resolved ? "Reopen" : "Mark resolved";
-}
-
 export interface Heading {
   readonly id: string;
   readonly label: string;

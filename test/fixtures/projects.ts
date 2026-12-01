@@ -35,6 +35,8 @@ export function terminal(overrides: Partial<Terminal> & Pick<Terminal, "address"
     resolved: false,
     declared: [],
     kit: String(KIT_VERSION),
+    live: true,
+    ended: false,
     ...overrides,
   };
 }

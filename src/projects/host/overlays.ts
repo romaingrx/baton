@@ -38,7 +38,8 @@ export function openRenameProjectDialog(project: string): void {
 }
 
 export function openProjectMenu(project: string): void {
-  openOverlay({ mod: MOD, kind: "popup", width: 220, height: 103, props: { part: "project-menu", project } });
+  // Wide enough for the longest line, what closing a project does: "End 12 sessions, remove 12 threads".
+  openOverlay({ mod: MOD, kind: "popup", width: 250, height: 103, props: { part: "project-menu", project } });
 }
 
 /**

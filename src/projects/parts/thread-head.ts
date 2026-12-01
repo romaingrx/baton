@@ -1,17 +1,18 @@
 import { div, type Element } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
+import { isStepping, stepOpen } from "../host/thread-steps";
 import { canRename, openReview, renameThread } from "../host/overlays";
 import type { Drawer } from "../model/layout-tree";
 import { readHint, type Hint } from "../host/hints";
-import { leaveThread, readOpenThread, reportView, settleThread } from "../host/navigation";
+import { leaveThread, readOpenThread, reportView } from "../host/navigation";
 import { readPanel, toggleDrawer } from "../host/panel";
 import type { Named } from "../model/commands";
 import { leadPull } from "../model/pulls";
-import { threadMark } from "../view/rows";
+import { STEP_BUTTON, threadMark } from "../view/rows";
 import { readScene } from "../host/snapshot";
 import { joinParts } from "../../kit/text";
 import { threadSummary } from "../model/thread-summary";
-import { threadAt, type Thread } from "../model/threads";
+import { stepsOf, threadAt, type Step, type Thread } from "../model/threads";
 import {
   chromeIcon,
   fitted,
@@ -21,8 +22,8 @@ import {
   markBox,
   optional,
   readTheme,
-  resolveTip,
   REVIEW_ICON,
+  spinner,
   TEXT,
   toneLine,
   type Theme,
@@ -83,22 +84,39 @@ function workButtons(colors: Theme, thread: Thread, hint: Hint): Element[] {
   return [...(thread.checkout ? [review] : []), ...link];
 }
 
-function resolveButton(colors: Theme, thread: Thread, hint: Hint): Element {
-  return iconButton(colors, {
-    id: "resolve",
-    icon: chromeIcon("circle-check"),
-    tip: hint(resolveTip(thread.resolved), "resolve"),
-    active: thread.resolved,
-    onClick: () => settleThread(thread),
+/**
+ * The button of a step of the thread. Resume says so in a word: it is what
+ * the person does with a thread whose session ended. Resolve keeps the mark
+ * it has in a header, which is lit for a thread that is resolved.
+ */
+function stepButton(colors: Theme, thread: Thread, step: Step, tip: string): Element {
+  const { icon } = STEP_BUTTON[step];
+  const onClick = (): void => stepOpen(thread, step);
+  if (step === "resume") return labelButton(colors, { id: step, label: "Resume", tip, icon, raised: true, onClick });
+  if (step === "reopen") return iconButton(colors, { id: step, icon, tip, onClick });
+  return iconButton(colors, { id: step, icon: chromeIcon("circle-check"), tip, active: thread.resolved, onClick });
+}
+
+/**
+ * A button for each step the thread can take. The key of `resolve` takes the
+ * usual one, the first. While a step runs, a spinner stands in their place:
+ * a start takes seconds, and a second press would be a step of its own.
+ */
+function stepButtons(colors: Theme, thread: Thread, hint: Hint): Element[] {
+  if (isStepping(thread)) return [markBox(spinner(colors, 12))];
+  const steps = stepsOf(thread);
+  return steps.map((step) => {
+    const { tip } = STEP_BUTTON[step];
+    return stepButton(colors, thread, step, step === steps[0] ? hint(tip, "resolve") : tip);
   });
 }
 
-/** The buttons at the right end, in groups: the thread's work, its drawers, and resolve last. */
+/** The buttons at the right end, in groups: the thread's work, its drawers, and its steps last. */
 function controls(colors: Theme, thread: Thread, drawer: string | null, hint: Hint): Element {
   const groups = [
     workButtons(colors, thread, hint),
     drawerButtons(colors, drawer, hint),
-    [resolveButton(colors, thread, hint)],
+    stepButtons(colors, thread, hint),
   ];
   return h_flex()
     .flex_none()

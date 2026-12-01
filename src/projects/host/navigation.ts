@@ -1,5 +1,4 @@
 import { reportFailure } from "../../kit/notices";
-import { setResolved } from "./lifecycle";
 import {
   focusTerminal,
   readPanel,
@@ -12,14 +11,14 @@ import {
 } from "./panel";
 import { shownThread, type Drawer } from "../model/layout-tree";
 import { moveProject, type Project } from "../model/projects";
-import { settleSync, type Outcome } from "../../kit/result";
+import { DONE, settleSync, type Outcome } from "../../kit/result";
 import type { Scene } from "../model/scene";
 import { readScene } from "./snapshot";
 import { neighbor } from "../../kit/step";
 import { readViews, saveOrder, saveView } from "./store";
 import { steppedThread } from "../model/thread-order";
 import { openThreadOf, projectHome, projectThreads, threadAt, type Thread } from "../model/threads";
-import { rememberedThread } from "../model/views";
+import { awaitsResumed, keyboardLeft, rememberedThread, type PanelView } from "../model/views";
 import { nextWait, waits } from "../model/waits";
 
 /** Records what a project has open in the panel: a thread, or null for its list. */
@@ -39,14 +38,41 @@ function showInPanel(terminal: string, focus: boolean): void {
   );
 }
 
-/** Opens a thread where it shows. One that opens in the panel is what its project has open from then on. */
+/**
+ * Opens a thread where it shows. One that opens in the panel is what its
+ * project has open from then on. One whose terminal is finished shows
+ * nowhere: its row in the list resumes it.
+ */
 export function openThread(thread: Thread): void {
+  if (thread.opens === null) return;
   if (thread.opens === "pane") {
     reportView(focusTerminal(thread.key));
     return;
   }
   remember(thread.project, thread.key);
   showInPanel(thread.key, true);
+}
+
+/** What the panel shows now, for a thread that was resumed. */
+function panelView(): PanelView {
+  const { snapshot, projects, shown } = readScene();
+  const { active, thread } = readPanel();
+  const known = threadAt(snapshot, projects, thread) !== undefined;
+  return { active, thread, known, project: shown?.name ?? null };
+}
+
+/**
+ * Shows a thread that was resumed. Its session is in a new terminal, which
+ * the panel shows in place of the list, or of the terminal that ended, when
+ * the panel is still there. `typing` says that the keyboard was in the
+ * terminal that ended: it then goes to the new one, unless the person took
+ * it elsewhere meanwhile. It must not stay in a terminal that is gone.
+ */
+export function showResumed(thread: Thread, terminal: string, typing: boolean): Outcome {
+  if (!awaitsResumed(panelView(), thread)) return DONE;
+  remember(thread.project, terminal);
+  const focus = typing && keyboardLeft(readScene().snapshot.focused, thread.key);
+  return settleSync(() => showThreadInPanel(terminal, focus));
 }
 
 /** Goes back to the list of threads, and remembers that for the project on show. */
@@ -69,7 +95,7 @@ export function openProject(scene: Scene, project: Project): void {
   );
   if (home === null) {
     // Without a pane to focus, one of its sessions takes the panel and the keyboard: the list follows the keyboard.
-    const session = thread ?? project.members[0]?.address;
+    const session = thread ?? project.members.find((member) => member.live)?.address;
     if (session) showInPanel(session, true);
     return;
   }
@@ -147,16 +173,6 @@ export function leaveThread(): void {
 /** Shows the right panel, or hides it. */
 export function toggleRightPanel(): void {
   awayFromThread(() => reportView(togglePanel()));
-}
-
-/**
- * Puts a thread away, or brings it back. When the panel shows it, the panel
- * goes back to the list: the person is done with it for now. A thread in a
- * pane of its own leaves the panel as it is, with whatever it shows.
- */
-export function settleThread(thread: Thread): void {
-  setResolved(thread, !thread.resolved);
-  if (shownThread(readPanel()) === thread.key) leaveThread();
 }
 
 /**

@@ -1,7 +1,8 @@
 import { agents, focused, machines, panes, spaces, terminals } from "herdr";
 import type { Status } from "herdr";
+import { withEnded } from "../model/ended";
 import { buildScene, type Scene } from "../model/scene";
-import { readOrder, readPulls } from "./store";
+import { readEnded, readOrder, readPulls } from "./store";
 import { withReport } from "../model/status";
 import { parseTerminal, type Terminal } from "../model/terminal";
 import type { Snapshot } from "../model/snapshot";
@@ -23,12 +24,13 @@ function shownStatus(terminal: Terminal, listed: ReadonlyMap<string, Status>): T
 export function readSnapshot(): Snapshot {
   const listed = agents();
   const statuses = new Map(listed.map((agent) => [agent.address, agent.status]));
+  const now = Date.now();
   return {
     spaces: spaces(),
     panes: panes(),
     agents: listed,
-    terminals: terminals()
-      .map(parseTerminal)
+    terminals: withEnded(terminals(), readEnded())
+      .map((terminal) => parseTerminal(terminal, now))
       .filter(isPresent)
       .map((terminal) => shownStatus(terminal, statuses)),
     pulls: readPulls(),

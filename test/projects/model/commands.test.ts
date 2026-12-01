@@ -53,7 +53,7 @@ describe("the sheet of the layout's keys", () => {
     expect(thread?.rows.map((row) => row.title)).toEqual([
       "Review the open thread",
       "Open the pull request of the open thread in the browser",
-      "Resolve the open thread, or reopen it",
+      "Resolve the open thread, or resume it when its session ended",
       "Rename the open thread",
     ]);
     expect(layout?.rows.at(-1)).toEqual({
