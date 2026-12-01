@@ -288,13 +288,29 @@ the same thing.
 - "The open thread", for the commands of the layout that act on a thread, is
   the thread with the keyboard, else the one the panel shows (`openThreadOf`).
   They differ where a thread has a pane of its own. The thread's header over
-  the panel then names no key for those commands, and `projects.thread`,
-  Files and Changes stay with the panel's thread.
-- The keyboard goes to the orchestrator and to the panel's thread on Herdr's
-  keys for the pane on the left and on the right. Herdr's `pane.go` does not
-  reach the panel's thread, so the two commands take its place on those keys.
-  The cost: in a middle that is split, the two keys no longer move between
-  its panes. The keys for the pane above and below stay Herdr's.
+  the panel then names no key for those commands, and Files and Changes stay
+  with the panel's thread.
+- The keyboard moves between panes by side (`src/projects/model/pane-moves.ts`,
+  `host/pane-moves.ts`). Herdr's `pane.go` moves between the panes of the
+  middle and does not reach the thread in the right panel, so the commands
+  run it and add that thread as the pane to the right of them all.
+  - Herdr tells a mod nothing of where a pane is, and its move says `ok` also
+    when no pane is on that side. So the command reads the pane with the
+    keyboard before the move and a moment after it (`SETTLE`): the app
+    applies a command after the mod's step ends. A move to the right that
+    changed nothing goes on to the panel's thread.
+  - The same moves are on Vim's four keys with Control, as tmux with
+    vim-tmux-navigator has them, and with its rule: a program that has panes
+    of its own (Neovim, Vim, fzf, by Herdr's table of programs) gets the key,
+    pressed into its terminal with `hc keys`. These four are the only keys
+    without Command: a terminal loses them, as it does in tmux. `clear`
+    presses the one that clears the screen.
+  - Not done: Neovim does not hand a move at its own edge back to Herdr, as
+    it does to tmux. That would be a few lines in a person's Neovim
+    configuration that run `herdr-app do projects.left`.
+- A command that got another name keeps its earlier one (`EARLIER` in
+  `src/projects/model/commands.ts`): a person's keys.json may bind it, and
+  the installer never changes a key that is bound.
 
 Where a key applies is the difference between the two mods.
 

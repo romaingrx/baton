@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { clashes, keyGroups } from "@baton/kit/commands";
-import { COMMANDS, namedCommand, SCOPES, scopesAt, selectedPlace } from "@baton/projects/model/commands";
+import { COMMANDS, namedCommand, namesOf, SCOPES, scopesAt, selectedPlace } from "@baton/projects/model/commands";
 
 describe("the commands of the projects mod", () => {
   test("each has a name of its own, and no two share a key", () => {
@@ -12,14 +12,35 @@ describe("the commands of the projects mod", () => {
 
   test("each has a key, with Command in it or a function key: a terminal with the keyboard takes the others", () => {
     const forTerminal = /^((shift|alt)-)*cmd-.+$|^(shift-)?f\d+$/;
+    const others = COMMANDS.filter((command) => !command.id.startsWith("vim-"));
     expect(COMMANDS.filter((command) => command.keys.length === 0)).toEqual([]);
-    expect(COMMANDS.flatMap((command) => command.keys).filter((key) => !forTerminal.test(key))).toEqual([]);
+    expect(others.flatMap((command) => command.keys).filter((key) => !forTerminal.test(key))).toEqual([]);
+  });
+
+  test("the four moves as in tmux are the only ones that take a key from the terminal: Vim's four with Control", () => {
+    const vim = COMMANDS.filter((command) => command.id.startsWith("vim-"));
+    expect(vim.map((command) => [command.id, command.keys])).toEqual([
+      ["vim-left", ["ctrl-h"]],
+      ["vim-down", ["ctrl-j"]],
+      ["vim-up", ["ctrl-k"]],
+      ["vim-right", ["ctrl-l"]],
+    ]);
+    // The palette has the two moves by side; a move from the palette passes no key to Neovim.
+    expect(vim.every((command) => command.unlisted === true)).toBe(true);
   });
 
   test("a name that keys.json gives is read as a command, or as none", () => {
     expect(namedCommand("resolve")).toBe("resolve");
     expect(namedCommand("select-1")).toBeNull();
     expect(namedCommand("toString")).toBeNull();
+  });
+
+  test("a name that a command had before still runs the command that took its place", () => {
+    expect(namedCommand("orchestrator")).toBe("left");
+    expect(namedCommand("thread")).toBe("right");
+    expect(namesOf("left")).toEqual(["left", "orchestrator"]);
+    expect(namesOf("right")).toEqual(["right", "thread"]);
+    expect(namesOf("resolve")).toEqual(["resolve"]);
   });
 
   test("select-1 to select-9 name a place of the project list, counted from 0", () => {
@@ -61,7 +82,10 @@ describe("the sheet of the layout's keys", () => {
       through: true,
       title: "Show the project at that place of the list",
     });
+    const vim = layout?.rows.find((row) => row.title.startsWith("Keyboard to the pane on that side"));
+    expect([vim?.keys, vim?.through]).toEqual([["ctrl-h", "ctrl-l"], true]);
+    // Each family is one line: the nine select commands, and the four moves as in tmux.
     const lines = (layout?.rows.length ?? 0) + (thread?.rows.length ?? 0);
-    expect(lines).toBe(COMMANDS.filter((command) => !command.family).length + 1);
+    expect(lines).toBe(COMMANDS.filter((command) => !command.family).length + 2);
   });
 });

@@ -1,8 +1,8 @@
 import { keys } from "herdr";
 import { actionOf, titleOf } from "../../kit/commands";
-import { boundKey, withKey } from "../../kit/keys";
+import { boundKey, withKey, type Binding } from "../../kit/keys";
 import { MOD } from "../mod";
-import { KEY_SECTION, NAMED_COMMANDS, type Named } from "../model/commands";
+import { KEY_SECTION, NAMED_COMMANDS, namesOf, type Named } from "../model/commands";
 
 /**
  * Adds to what a button says it does the key of the command that does the
@@ -13,6 +13,19 @@ export type Hint = (tip: string | null, command: Named) => string;
 
 function isOnOpenThread(command: Named): boolean {
   return NAMED_COMMANDS.some((candidate) => candidate.id === command && candidate.scope === "thread");
+}
+
+/**
+ * The key that the person's keys.json binds to a command now, by the
+ * command's name or by a name it had before. None for a command without a
+ * key there.
+ */
+export function keyNow(bound: readonly Binding[], command: string): string | null {
+  for (const name of namesOf(command)) {
+    const key = boundKey(bound, actionOf(MOD, name), KEY_SECTION);
+    if (key !== null) return key;
+  }
+  return null;
 }
 
 /**
@@ -27,6 +40,6 @@ export function readHint(ofOpenThread = true): Hint {
   return (tip, command) => {
     const words = tip ?? titleOf(NAMED_COMMANDS, command);
     if (!ofOpenThread && isOnOpenThread(command)) return words;
-    return withKey(words, boundKey(bound, actionOf(MOD, command), KEY_SECTION));
+    return withKey(words, keyNow(bound, command));
   };
 }

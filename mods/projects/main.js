@@ -250,6 +250,10 @@ var SCOPES = [
 function scopesAt(threadOpen) {
   return threadOpen ? ["layout", "thread"] : ["layout"];
 }
+var VIM = {
+  unlisted: true,
+  family: "Keyboard to the pane on that side, as in tmux: Neovim and fzf get the key instead"
+};
 var NAMED = [
   { id: "new", title: "New project", words: "start orchestrator", keys: ["cmd-shift-n"], scope: "layout" },
   {
@@ -265,17 +269,28 @@ var NAMED = [
   { id: "prev-thread", title: "Previous thread", words: "open", keys: ["cmd-["], scope: "layout" },
   { id: "threads", title: "Thread list", words: "back all threads", keys: ["cmd-l"], scope: "layout" },
   {
-    id: "orchestrator",
-    title: "Keyboard to the orchestrator",
-    words: "focus middle",
+    id: "left",
+    title: "Keyboard to the pane on the left. From the thread in the right panel: to the orchestrator",
+    words: "focus middle orchestrator",
     keys: ["cmd-alt-left"],
     scope: "layout"
   },
   {
-    id: "thread",
-    title: "Keyboard to the thread in the right panel",
-    words: "focus panel",
+    id: "right",
+    title: "Keyboard to the pane on the right. From the last pane of the middle: to the thread in the right panel",
+    words: "focus panel thread",
     keys: ["cmd-alt-right"],
+    scope: "layout"
+  },
+  { id: "vim-left", title: "Pane on the left, as in tmux", keys: ["ctrl-h"], scope: "layout", ...VIM },
+  { id: "vim-down", title: "Pane below, as in tmux", keys: ["ctrl-j"], scope: "layout", ...VIM },
+  { id: "vim-up", title: "Pane above, as in tmux", keys: ["ctrl-k"], scope: "layout", ...VIM },
+  { id: "vim-right", title: "Pane on the right, as in tmux", keys: ["ctrl-l"], scope: "layout", ...VIM },
+  {
+    id: "clear",
+    title: "Clear the screen of the terminal",
+    words: "redraw",
+    keys: ["cmd-k"],
     scope: "layout"
   },
   { id: "rename-project", title: "Rename the project", keys: ["shift-f2"], scope: "layout" },
@@ -331,8 +346,16 @@ var SELECT = Array.from({ length: PLACES }, (_, index) => ({
 }));
 var NAMED_COMMANDS = NAMED;
 var COMMANDS = [...NAMED, ...SELECT];
+var EARLIER = new Map([
+  ["orchestrator", "left"],
+  ["thread", "right"]
+]);
 function namedCommand(name) {
-  return NAMED_COMMANDS.find((command) => command.id === name)?.id ?? null;
+  const id = EARLIER.get(name) ?? name;
+  return NAMED_COMMANDS.find((command) => command.id === id)?.id ?? null;
+}
+function namesOf(id) {
+  return [id, ...[...EARLIER].filter(([, now]) => now === id).map(([was]) => was)];
 }
 function selectedPlace(name) {
   const digit = SELECT_NAME.exec(name)?.[1];
@@ -1393,6 +1416,80 @@ function openReview2(thread) {
     openReview(request);
 }
 
+// src/projects/host/pane-moves.ts
+import { focused as focused2, panes as panes2 } from "herdr";
+
+// src/projects/model/pane-moves.ts
+var VIM_KEYS = {
+  left: "ctrl+h",
+  down: "ctrl+j",
+  up: "ctrl+k",
+  right: "ctrl+l"
+};
+var CLEAR_KEY = VIM_KEYS.right;
+var OWN_PANES = ["nvim", "vim", "fzf"];
+function hasOwnPanes(program) {
+  return program !== null && OWN_PANES.includes(program);
+}
+function moveFrom(direction, inPanelThread) {
+  if (!inPanelThread)
+    return "pane";
+  return direction === "left" ? "orchestrator" : "none";
+}
+function moveOn(direction, before, after, panelHasThread) {
+  return direction === "right" && before === after && panelHasThread ? "thread" : "none";
+}
+
+// src/projects/host/pane-moves.ts
+var SETTLE = 60;
+function focusedPane() {
+  return focused2()?.pane ?? null;
+}
+function focusedTerminal() {
+  return focused2()?.terminal ?? null;
+}
+function focusedProgram() {
+  const terminal = focusedTerminal();
+  return panes2().find((pane) => pane.terminal === terminal)?.program.key ?? null;
+}
+function go(move) {
+  if (move === "orchestrator")
+    focusOrchestrator();
+  else if (move === "thread")
+    focusPanelThread();
+}
+function movePane(direction, cx) {
+  const thread = shownThread(readPanel());
+  const start = moveFrom(direction, thread !== null && focusedTerminal() === thread);
+  if (start !== "pane") {
+    go(start);
+    return;
+  }
+  const before = focusedPane();
+  const moved = runCommand("pane.go", { direction });
+  reportView(moved);
+  if (!moved.ok)
+    return;
+  cx.timer.after(SETTLE, () => {
+    reportFailure("Could not move the keyboard", attemptSync(() => go(moveOn(direction, before, focusedPane(), thread !== null))));
+  });
+}
+function press(terminal, key) {
+  reportFailureOf("Could not pass the key to the terminal", () => core(["keys", terminal, key]));
+}
+function movePaneAsTmux(direction, cx) {
+  const terminal = focusedTerminal();
+  if (terminal !== null && hasOwnPanes(focusedProgram()))
+    press(terminal, VIM_KEYS[direction]);
+  else
+    movePane(direction, cx);
+}
+function clearTerminal() {
+  const terminal = focusedTerminal();
+  if (terminal !== null)
+    press(terminal, CLEAR_KEY);
+}
+
 // src/projects/host/ended-reader.ts
 async function listTerminals(labels) {
   const listed = await core(["ls", "--all", "--json", ...labels.flatMap((label) => ["--label", label])]);
@@ -1563,8 +1660,13 @@ var RUN = {
   "next-thread": () => stepThread(1),
   "prev-thread": () => stepThread(-1),
   threads: leaveThread,
-  orchestrator: focusOrchestrator,
-  thread: focusPanelThread,
+  left: (cx) => movePane("left", cx),
+  right: (cx) => movePane("right", cx),
+  "vim-left": (cx) => movePaneAsTmux("left", cx),
+  "vim-down": (cx) => movePaneAsTmux("down", cx),
+  "vim-up": (cx) => movePaneAsTmux("up", cx),
+  "vim-right": (cx) => movePaneAsTmux("right", cx),
+  clear: clearTerminal,
   review: onOpenThread(openReview2),
   "pull-request": onOpenThread(openPullRequest),
   resolve: onOpenThread(settleThread),
@@ -1745,13 +1847,21 @@ import { keys } from "herdr";
 function isOnOpenThread(command) {
   return NAMED_COMMANDS.some((candidate) => candidate.id === command && candidate.scope === "thread");
 }
+function keyNow(bound, command) {
+  for (const name of namesOf(command)) {
+    const key = boundKey(bound, actionOf(MOD, name), KEY_SECTION);
+    if (key !== null)
+      return key;
+  }
+  return null;
+}
 function readHint(ofOpenThread = true) {
   const bound = keys();
   return (tip, command) => {
     const words = tip ?? titleOf(NAMED_COMMANDS, command);
     if (!ofOpenThread && isOnOpenThread(command))
       return words;
-    return withKey(words, boundKey(bound, actionOf(MOD, command), KEY_SECTION));
+    return withKey(words, keyNow(bound, command));
   };
 }
 
@@ -1921,7 +2031,7 @@ function keySheet2(colors, id, groups) {
 var ALL_KEYS = "app.help";
 function keysNow(bound) {
   return (command) => {
-    const key = boundKey(bound, actionOf(MOD, command.id), KEY_SECTION);
+    const key = keyNow(bound, command.id);
     return key === null ? [] : [key];
   };
 }
