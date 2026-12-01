@@ -5,7 +5,7 @@ import { actionOf, keyGroups, type Command } from "../../kit/commands";
 import { boundKey, withKey, type Binding } from "../../kit/keys";
 import { readHint } from "../host/hints";
 import { readOpenThread } from "../host/navigation";
-import { keySheetClosed } from "../host/overlays";
+import { keySheetClosed, keySheetOpened } from "../host/overlays";
 import { MOD } from "../mod";
 import { COMMANDS, KEY_SECTION, SCOPES, scopesAt } from "../model/commands";
 import { keySheet } from "../../ui/key-list";
@@ -29,7 +29,9 @@ function keysNow(bound: readonly Binding[]): (command: Command) => readonly stri
  * keys of the person's keys.json, and lights the commands that apply now.
  */
 export class KeySheet implements Part {
-  constructor(private readonly overlay: string) {}
+  constructor(private readonly overlay: string) {
+    keySheetOpened(overlay);
+  }
 
   render(): Element {
     const colors = readTheme();
@@ -68,15 +70,17 @@ export class KeySheet implements Part {
       .text_color(colors.foreground)
       .child(head)
       .child(
+        // A press that goes no further: a drag of the list's scroll bar must not drag the window.
         div()
           .flex_1()
           .min_h(0)
+          .on_mouse_down("left", (_event, cx) => cx.stop_propagation())
           .child(keySheet(colors, "key-sheet-list", groups)),
       )
       .child(foot);
   }
 
   close(): void {
-    keySheetClosed();
+    keySheetClosed(this.overlay);
   }
 }

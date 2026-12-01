@@ -146,15 +146,20 @@ The keys follow what a person knows from other apps, where one has a key for
 the same thing.
 
 - In the layout: Files and the right panel as in VS Code, the sheet of keys
-  as in Slack, rename on F2, and Herdr's own keys for a tab, an agent and a
+  as in Slack, and Herdr's own keys to rename and for a tab, an agent and a
   space, for a project and a thread.
 - In the review: the keys of GitHub and Gerrit to move, to take lines, to
-  comment and to step through the files. Command with Enter sends the form
-  the person is in, as on GitHub: the comment in the comment box, the review
-  in the note on the branch. It is one key for two commands, each in its
-  scope, and on the diff it is no command: a second press after a comment is
-  kept must not send the review. A test refuses two commands with one key in
-  one state of the mod.
+  comment and to step through the files. `keep` and `send` have one key,
+  which sends the form the person is in, as on GitHub: the comment in the
+  comment box, the review in the note on the branch. Each has its scope, and
+  on the diff the key is no command: a second press after a comment is kept
+  must not send the review. A test refuses two commands with one key in one
+  state of the mod.
+- "The open thread", for the commands of the layout that act on a thread, is
+  the thread with the keyboard, else the one the panel shows (`openThreadOf`).
+  They differ where a thread has a pane of its own. The thread's header over
+  the panel then names no key for those commands, and `projects.thread`,
+  Files and Changes stay with the panel's thread.
 - Not followed: the usual key to move between panes is Herdr's `pane.go`,
   which does not reach the panel's thread. It keeps its keys for a split in
   the middle, and the two keyboard commands have keys of their own.

@@ -125,7 +125,7 @@ export function tableOf<Scope extends string>(
 export interface KeyRow {
   /** The keys to show. None for a command that no key is bound to. */
   readonly keys: readonly string[];
-  /** Set for a family: its two keys are the first and the last of a row of keys. */
+  /** Set for a family with more than one key: its two keys are the first and the last of a row of keys. */
   readonly through: boolean;
   readonly title: string;
 }
@@ -138,9 +138,18 @@ export interface KeyGroup {
   readonly rows: readonly KeyRow[];
 }
 
+/**
+ * The line of a family: the key of its first member that has one, and of its
+ * last one. A person may have a key for some of its members only.
+ */
 function familyRow(members: readonly (readonly string[])[], family: string): KeyRow {
-  const ends = [members[0]?.[0], members[members.length - 1]?.[0]].filter((key) => key !== undefined);
-  return { keys: ends, through: true, title: family };
+  const bound = members.flatMap((keys) => keys.slice(0, 1));
+  const [first] = bound;
+  const last = bound[bound.length - 1];
+  if (first === undefined || last === undefined) return { keys: [], through: false, title: family };
+  return bound.length > 1
+    ? { keys: [first, last], through: true, title: family }
+    : { keys: [first], through: false, title: family };
 }
 
 /** The lines of the commands of one scope: a family is one line, where its first command is. */

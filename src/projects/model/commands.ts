@@ -15,7 +15,7 @@ export const PALETTE_GROUP = "Projects";
 export type ProjectScope =
   /** While the layout shows. */
   | "layout"
-  /** While the right panel shows a thread: the command is on that thread. */
+  /** While a thread is open: the one with the keyboard, else the one the right panel shows. The command is on it. */
   | "thread";
 
 /** The scopes in the order the sheet of keys shows them, with what it calls each. */
@@ -24,7 +24,7 @@ export const SCOPES: readonly ScopeTitle<ProjectScope>[] = [
   { id: "thread", title: "On the open thread" },
 ];
 
-/** The scopes that apply now: those of the open thread only while the panel shows one. */
+/** The scopes that apply now: those of the open thread only while there is one. */
 export function scopesAt(threadOpen: boolean): ProjectScope[] {
   return threadOpen ? ["layout", "thread"] : ["layout"];
 }
@@ -58,30 +58,30 @@ const NAMED = [
     keys: ["cmd-shift-left"],
     scope: "layout",
   },
+  {
+    id: "thread",
+    title: "Keyboard to the thread in the right panel",
+    words: "focus panel",
+    keys: ["cmd-shift-right"],
+    scope: "layout",
+  },
   { id: "rename-project", title: "Rename the project", keys: ["shift-f2"], scope: "layout" },
   {
     id: "files",
-    title: "Files of the open thread, else of the project",
+    title: "Files, under the thread in the right panel, else in the panel's tab",
     words: "drawer panel explorer",
     keys: ["cmd-shift-e"],
     scope: "layout",
   },
   {
     id: "changes",
-    title: "Changes of the open thread, else of the project",
+    title: "Changes, under the thread in the right panel, else in the panel's tab",
     words: "drawer panel git",
     keys: ["cmd-shift-g"],
     scope: "layout",
   },
   { id: "panel", title: "Show or hide the right panel", words: "threads toggle", keys: ["cmd-alt-b"], scope: "layout" },
   { id: "keys", title: "Show these keys, or hide them", words: "shortcuts help", keys: ["cmd-/"], scope: "layout" },
-  {
-    id: "thread",
-    title: "Keyboard to the open thread",
-    words: "focus panel",
-    keys: ["cmd-shift-right"],
-    scope: "thread",
-  },
   {
     id: "review",
     title: "Review the open thread",

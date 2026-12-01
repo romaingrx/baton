@@ -147,9 +147,9 @@ sheet takes no keyboard: read a key, then press it. It shows the keys that your
 thread is open. Drag it where you want it: Herdr keeps the place.
 
 Where another app has a key for the same thing, the key is that one: Files and
-the right panel as in VS Code, the sheet of keys as in Slack, rename on F2, and
-the keys that Herdr has for a tab, an agent and a space, here for a project
-and a thread.
+the right panel as in VS Code, the sheet of keys as in Slack, and the keys
+that Herdr has to rename and for a tab, an agent and a space, here for a
+project and a thread.
 
 <!-- made:project-keys by `bun run generate` -->
 | Key | Where | Command | What it does |
@@ -162,12 +162,12 @@ and a thread.
 | `⌘[` | In the layout | `projects.prev-thread` | Previous thread |
 | `⌘L` | In the layout | `projects.threads` | Thread list |
 | `⇧⌘←` | In the layout | `projects.orchestrator` | Keyboard to the orchestrator |
+| `⇧⌘→` | In the layout | `projects.thread` | Keyboard to the thread in the right panel |
 | `⇧F2` | In the layout | `projects.rename-project` | Rename the project |
-| `⇧⌘E` | In the layout | `projects.files` | Files of the open thread, else of the project |
-| `⇧⌘G` | In the layout | `projects.changes` | Changes of the open thread, else of the project |
+| `⇧⌘E` | In the layout | `projects.files` | Files, under the thread in the right panel, else in the panel's tab |
+| `⇧⌘G` | In the layout | `projects.changes` | Changes, under the thread in the right panel, else in the panel's tab |
 | `⌥⌘B` | In the layout | `projects.panel` | Show or hide the right panel |
 | `⌘/` | In the layout | `projects.keys` | Show these keys, or hide them |
-| `⇧⌘→` | On the open thread | `projects.thread` | Keyboard to the open thread |
 | `⌘R` | On the open thread | `projects.review` | Review the open thread |
 | `⌘O` | On the open thread | `projects.pull-request` | Open the pull request of the open thread in the browser |
 | `⌘E` | On the open thread | `projects.resolve` | Resolve the open thread, or reopen it |
@@ -185,14 +185,19 @@ and a thread.
 
 - "The open thread" is the thread that has the keyboard, else the thread that
   the right panel shows. A command on it does nothing while the keyboard is in
-  the orchestrator and the panel shows a list.
+  the orchestrator and the panel shows a list. The two differ only in a
+  project without an orchestrator in the middle, where a thread has a pane of
+  its own: the keys then act on the thread you type in, and the buttons over
+  the panel's thread name no key.
+- `projects.thread` puts the keyboard in the thread that the right panel
+  shows, and Files and Changes open under that thread.
 - `projects.next-waiting` does nothing when no session waits.
 - `projects.next-thread` and `projects.prev-thread` step through the threads of
   the project on show in the order of the list, and over a resolved one. The
   keyboard goes to the thread.
-- `projects.threads`, `projects.resolve` and `projects.panel` take the open
-  thread off the screen. When that thread had the keyboard, the keyboard goes
-  to the orchestrator.
+- `projects.threads` and `projects.panel` take the panel's thread off the
+  screen, and so does `projects.resolve` when it resolves that thread. When
+  that thread had the keyboard, the keyboard goes to the orchestrator.
 - The copy of the mod in the sidebar runs the commands. Keep the sidebar on
   show.
 
@@ -216,7 +221,8 @@ Some of the keys take the place of a key of Herdr's `global` section while
 this layout shows. With Herdr's own keys these are the keys for a tab by its
 number, for the next and the previous agent, for the next and the previous
 space, and to rename the tab and the space: here each does the same for a
-project or a thread.
+project or a thread. The sheet of keys takes one of the two keys of Herdr's
+own list of keys; the sheet's last line names the other one.
 
 A tooltip of a button names the key that your `keys.json` binds to its command
 now.
@@ -231,10 +237,11 @@ Escape. In the comment box, Escape keeps what you typed and closes the box.
 sheet stays while you work, and lights the keys that apply at that point: on
 the diff, in a comment, or in the note on the branch.
 
-The keys are the ones of GitHub and Gerrit where they have one. Command with
-Enter sends the form you are in: the comment from the comment box, and the
-whole review from the note on the branch. On the diff it sends nothing, so a
-second press after a comment is kept sends no review.
+The keys are the ones of GitHub and Gerrit where they have one. `review.keep`
+and `review.send` have one key, which sends the form you are in: the comment
+from the comment box, and the whole review from the note on the branch, also
+while a comment is open. On the diff that key sends nothing, so a second
+press after a comment is kept sends no review.
 
 <!-- made:review-keys by `bun run generate` -->
 | Key | Where | Command | What it does |
@@ -245,7 +252,7 @@ second press after a comment is kept sends no review.
 | `⇧K` or `⇧↑` | On the diff | `review.more-above` | Take the line above too |
 | `]` | On the diff | `review.next-file` | Next file |
 | `[` | On the diff | `review.prev-file` | Previous file |
-| `↩` or `C` | On the diff | `review.comment` | Write a comment on the lines, or open the one that is there |
+| `↩` or `C` | On the diff | `review.comment` | Write a comment on the lines, or go back to the one that is open |
 | `}` | On the diff | `review.next-pull` | Next pull request of the stack |
 | `{` | On the diff | `review.prev-pull` | Previous pull request of the stack |
 | `/` | On the diff | `review.filter` | Filter the files |
@@ -257,7 +264,7 @@ second press after a comment is kept sends no review.
 | `⌘G` | In a comment | `review.reply` | Keep the answer as a reply on GitHub |
 | `⇧⌘⌫` | In a comment | `review.delete` | Delete the open comment |
 | `⌘↩` | In the note on the branch | `review.send` | Send the review to the thread |
-| `Esc` | Anywhere in the review | `review.back` | Close the comment and keep what is typed, else leave the field, else close the review |
+| `Esc` | Anywhere in the review | `review.back` | Close the comment and keep what is typed, else leave the field, else hide these keys, else close the review |
 <!-- /made:review-keys -->
 
 - `review.next-line` and `review.prev-line` move over the lines of the diff.

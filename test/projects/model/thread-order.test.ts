@@ -84,22 +84,11 @@ describe("the thread list", () => {
     expect(step("t4", 1)).toBe("t3");
   });
 
-  test("without an open thread, the step starts at the thread with the keyboard, else before the first one", () => {
+  test("without an open thread, the step starts before the first one, or after the last one for a step back", () => {
     expect(steppedThread(threads, null, 1)?.key).toBe("t3");
     expect(steppedThread(threads, null, -1)?.key).toBe("t1");
-    const typing = threads.map((thread) => ({ ...thread, active: thread.key === "t2" }));
-    expect(steppedThread(typing, null, 1)?.key).toBe("t1");
+    expect(steppedThread(threads, "gone", 1)?.key).toBe("t3");
     expect(steppedThread([], null, 1)).toBeUndefined();
-  });
-
-  test("the step starts at the thread with the keyboard, also when the panel shows another one", () => {
-    // A thread in a pane of its own takes the keyboard and leaves the panel on the thread it showed.
-    const typing = threads.map((thread) => ({ ...thread, active: thread.key === "t2" }));
-    expect(steppedThread(typing, "t3", 1)?.key).toBe("t1");
-    expect(steppedThread(typing, "t3", -1)?.key).toBe("t3");
-    // A thread that is put away has the keyboard: the step starts at the one the panel shows.
-    const away = threads.map((thread) => ({ ...thread, active: thread.key === "t4" }));
-    expect(steppedThread(away, "t3", 1)?.key).toBe("t2");
   });
 
   test("agents follow the list's order, the rest keep theirs after", () => {

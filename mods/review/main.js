@@ -123,8 +123,12 @@ function commandOn(commands, press, typing, scopes) {
   return commands.find(applies) ?? null;
 }
 function familyRow(members, family) {
-  const ends = [members[0]?.[0], members[members.length - 1]?.[0]].filter((key) => key !== undefined);
-  return { keys: ends, through: true, title: family };
+  const bound = members.flatMap((keys) => keys.slice(0, 1));
+  const [first] = bound;
+  const last = bound[bound.length - 1];
+  if (first === undefined || last === undefined)
+    return { keys: [], through: false, title: family };
+  return bound.length > 1 ? { keys: [first, last], through: true, title: family } : { keys: [first], through: false, title: family };
 }
 function rowsOf(commands, keysOf) {
   return commands.flatMap((command) => {
@@ -708,7 +712,7 @@ var LIST = [
   { id: "prev-file", title: "Previous file", keys: ["["], scope: "diff" },
   {
     id: "comment",
-    title: "Write a comment on the lines, or open the one that is there",
+    title: "Write a comment on the lines, or go back to the one that is open",
     keys: ["enter", "c"],
     scope: "diff"
   },
@@ -730,17 +734,17 @@ var LIST = [
   { id: "send", title: "Send the review to the thread", keys: ["cmd-enter"], scope: "note" },
   {
     id: "back",
-    title: "Close the comment and keep what is typed, else leave the field, else close the review",
+    title: "Close the comment and keep what is typed, else leave the field, else hide these keys, else close the review",
     keys: ["escape"],
     scope: "anywhere"
   }
 ];
 var COMMANDS = LIST;
 function scopesAt(where) {
-  if (where.commenting)
-    return ["comment", "anywhere"];
   if (where.typingIn === "note")
     return ["note", "anywhere"];
+  if (where.commenting)
+    return where.typingIn === null ? ["comment", "diff", "anywhere"] : ["comment", "anywhere"];
   return where.typingIn === null ? ["diff", "anywhere"] : ["anywhere"];
 }
 function commandNamed(name) {
@@ -1882,6 +1886,10 @@ class ReviewDialog {
       if (event.secondary)
         this.keepComment(submit);
     });
+    this.note.on("submit", (event, submit) => {
+      if (event.secondary)
+        this.send(submit);
+    });
     this.watch("comment", this.field);
     this.watch("note", this.note, () => this.keepNote());
     this.watch("filter", this.filter);
@@ -2283,8 +2291,9 @@ class ReviewDialog {
     return true;
   }
   commentOnPicked(cx) {
-    const rows = this.target ? [] : this.drawn?.rows ?? [];
-    const ends = this.cursor.ends(rows);
+    if (this.target)
+      return this.type("comment", this.field);
+    const ends = this.cursor.ends(this.drawn?.rows ?? []);
     if (!ends)
       return false;
     this.compose(ends.pivot, cx);

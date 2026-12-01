@@ -3,7 +3,7 @@ import { h_flex, v_flex } from "gpui-base";
 import { canRename, openReview, renameThread } from "../host/overlays";
 import type { Drawer } from "../model/layout-tree";
 import { readHint, type Hint } from "../host/hints";
-import { leaveThread, reportView, settleThread } from "../host/navigation";
+import { leaveThread, readOpenThread, reportView, settleThread } from "../host/navigation";
 import { readPanel, toggleDrawer } from "../host/panel";
 import type { Named } from "../model/commands";
 import { leadPull } from "../model/pulls";
@@ -135,9 +135,10 @@ export const threadHead: Part = {
   render(): Element {
     const colors = readTheme();
     const panel = readPanel();
-    const hint = readHint();
     const { snapshot, projects } = readScene();
     const thread = threadAt(snapshot, projects, panel.thread);
+    // The keys act on the open thread: that is another one while a thread in a pane of its own has the keyboard.
+    const hint = readHint(thread !== undefined && readOpenThread()?.key === thread.key);
     const name = h_flex()
       .flex_1()
       .min_w(0)

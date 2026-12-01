@@ -37,16 +37,20 @@ describe("the commands of the projects mod", () => {
 });
 
 describe("the sheet of the layout's keys", () => {
-  test("lights the commands on the open thread only while the panel shows one", () => {
+  test("lights the group of the open thread only when it is told that there is one", () => {
     const live = (threadOpen: boolean) => keyGroups(COMMANDS, SCOPES, scopesAt(threadOpen)).map((group) => group.live);
     expect(live(false)).toEqual([true, false]);
     expect(live(true)).toEqual([true, true]);
   });
 
-  test("has every command, and the nine select commands as one line", () => {
+  test("shows every command: each has a scope that the sheet has a group for", () => {
+    const shown: readonly string[] = SCOPES.map((scope) => scope.id);
+    expect(COMMANDS.filter((command) => !shown.includes(command.scope))).toEqual([]);
+  });
+
+  test("has the commands on the open thread in a group of their own, and the nine select commands as one line", () => {
     const [layout, thread] = keyGroups(COMMANDS, SCOPES, scopesAt(true));
     expect(thread?.rows.map((row) => row.title)).toEqual([
-      "Keyboard to the open thread",
       "Review the open thread",
       "Open the pull request of the open thread in the browser",
       "Resolve the open thread, or reopen it",

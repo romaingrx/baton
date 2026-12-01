@@ -21,6 +21,10 @@ const ON_DIFF: Where = { commenting: false, typingIn: null };
 const IN_COMMENT: Where = { commenting: true, typingIn: "comment" };
 const IN_NOTE: Where = { commenting: false, typingIn: "note" };
 const IN_FILTER: Where = { commenting: false, typingIn: "filter" };
+/** A comment is open, and the person went to the note. */
+const NOTE_OVER_COMMENT: Where = { commenting: true, typingIn: "note" };
+/** A comment is open, and the dialog itself has the keyboard: after a click beside the comment. */
+const BESIDE_COMMENT: Where = { commenting: true, typingIn: null };
 
 /** The command that a key runs in a state of the review. A field has the keyboard while the person types in it. */
 function pressed(where: Where, keystroke: string, typed: string | null = null): string | null {
@@ -50,12 +54,26 @@ describe("the commands of the review", () => {
 });
 
 describe("where a command of the review applies", () => {
-  test("an open comment comes first, then the note on the branch, then the diff", () => {
+  test("the note on the branch comes first, then an open comment, then the diff", () => {
     expect(scopesAt(ON_DIFF)).toEqual(["diff", "anywhere"]);
     expect(scopesAt(IN_COMMENT)).toEqual(["comment", "anywhere"]);
-    expect(scopesAt({ commenting: true, typingIn: "note" })).toEqual(["comment", "anywhere"]);
+    expect(scopesAt(NOTE_OVER_COMMENT)).toEqual(["note", "anywhere"]);
     expect(scopesAt(IN_NOTE)).toEqual(["note", "anywhere"]);
     expect(scopesAt(IN_FILTER)).toEqual(["anywhere"]);
+    expect(scopesAt({ commenting: true, typingIn: "filter" })).toEqual(["comment", "anywhere"]);
+  });
+
+  test("with a comment open and the keyboard on the dialog, the keys of the diff run too, and one goes back to the comment", () => {
+    expect(scopesAt(BESIDE_COMMENT)).toEqual(["comment", "diff", "anywhere"]);
+    expect(pressed(BESIDE_COMMENT, "enter")).toBe("comment");
+    expect(pressed(BESIDE_COMMENT, "shift-/", "?")).toBe("keys");
+    expect(pressed(BESIDE_COMMENT, "q", "q")).toBe("close");
+    expect(pressed(BESIDE_COMMENT, "cmd-enter")).toBe("keep");
+    expect(pressed(BESIDE_COMMENT, "escape")).toBe("back");
+  });
+
+  test("the note sends the review also while a comment is open", () => {
+    expect(pressed(NOTE_OVER_COMMENT, "cmd-enter")).toBe("send");
   });
 
   test("with the keyboard on the diff, a plain key runs its command", () => {

@@ -49,18 +49,24 @@
       "words": "focus middle"
     },
     {
+      "title": "Keyboard to the thread in the right panel",
+      "command": "projects.thread",
+      "group": "Projects",
+      "words": "focus panel"
+    },
+    {
       "title": "Rename the project",
       "command": "projects.rename-project",
       "group": "Projects"
     },
     {
-      "title": "Files of the open thread, else of the project",
+      "title": "Files, under the thread in the right panel, else in the panel's tab",
       "command": "projects.files",
       "group": "Projects",
       "words": "drawer panel explorer"
     },
     {
-      "title": "Changes of the open thread, else of the project",
+      "title": "Changes, under the thread in the right panel, else in the panel's tab",
       "command": "projects.changes",
       "group": "Projects",
       "words": "drawer panel git"
@@ -76,12 +82,6 @@
       "command": "projects.keys",
       "group": "Projects",
       "words": "shortcuts help"
-    },
-    {
-      "title": "Keyboard to the open thread",
-      "command": "projects.thread",
-      "group": "Projects",
-      "words": "focus panel"
     },
     {
       "title": "Review the open thread",

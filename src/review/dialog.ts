@@ -208,6 +208,10 @@ export class ReviewDialog implements Part {
     this.field.on("submit", (event, submit) => {
       if (event.secondary) this.keepComment(submit);
     });
+    // The same for `send` in the note: a second send finds the first one under way.
+    this.note.on("submit", (event, submit) => {
+      if (event.secondary) this.send(submit);
+    });
     this.watch("comment", this.field);
     this.watch("note", this.note, () => this.keepNote());
     this.watch("filter", this.filter);
@@ -733,10 +737,14 @@ export class ReviewDialog implements Part {
     return true;
   }
 
-  /** Opens the comment of the lines that the keyboard picked, as a click and a Shift-click on them do. */
+  /**
+   * Opens the comment of the lines that the keyboard picked, as a click and a
+   * Shift-click on them do. With a comment open already, the keyboard goes
+   * back to it.
+   */
   private commentOnPicked(cx: Context): boolean {
-    const rows = this.target ? [] : (this.drawn?.rows ?? []);
-    const ends = this.cursor.ends(rows);
+    if (this.target) return this.type("comment", this.field);
+    const ends = this.cursor.ends(this.drawn?.rows ?? []);
     if (!ends) return false;
     this.compose(ends.pivot, cx);
     if (ends.head.key !== ends.pivot.key) this.extend(this.rowsIn(ends.head.anchor.path), ends.head.anchor, cx);

@@ -156,7 +156,21 @@ describe("the commands for a sheet of keys", () => {
     expect(mine[0]?.rows[0]).toEqual({ keys: ["cmd-y"], through: false, title: "Next one" });
     expect(mine[0]?.rows[1]?.keys).toEqual([]);
     // A family of commands without a key has none to show either.
-    expect(mine[2]?.rows[2]).toEqual({ keys: [], through: true, title: "Show one" });
+    expect(mine[2]?.rows[2]).toEqual({ keys: [], through: false, title: "Show one" });
     expect(mine.every((group) => !group.live)).toBe(true);
+  });
+
+  test("show a family from the first of its commands that has a key to the last one that has", () => {
+    const family = (bound: readonly string[]) =>
+      keyGroups(COMMANDS, scopes, [], (command) => (bound.includes(command.id) ? command.keys : []))[2]?.rows[2];
+    expect(family(["select-2", "select-3"])).toEqual({ keys: ["cmd-2", "cmd-3"], through: true, title: "Show one" });
+    expect(family(["select-1", "select-2"])).toEqual({ keys: ["cmd-1", "cmd-2"], through: true, title: "Show one" });
+    // One key is no row of keys.
+    expect(family(["select-2"])).toEqual({ keys: ["cmd-2"], through: false, title: "Show one" });
+  });
+
+  test("leave out a command whose scope is not one of the sheet's: a test of each mod refuses such a command", () => {
+    const some = keyGroups(COMMANDS, scopes.slice(0, 1), ["list"]);
+    expect(some.flatMap((group) => group.rows).map((row) => row.title)).toEqual(["Next one", "Show a | b", "Pick it"]);
   });
 });

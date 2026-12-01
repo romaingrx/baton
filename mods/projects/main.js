@@ -161,8 +161,12 @@ function titleOf(commands, id) {
   return commands.find((command) => command.id === id)?.title ?? id;
 }
 function familyRow(members, family) {
-  const ends = [members[0]?.[0], members[members.length - 1]?.[0]].filter((key) => key !== undefined);
-  return { keys: ends, through: true, title: family };
+  const bound = members.flatMap((keys) => keys.slice(0, 1));
+  const [first] = bound;
+  const last = bound[bound.length - 1];
+  if (first === undefined || last === undefined)
+    return { keys: [], through: false, title: family };
+  return bound.length > 1 ? { keys: [first, last], through: true, title: family } : { keys: [first], through: false, title: family };
 }
 function rowsOf(commands, keysOf) {
   return commands.flatMap((command) => {
@@ -221,30 +225,30 @@ var NAMED = [
     keys: ["cmd-shift-left"],
     scope: "layout"
   },
+  {
+    id: "thread",
+    title: "Keyboard to the thread in the right panel",
+    words: "focus panel",
+    keys: ["cmd-shift-right"],
+    scope: "layout"
+  },
   { id: "rename-project", title: "Rename the project", keys: ["shift-f2"], scope: "layout" },
   {
     id: "files",
-    title: "Files of the open thread, else of the project",
+    title: "Files, under the thread in the right panel, else in the panel's tab",
     words: "drawer panel explorer",
     keys: ["cmd-shift-e"],
     scope: "layout"
   },
   {
     id: "changes",
-    title: "Changes of the open thread, else of the project",
+    title: "Changes, under the thread in the right panel, else in the panel's tab",
     words: "drawer panel git",
     keys: ["cmd-shift-g"],
     scope: "layout"
   },
   { id: "panel", title: "Show or hide the right panel", words: "threads toggle", keys: ["cmd-alt-b"], scope: "layout" },
   { id: "keys", title: "Show these keys, or hide them", words: "shortcuts help", keys: ["cmd-/"], scope: "layout" },
-  {
-    id: "thread",
-    title: "Keyboard to the open thread",
-    words: "focus panel",
-    keys: ["cmd-shift-right"],
-    scope: "thread"
-  },
   {
     id: "review",
     title: "Review the open thread",
@@ -908,8 +912,7 @@ function agentOrder(agents, shown) {
 }
 function steppedThread(threads, open, step) {
   const order = groupThreads(threads).flatMap((group) => group.threads).filter((thread) => !thread.resolved);
-  const typing = order.findIndex((thread) => thread.active);
-  const at = typing >= 0 ? typing : order.findIndex((thread) => thread.key === open);
+  const at = order.findIndex((thread) => thread.key === open);
   return neighbor(order, at < 0 ? null : at, step);
 }
 
@@ -1123,11 +1126,15 @@ function readOpenThread() {
   const { snapshot, projects } = readScene();
   return openThreadOf(snapshot, projects, shownThread(readPanel()));
 }
+function readPanelThread() {
+  const { snapshot, projects } = readScene();
+  return threadAt(snapshot, projects, shownThread(readPanel()));
+}
 function stepThread(step) {
   const { snapshot, shown } = readScene();
   if (!shown)
     return;
-  const next = steppedThread(projectThreads(snapshot, shown), shownThread(readPanel()), step);
+  const next = steppedThread(projectThreads(snapshot, shown), readOpenThread()?.key ?? null, step);
   if (next)
     openThread(next);
 }
@@ -1152,7 +1159,13 @@ function toggleRightPanel() {
 }
 function settleThread(thread) {
   setResolved(thread, !thread.resolved);
-  leaveThread();
+  if (shownThread(readPanel()) === thread.key)
+    leaveThread();
+}
+function focusPanelThread() {
+  const thread = readPanelThread();
+  if (thread)
+    openThread(thread);
 }
 var FILES = { drawer: "thread-files", tab: "files" };
 var CHANGES = { drawer: "thread-changes", tab: "changes" };
@@ -1260,8 +1273,12 @@ function toggleKeySheet() {
   }
   keySheet = openOverlay2({ mod: MOD, kind: "window", ...KEY_SHEET, props: { part: "keys" } });
 }
-function keySheetClosed() {
-  keySheet = null;
+function keySheetOpened(overlay) {
+  keySheet = overlay;
+}
+function keySheetClosed(overlay) {
+  if (keySheet === overlay)
+    keySheet = null;
 }
 function openReview2(thread) {
   const request = reviewOf(thread, kitScript("tell.sh"));
@@ -1296,7 +1313,7 @@ var RUN = {
   "prev-thread": () => stepThread(-1),
   threads: leaveThread,
   orchestrator: focusOrchestrator,
-  thread: onOpenThread(openThread),
+  thread: focusPanelThread,
   review: onOpenThread(openReview2),
   "pull-request": onOpenThread(openPullRequest),
   resolve: onOpenThread(settleThread),
@@ -1453,9 +1470,17 @@ import { closeOverlay as closeOverlay2, keys as keys2 } from "herdr";
 
 // src/projects/host/hints.ts
 import { keys } from "herdr";
-function readHint() {
+function isOnOpenThread(command) {
+  return NAMED_COMMANDS.some((candidate) => candidate.id === command && candidate.scope === "thread");
+}
+function readHint(ofOpenThread = true) {
   const bound = keys();
-  return (tip, command) => withKey(tip ?? titleOf(NAMED_COMMANDS, command), boundKey(bound, actionOf(MOD, command), KEY_SECTION));
+  return (tip, command) => {
+    const words = tip ?? titleOf(NAMED_COMMANDS, command);
+    if (!ofOpenThread && isOnOpenThread(command))
+      return words;
+    return withKey(words, boundKey(bound, actionOf(MOD, command), KEY_SECTION));
+  };
 }
 
 // src/ui/key-list.ts
@@ -1634,6 +1659,7 @@ class KeySheet {
   overlay;
   constructor(overlay) {
     this.overlay = overlay;
+    keySheetOpened(overlay);
   }
   render() {
     const colors = readTheme();
@@ -1646,10 +1672,10 @@ class KeySheet {
       onClick: () => closeOverlay2(this.overlay)
     }));
     const foot = div3().flex_none().px(14).py(9).border_t(1).border_color(colors.border).text_size(TEXT.detail).text_color(colors.muted).child(withKey("Every key of Herdr is in its own list", boundKey(bound, ALL_KEYS, KEY_SECTION)));
-    return v_flex2().id("key-sheet").size_full().bg(colors.popover).text_color(colors.foreground).child(head).child(div3().flex_1().min_h(0).child(keySheet2(colors, "key-sheet-list", groups))).child(foot);
+    return v_flex2().id("key-sheet").size_full().bg(colors.popover).text_color(colors.foreground).child(head).child(div3().flex_1().min_h(0).on_mouse_down("left", (_event, cx) => cx.stop_propagation()).child(keySheet2(colors, "key-sheet-list", groups))).child(foot);
   }
   close() {
-    keySheetClosed();
+    keySheetClosed(this.overlay);
   }
 }
 
@@ -2241,9 +2267,9 @@ var threadHead = {
   render() {
     const colors = readTheme();
     const panel = readPanel();
-    const hint = readHint();
     const { snapshot, projects } = readScene();
     const thread = threadAt(snapshot, projects, panel.thread);
+    const hint = readHint(thread !== undefined && readOpenThread()?.key === thread.key);
     const name = h_flex8().flex_1().min_w(0).child(thread ? title2(colors, thread, hint) : fitted("This thread has ended.", colors.dim));
     const first = h_flex8().h(BUTTON).gap(GAP).items_center().child(iconButton(colors, {
       id: "back",

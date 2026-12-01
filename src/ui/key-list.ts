@@ -4,7 +4,7 @@ import type { KeyGroup, KeyRow } from "../kit/commands";
 import { formatKey } from "../kit/keys";
 import { TEXT, type Theme } from "./ui";
 
-/** The width of the column of keys: room for two keys of a command. */
+/** The width of the column of keys: room for the two keys of a command, or the two ends of a family with "…". */
 const KEYS_WIDTH = 104;
 /** How faint the commands of a scope are while it does not apply. */
 const AWAY = 0.45;

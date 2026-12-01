@@ -14,9 +14,9 @@ import {
   CHANGES,
   FILES,
   focusOrchestrator,
+  focusPanelThread,
   leaveThread,
   openNextWait,
-  openThread,
   readOpenThread,
   selectProject,
   settleThread,
@@ -30,7 +30,7 @@ import { readScene } from "./snapshot";
 
 type Run = (cx: AsyncContext) => void;
 
-/** A command on the thread that the panel shows. Without one on show, it does nothing. */
+/** A command on the open thread: the one with the keyboard, else the one the panel shows. Without one, it does nothing. */
 function onOpenThread(act: (thread: Thread, cx: AsyncContext) => void): Run {
   return (cx) => {
     const thread = readOpenThread();
@@ -57,7 +57,7 @@ const RUN: Readonly<Record<Named, Run>> = {
   "prev-thread": () => stepThread(-1),
   threads: leaveThread,
   orchestrator: focusOrchestrator,
-  thread: onOpenThread(openThread),
+  thread: focusPanelThread,
   review: onOpenThread(openReview),
   "pull-request": onOpenThread(openPullRequest),
   resolve: onOpenThread(settleThread),

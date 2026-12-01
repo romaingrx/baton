@@ -43,9 +43,10 @@ export function openProjectMenu(project: string): void {
 
 /**
  * The overlay of the sheet of keys while it is open. The copy of the mod in
- * the sidebar opens the sheet and the sheet is another copy, so they share
- * this through the module: the sheet says here when it goes, by a key, by its
- * button or with its layout.
+ * the sidebar opens and hides the sheet and the sheet is another copy, so
+ * they share this through the module. The sheet says here that it is open,
+ * also one that a reload of the mod found open, and that it goes: by a key,
+ * by its button or with its layout.
  */
 let keySheet: string | null = null;
 
@@ -58,9 +59,8 @@ const KEY_SHEET = { key: "baton-keys", width: 360, height: 0.8, at: { x: 8, y: 4
 
 /**
  * Shows the sheet of the layout's keys, or hides it. It is a window: it
- * stays while the person works, takes no keyboard, and can be dragged. After
- * a reload of the mod this module starts again without the overlay's name:
- * the sheet has a key of its own, so a second one takes the place of the first.
+ * stays while the person works, takes no keyboard, and can be dragged. It has
+ * a key of its own, so a second one takes the place of the first.
  */
 export function toggleKeySheet(): void {
   if (keySheet !== null) {
@@ -71,9 +71,14 @@ export function toggleKeySheet(): void {
   keySheet = openOverlay({ mod: MOD, kind: "window", ...KEY_SHEET, props: { part: "keys" } });
 }
 
-/** Called by the sheet of keys when it goes. */
-export function keySheetClosed(): void {
-  keySheet = null;
+/** Called by the sheet of keys when it starts, with its overlay. */
+export function keySheetOpened(overlay: string): void {
+  keySheet = overlay;
+}
+
+/** Called by the sheet of keys when it goes. A sheet that another one replaced says so late: it is not the open one. */
+export function keySheetClosed(overlay: string): void {
+  if (keySheet === overlay) keySheet = null;
 }
 
 /** Opens the review of a thread's branch, in the review mod. A thread without a folder of its own has none. */

@@ -103,6 +103,12 @@ export function readOpenThread(): Thread | undefined {
   return openThreadOf(snapshot, projects, shownThread(readPanel()));
 }
 
+/** The thread that the right panel shows now, whoever has the keyboard. */
+export function readPanelThread(): Thread | undefined {
+  const { snapshot, projects } = readScene();
+  return threadAt(snapshot, projects, shownThread(readPanel()));
+}
+
 /**
  * Opens the thread after the open one in the list of the project on show, or
  * the one before it; around the ends. The keyboard goes to that thread.
@@ -110,7 +116,7 @@ export function readOpenThread(): Thread | undefined {
 export function stepThread(step: 1 | -1): void {
   const { snapshot, shown } = readScene();
   if (!shown) return;
-  const next = steppedThread(projectThreads(snapshot, shown), shownThread(readPanel()), step);
+  const next = steppedThread(projectThreads(snapshot, shown), readOpenThread()?.key ?? null, step);
   if (next) openThread(next);
 }
 
@@ -143,10 +149,24 @@ export function toggleRightPanel(): void {
   awayFromThread(() => reportView(togglePanel()));
 }
 
-/** Puts a thread away, or brings it back, and goes back to the list: the person is done with it for now. */
+/**
+ * Puts a thread away, or brings it back. When the panel shows it, the panel
+ * goes back to the list: the person is done with it for now. A thread in a
+ * pane of its own leaves the panel as it is, with whatever it shows.
+ */
 export function settleThread(thread: Thread): void {
   setResolved(thread, !thread.resolved);
-  leaveThread();
+  if (shownThread(readPanel()) === thread.key) leaveThread();
+}
+
+/**
+ * Puts the keyboard in the thread that the panel shows. It is the one way to
+ * that thread from the keyboard: Herdr's keys for the next pane do not reach
+ * the panel.
+ */
+export function focusPanelThread(): void {
+  const thread = readPanelThread();
+  if (thread) openThread(thread);
 }
 
 /** Files or Changes: the drawer under an open thread, and the tab of the panel. */
@@ -165,9 +185,10 @@ function showTab(tab: Panel): Outcome {
 }
 
 /**
- * Shows the Files or the Changes of what the panel is on: those of the open
- * thread in the drawer under it, else those of the project in the panel's
- * tab. A second time closes the drawer, or shows the threads again.
+ * Shows the Files or the Changes of what the panel is on: those of the thread
+ * it shows in the drawer under it, else the panel's own tab. A second time
+ * closes the drawer, or shows the threads again. Both are Herdr's panels, and
+ * show the folder of the terminal that has the keyboard.
  */
 export function toggleSide(side: Side): void {
   const panel = readPanel();

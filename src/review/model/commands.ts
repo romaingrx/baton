@@ -26,10 +26,11 @@ export const SCOPES: readonly ScopeTitle<ReviewScope>[] = [
 
 /**
  * A key without Command, Control or Option runs its command only while no
- * text field has the keyboard: in a field it writes. Command with Enter sends
- * the form the person is in, as it does on GitHub: the comment from the
- * comment, the review from the note on the branch. On the diff it sends
- * nothing, so a second press after a comment is kept sends no review.
+ * text field has the keyboard: in a field it writes. `keep` and `send` have
+ * one key, which sends the form the person is in, as it does on GitHub: the
+ * comment from the comment, the review from the note on the branch. On the
+ * diff that key is no command, so a second press after a comment is kept
+ * sends no review.
  */
 const LIST = [
   { id: "next-line", title: "Next line", keys: ["j", "down"], scope: "diff" },
@@ -45,7 +46,7 @@ const LIST = [
   { id: "prev-file", title: "Previous file", keys: ["["], scope: "diff" },
   {
     id: "comment",
-    title: "Write a comment on the lines, or open the one that is there",
+    title: "Write a comment on the lines, or go back to the one that is open",
     keys: ["enter", "c"],
     scope: "diff",
   },
@@ -67,7 +68,8 @@ const LIST = [
   { id: "send", title: "Send the review to the thread", keys: ["cmd-enter"], scope: "note" },
   {
     id: "back",
-    title: "Close the comment and keep what is typed, else leave the field, else close the review",
+    title:
+      "Close the comment and keep what is typed, else leave the field, else hide these keys, else close the review",
     keys: ["escape"],
     scope: "anywhere",
   },
@@ -88,10 +90,16 @@ export interface Where {
   readonly typingIn: Field | null;
 }
 
-/** The scopes that apply in a state of the review. An open comment comes first: it has the keyboard, or takes it back. */
+/**
+ * The scopes that apply in a state of the review. The note comes first: a
+ * person who types there sends from there, also with a comment open, which
+ * the send keeps. With a comment open and the keyboard on the dialog, as
+ * after a click beside the comment, the keys of the diff apply too: one of
+ * them goes back to the comment.
+ */
 export function scopesAt(where: Where): ReviewScope[] {
-  if (where.commenting) return ["comment", "anywhere"];
   if (where.typingIn === "note") return ["note", "anywhere"];
+  if (where.commenting) return where.typingIn === null ? ["comment", "diff", "anywhere"] : ["comment", "anywhere"];
   return where.typingIn === null ? ["diff", "anywhere"] : ["anywhere"];
 }
 
