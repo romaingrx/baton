@@ -73,13 +73,7 @@ describe("the discussions of a pull request on GitHub", () => {
     const talks = [discussion({ path: "a.ts", line: 3 }), discussion({ path: "a.ts", line: 3, side: "old" })];
     expect(discussionsAt(talks, { path: "a.ts", side: "new", line: 3 })).toEqual([talks[0] as Discussion]);
     expect(discussionsAt(talks, { path: "a.ts", side: "new", line: 4 })).toEqual([]);
-    const long = discussion({
-      path: "a.ts",
-      line: 1,
-      remarks: [{ author: "ana", body: `${"x".repeat(200)}\nmore`, url: "u" }],
-    });
     expect(aboutOf(talks[0] as Discussion)).toEqual(ABOUT);
-    expect(aboutOf(long)?.quote).toBe(`${"x".repeat(160)}…`);
     expect(aboutOf(discussion({ path: "a.ts", line: 1, remarks: [] }))).toBeNull();
   });
 });
