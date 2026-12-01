@@ -225,6 +225,24 @@ function stickyHead(colors: Theme, type: Type, file: DiffFile): Element {
     .child(cardHead(colors, type, file));
 }
 
+/**
+ * What the review says where the diff would be, while it has no file: that it
+ * reads, why a read failed, or that nothing changed. It is in the middle of
+ * the widest part of the review, where a person looks for the diff.
+ */
+export function emptyDiff(colors: Theme, text: string): Element {
+  return div()
+    .id("review-empty")
+    .size_full()
+    .flex()
+    .items_center()
+    .justify_center()
+    .p(24)
+    .text_size(12.8)
+    .text_color(colors.muted)
+    .child(text);
+}
+
 export interface DiffPane {
   readonly rows: readonly Row[];
   /** How high each row is, from `rowHeight`. */

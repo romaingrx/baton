@@ -11,6 +11,9 @@ export interface Type {
   readonly char: number;
 }
 
+/** The room between a box of the review (a field, a row of buttons) and the edge of its part: one number, so the boxes line up. */
+export const EDGE = 10;
+
 const NUMBER_DIGITS = 4;
 /** How wide the mark at the left edge of a line is. */
 export const MARK = 3;

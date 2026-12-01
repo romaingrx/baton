@@ -1604,9 +1604,11 @@ function heading(colors, props) {
   return optional(folding.child(div().flex_1()), props.action, (el, action) => el.child(iconButton(colors, action)));
 }
 function textButton(colors, button) {
-  const face = h_flex().id(button.id).h(32).px(14).items_center().rounded(8).border_1().border_color(button.primary ? colors.solid : colors.input).bg(button.primary ? colors.solid : colors.raised).text_color(button.primary ? colors.solid_foreground : colors.foreground).text_size(TEXT.label).font_medium().child(button.label);
+  const filled = button.primary === true && !button.disabled;
+  const words = button.disabled ? colors.dim : colors.foreground;
+  const face = h_flex().id(button.id).h(32).px(14).items_center().rounded(8).border_1().border_color(filled ? colors.solid : colors.input).bg(filled ? colors.solid : colors.raised).text_color(filled ? colors.solid_foreground : words).text_size(TEXT.label).font_medium().child(button.label);
   if (button.disabled)
-    return face.opacity(0.45);
+    return face;
   return face.cursor_pointer().hover((style) => style.opacity(0.88)).on_click((_event, cx) => button.onClick(cx));
 }
 function buttonRow(colors, buttons) {

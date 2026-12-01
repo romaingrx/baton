@@ -271,12 +271,16 @@ export interface TextButton {
   readonly id: string;
   readonly label: string;
   readonly primary?: boolean;
-  /** Set for a choice that cannot be taken now: it is drawn faint and takes no click. */
+  /** Set for a choice that cannot be taken now: it is drawn quiet and takes no click. */
   readonly disabled?: boolean;
   readonly onClick: Handler;
 }
 
 export function textButton(colors: Theme, button: TextButton): Element {
+  // A choice that cannot be taken has no fill of its own, also the main one: a faint fill is still the brightest
+  // box of its row, with words that are hard to read on it.
+  const filled = button.primary === true && !button.disabled;
+  const words = button.disabled ? colors.dim : colors.foreground;
   const face = h_flex()
     .id(button.id)
     .h(32)
@@ -284,13 +288,13 @@ export function textButton(colors: Theme, button: TextButton): Element {
     .items_center()
     .rounded(8)
     .border_1()
-    .border_color(button.primary ? colors.solid : colors.input)
-    .bg(button.primary ? colors.solid : colors.raised)
-    .text_color(button.primary ? colors.solid_foreground : colors.foreground)
+    .border_color(filled ? colors.solid : colors.input)
+    .bg(filled ? colors.solid : colors.raised)
+    .text_color(filled ? colors.solid_foreground : words)
     .text_size(TEXT.label)
     .font_medium()
     .child(button.label);
-  if (button.disabled) return face.opacity(0.45);
+  if (button.disabled) return face;
   return face
     .cursor_pointer()
     .hover((style) => style.opacity(0.88))

@@ -1248,6 +1248,11 @@ function filterFiles(files, typed) {
   const word = typed.trim().toLowerCase();
   return files.filter((entry) => entry.file.path.toLowerCase().includes(word));
 }
+function filterMiss(files, typed) {
+  if (files.length === 0 || filterFiles(files, typed).length > 0)
+    return null;
+  return `No file has "${typed.trim()}" in its path.`;
+}
 function inTreeOrder(files) {
   return fileTree(files, new Set).flatMap((row) => row.kind === "file" ? [row.entry] : []);
 }
@@ -1387,9 +1392,11 @@ function labelButton(colors, button) {
   return asButton(iconed.child(button.label), button.tip, button.onClick);
 }
 function textButton(colors, button) {
-  const face = h_flex().id(button.id).h(32).px(14).items_center().rounded(8).border_1().border_color(button.primary ? colors.solid : colors.input).bg(button.primary ? colors.solid : colors.raised).text_color(button.primary ? colors.solid_foreground : colors.foreground).text_size(TEXT.label).font_medium().child(button.label);
+  const filled = button.primary === true && !button.disabled;
+  const words = button.disabled ? colors.dim : colors.foreground;
+  const face = h_flex().id(button.id).h(32).px(14).items_center().rounded(8).border_1().border_color(filled ? colors.solid : colors.input).bg(filled ? colors.solid : colors.raised).text_color(filled ? colors.solid_foreground : words).text_size(TEXT.label).font_medium().child(button.label);
   if (button.disabled)
-    return face.opacity(0.45);
+    return face;
   return face.cursor_pointer().hover((style) => style.opacity(0.88)).on_click((_event, cx) => button.onClick(cx));
 }
 function buttonRow(colors, buttons) {
@@ -1399,9 +1406,43 @@ function optional(el, value, add) {
   return value === null || value === undefined ? el : add(el, value);
 }
 
+// src/review/view/metrics.ts
+var EDGE = 10;
+var NUMBER_DIGITS = 4;
+var MARK = 3;
+var COMMENT_GAP = 4;
+var COMMENT_PAD = { x: 10, y: 6 };
+var DIFF_END = 16;
+var FILE_GAP = 10;
+var FILE_HEAD = 32;
+function numbers(type) {
+  return Math.ceil((NUMBER_DIGITS + 1) * type.char);
+}
+function codeGap(type) {
+  return Math.ceil(2 * type.char);
+}
+function gutter(type) {
+  return MARK + numbers(type) + codeGap(type);
+}
+function commentColumns(width, type) {
+  const room = width - gutter(type) - 2 * COMMENT_PAD.x - DIFF_END;
+  return Math.max(24, Math.floor(room / type.char));
+}
+function cardWidth(columns, type) {
+  return Math.ceil(columns * type.char) + 2 * COMMENT_PAD.x;
+}
+function diffWidth(widest, type) {
+  return Math.ceil(widest * type.char) + gutter(type) + DIFF_END;
+}
+function rowHeight(row, type) {
+  if (row.kind === "file")
+    return FILE_GAP + FILE_HEAD;
+  return row.kind === "card" ? row.lines.length * type.row + 2 * (COMMENT_GAP + COMMENT_PAD.y) : type.row;
+}
+
 // src/review/view/composer.ts
 function composer(colors, props) {
-  return v_flex().id("review-composer").flex_none().p(10).gap(8).border_t(1).border_color(colors.border).bg(colors.chrome).child(h_flex2().gap(8).items_center().text_size(11.5).child(div2().flex_none().text_color(colors.muted).child(props.where)).child(div2().flex_1().min_w(0).truncate().font_family(props.type.family).text_color(colors.dim).child(props.code.trim()))).child(fieldFace(colors, Textarea.new(props.field).h(96).p(8))).child(buttonRow(colors, props.buttons));
+  return v_flex().id("review-composer").flex_none().p(EDGE).gap(8).border_t(1).border_color(colors.border).bg(colors.chrome).child(h_flex2().gap(8).items_center().text_size(11.5).child(div2().flex_none().text_color(colors.muted).child(props.where)).child(div2().flex_1().min_w(0).truncate().font_family(props.type.family).text_color(colors.dim).child(props.code.trim()))).child(fieldFace(colors, Textarea.new(props.field).h(96).p(8))).child(buttonRow(colors, props.buttons));
 }
 
 // src/review/view/diff.ts
@@ -1534,39 +1575,6 @@ function counts(colors, added, removed) {
   ];
 }
 
-// src/review/view/metrics.ts
-var NUMBER_DIGITS = 4;
-var MARK = 3;
-var COMMENT_GAP = 4;
-var COMMENT_PAD = { x: 10, y: 6 };
-var DIFF_END = 16;
-var FILE_GAP = 10;
-var FILE_HEAD = 32;
-function numbers(type) {
-  return Math.ceil((NUMBER_DIGITS + 1) * type.char);
-}
-function codeGap(type) {
-  return Math.ceil(2 * type.char);
-}
-function gutter(type) {
-  return MARK + numbers(type) + codeGap(type);
-}
-function commentColumns(width, type) {
-  const room = width - gutter(type) - 2 * COMMENT_PAD.x - DIFF_END;
-  return Math.max(24, Math.floor(room / type.char));
-}
-function cardWidth(columns, type) {
-  return Math.ceil(columns * type.char) + 2 * COMMENT_PAD.x;
-}
-function diffWidth(widest, type) {
-  return Math.ceil(widest * type.char) + gutter(type) + DIFF_END;
-}
-function rowHeight(row, type) {
-  if (row.kind === "file")
-    return FILE_GAP + FILE_HEAD;
-  return row.kind === "card" ? row.lines.length * type.row + 2 * (COMMENT_GAP + COMMENT_PAD.y) : type.row;
-}
-
 // src/review/view/type.ts
 import { settings } from "herdr";
 var FALLBACK_FONT = "JetBrains Mono";
@@ -1669,6 +1677,9 @@ function cardHead(colors, type, file) {
 function stickyHead(colors, type, file) {
   return div4().absolute().top(0).left(0).right(0).bg(colors.popover).child(cardHead(colors, type, file));
 }
+function emptyDiff(colors, text) {
+  return div4().id("review-empty").size_full().flex().items_center().justify_center().p(24).text_size(12.8).text_color(colors.muted).child(text);
+}
 function diffPane(colors, props) {
   const { rows, type } = props;
   const draw = (row) => {
@@ -1688,7 +1699,7 @@ function diffPane(colors, props) {
 import { div as div5 } from "gpui-kit";
 import { h_flex as h_flex4, Input } from "gpui-base";
 function reviewFoot(colors, props) {
-  const bar = h_flex4().flex_none().p(10).gap(10).items_center().border_t(1).border_color(colors.border).child(fieldFace(colors, Input.new(props.note).flex_1().min_w(0).h(32).px(10)));
+  const bar = h_flex4().flex_none().p(EDGE).gap(10).items_center().border_t(1).border_color(colors.border).child(fieldFace(colors, Input.new(props.note).flex_1().min_w(0).h(32).px(10)));
   return optional(bar, props.error, (el, error) => el.child(div5().max_w(520).text_size(11.5).text_color(colors.blocked).child(error))).child(textButton(colors, props.send));
 }
 
@@ -1752,9 +1763,10 @@ function fileRow(colors, row, open, onOpen) {
 }
 function fileList(colors, props) {
   const draw = (row) => row.kind === "folder" ? folderRow(colors, row, (cx) => props.onFold(row.path, cx)) : fileRow(colors, row, row.entry.file.path === props.open, (cx) => props.onOpen(row.entry.file.path, cx));
-  const filter = Input2.new(props.filter).h(26).flex_none().mx(6).mt(6).px(8).rounded(6).border_1().border_color(colors.border).text_size(12).text_color(colors.foreground);
-  const tree = v_flex3().id("review-files").flex_1().min_h(0).p(6).overflow_y_scrollbar().children(props.rows.map(draw)).when(props.rows.length === 0, (el) => el.child(div7().p(8).text_size(12).text_color(colors.muted).child(props.empty)));
-  return v_flex3().w(300).h_full().flex_none().border_r(1).border_color(colors.border).text_size(12).child(filter).child(tree);
+  const filter = h_flex6().flex_none().px(EDGE).pt(EDGE).child(fieldFace(colors, Input2.new(props.filter).flex_1().min_w(0).h(28).px(8)));
+  const tree = v_flex3().id("review-files").flex_1().min_h(0).px(EDGE).py(6).overflow_y_scrollbar().children(props.rows.map(draw));
+  const list = optional(tree, props.empty, (el, empty) => el.child(div7().px(8).py(6).text_color(colors.muted).child(empty)));
+  return v_flex3().w(300).h_full().flex_none().border_r(1).border_color(colors.border).text_size(12).child(filter).child(list);
 }
 
 // src/ui/dialog.ts
@@ -1936,7 +1948,7 @@ class ReviewDialog {
       filter: this.filter,
       onFold: (path, cx) => this.fold(path, cx),
       open,
-      empty: emptyText2(this.reading),
+      empty: filterMiss(files, this.filter.value()),
       onOpen: (path, cx) => this.show(drawn, path, cx)
     });
   }
@@ -1976,7 +1988,7 @@ class ReviewDialog {
   diffSide(colors, type, drawn, shown) {
     const side = v_flex6().flex_1().min_w(0).h_full();
     if (drawn.rows.length === 0)
-      return side;
+      return side.child(emptyDiff(colors, emptyText2(this.reading)));
     const { target } = this;
     const picked = target ? spanRows(this.rowsIn(target.anchor.path), target.anchor).map((row) => row.key) : this.cursor.picked(drawn.rows);
     const pane = side.child(diffPane(colors, {

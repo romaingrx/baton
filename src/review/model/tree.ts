@@ -74,6 +74,16 @@ export function filterFiles(files: readonly ReviewFile[], typed: string): Review
 }
 
 /**
+ * What the tree says when the filter leaves no file of a review that has
+ * some. A review without a file says why beside the tree, where the diff
+ * would be, so the tree then says nothing.
+ */
+export function filterMiss(files: readonly ReviewFile[], typed: string): string | null {
+  if (files.length === 0 || filterFiles(files, typed).length > 0) return null;
+  return `No file has "${typed.trim()}" in its path.`;
+}
+
+/**
  * The files in the order the tree lists them from the top, whatever is folded.
  * The diff shows them in this order, so that the tree and the diff read alike.
  */

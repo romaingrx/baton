@@ -152,7 +152,7 @@ export function lastRead(kept: ReadonlyMap<string, Contents>, layer: Layer | nul
   return kept.get(layerKey(layer)) ?? NOTHING_READ;
 }
 
-/** What the file list says while it has no file. Before the first diff, it says why the read failed. */
+/** What the review says while it has no file, where the diff would be. Before the first diff, it says why the read failed. */
 export function emptyText(state: ReadState): string {
   const { diff } = contentsOf(state);
   const why = readFailure(state);

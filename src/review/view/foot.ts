@@ -1,6 +1,7 @@
 import { div, type Element } from "gpui-kit";
 import { h_flex, Input, type InputState } from "gpui-base";
 import { fieldFace, optional, textButton, type TextButton, type Theme } from "../../ui/ui";
+import { EDGE } from "./metrics";
 
 export interface ReviewFoot {
   readonly note: InputState;
@@ -13,7 +14,7 @@ export interface ReviewFoot {
 export function reviewFoot(colors: Theme, props: ReviewFoot): Element {
   const bar = h_flex()
     .flex_none()
-    .p(10)
+    .p(EDGE)
     .gap(10)
     .items_center()
     .border_t(1)

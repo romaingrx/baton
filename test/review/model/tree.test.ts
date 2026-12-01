@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ReviewFile } from "@baton/review/model/rows";
-import { fileTree, filterFiles, inTreeOrder } from "@baton/review/model/tree";
+import { fileTree, filterFiles, filterMiss, inTreeOrder } from "@baton/review/model/tree";
 import { MODIFIED, only } from "../../fixtures/review";
 
 describe("the tree of a review's files", () => {
@@ -41,6 +41,15 @@ describe("the tree of a review's files", () => {
     expect(paths("MODS")).toEqual(["config/app/mods/a.ts", "config/app/mods/src/b.ts"]);
     expect(paths("  ")).toHaveLength(files.length);
     expect(paths("nope")).toEqual([]);
+  });
+
+  test("says so when the filter leaves no file, and nothing when the review has no file at all", () => {
+    expect(filterMiss(files, " nope ")).toBe('No file has "nope" in its path.');
+    expect(filterMiss(files, "MODS")).toBeNull();
+    expect(filterMiss(files, "")).toBeNull();
+    // A review without a file says why where the diff would be.
+    expect(filterMiss([], "")).toBeNull();
+    expect(filterMiss([], "nope")).toBeNull();
   });
 
   test("shows nothing under a folded folder", () => {
