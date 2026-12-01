@@ -3,6 +3,5 @@
   "compilerOptions": {
     "types": ["bun"]
   },
-  "include": ["src/**/*.test.ts"],
-  "exclude": []
+  "include": ["test", "types/gpui-kit.d.ts"]
 }

@@ -10,9 +10,9 @@
     "noEmit": true,
     "skipLibCheck": true,
     "paths": {
-      "herdr": ["./types/herdr.d.ts"]
+      "herdr": ["./types/herdr.d.ts"],
+      "@baton/*": ["./src/*"]
     }
   },
-  "include": ["src", "types/gpui-kit.d.ts"],
-  "exclude": ["src/**/*.test.ts"]
+  "include": ["src", "types/gpui-kit.d.ts"]
 }

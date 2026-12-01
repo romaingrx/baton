@@ -1,0 +1,321 @@
+import { describe, expect, test } from "bun:test";
+import { projectEntry } from "@baton/projects/model/entries";
+import { placeOf } from "@baton/kit/github";
+import { reviewOf } from "@baton/projects/model/review-of";
+import { afterAnswer, ASK_AGAIN_AFTER, isDue, pullAnswer, pullAsks } from "@baton/projects/model/pull-asks";
+import {
+  leadPull,
+  MAX_DECLARED,
+  openPulls,
+  orderStack,
+  parseDeclared,
+  parsePull,
+  parsePulls,
+  refKey,
+  refsOf,
+  stackLabel,
+  stackOf,
+  stageLabel,
+  type Pull,
+} from "@baton/projects/model/pulls";
+import { fail, ok } from "@baton/kit/result";
+import { groupOf } from "@baton/projects/model/status";
+import { parseTerminal } from "@baton/projects/model/terminal";
+import { groupThreads } from "@baton/projects/model/thread-order";
+import { projectThreads } from "@baton/projects/model/threads";
+import { terminal, pull, tab, pane, space, snapshot, groupsOf, only } from "../../fixtures/projects";
+
+describe("a thread's pull request", () => {
+  const view = (fields: Record<string, unknown>) =>
+    parsePull({
+      number: 7,
+      url: "https://example.test/pull/7",
+      title: "Fix it",
+      baseRefName: "main",
+      headRefName: "fix-it",
+      ...fields,
+    });
+
+  test("is read from gh, and says where it stands for the person", () => {
+    expect(view({ state: "OPEN", isDraft: true })?.stage).toBe("draft");
+    expect(view({ state: "OPEN", isDraft: false, reviewDecision: "" })?.stage).toBe("review");
+    expect(view({ state: "OPEN", reviewDecision: "CHANGES_REQUESTED" })?.stage).toBe("changes");
+    expect(view({ state: "OPEN", reviewDecision: "APPROVED" })?.stage).toBe("landing");
+    expect(view({ state: "OPEN", reviewDecision: "", autoMergeRequest: { mergeMethod: "SQUASH" } })?.stage).toBe(
+      "landing",
+    );
+    const auto = { state: "OPEN", autoMergeRequest: { mergeMethod: "SQUASH" } };
+    expect(view({ ...auto, reviewDecision: "CHANGES_REQUESTED" })?.stage).toBe("changes");
+    expect(view({ ...auto, reviewDecision: "REVIEW_REQUIRED" })?.stage).toBe("review");
+    expect(view({ state: "MERGED", reviewDecision: "APPROVED" })?.stage).toBe("merged");
+    expect(view({ state: "CLOSED" })?.stage).toBe("closed");
+    expect(view({ state: "OPEN" })).toMatchObject({ base: "main", head: "fix-it" });
+    expect(view({ state: "OPEN" })?.title).toBe("Fix it");
+    expect(view({ state: "OPEN", headRefName: "" })).toBeNull();
+    expect(view({ state: "OPEN", title: "" })).toBeNull();
+    expect(stageLabel("changes")).toBe("changes requested");
+    expect(parsePull({ url: "https://example.test/pull/7" })).toBeNull();
+  });
+
+  test("is stored and read back; one without its branches, or anything else, is dropped", () => {
+    const stored = {
+      number: 7,
+      url: "https://example.test/pull/7",
+      title: "Fix it",
+      stage: "landing" as const,
+      base: "main",
+      head: "fix-it",
+    };
+    const old = { number: 8, url: "https://example.test/pull/8", title: "Old", stage: "review", base: "main" };
+    expect(parsePulls({ t1: stored, t2: "oops", t3: { number: "7" }, t4: old })).toEqual({ t1: stored });
+    expect(parsePulls({ t1: { ...stored, stage: "soon", state: "MERGED" } }).t1?.stage).toBe("merged");
+    expect(parsePulls(null)).toEqual({});
+  });
+
+  test("is the one gh printed; a read that fails keeps what was known, unless gh says there is none", () => {
+    const known = pull(7, "review");
+    const printed = JSON.stringify({ ...known, stage: undefined, state: "MERGED" });
+    const kept = (printed: Parameters<typeof pullAnswer>[0], before: typeof known | null) =>
+      afterAnswer(pullAnswer(printed), before);
+    expect(kept(ok(printed), known)?.stage).toBe("merged");
+    expect(kept(ok("<html>"), known)).toBe(known);
+    expect(kept(ok('{"number": "7"}'), known)).toBe(known);
+    expect(kept(fail("the machine is away"), known)).toBe(known);
+    expect(kept(fail("the machine is away"), null)).toBeNull();
+    expect(pullAnswer(fail("the machine is away")).kind).toBe("unknown");
+    expect(pullAnswer(fail('no pull requests found for branch "b7"')).kind).toBe("none");
+    expect(kept(fail("GraphQL: Could not resolve to a PullRequest with the number of 7."), known)).toBeNull();
+  });
+
+  test("is asked for again only when it can have changed", () => {
+    const branch = { key: "t3", args: [], cwd: "/work", on: null, branch: "fix", since: 5 };
+    const link = "https://example.test/o/r/pull/7";
+    const declared = { key: link, args: [link], cwd: null, on: null, branch: null, since: 5 };
+    expect(isDue(declared, pull(7, "review"), undefined, 3)).toBe(true);
+    expect(isDue(declared, pull(7, "merged"), undefined, 3)).toBe(false);
+    expect(isDue(branch, pull(7, "merged"), undefined, 3)).toBe(true);
+    const miss = { round: 2, branch: "fix", since: 5 };
+    expect(isDue(branch, null, miss, 3)).toBe(false);
+    expect(isDue(branch, null, { ...miss, branch: "main" }, 3)).toBe(true);
+    expect(isDue(branch, null, { ...miss, since: 4 }, 3)).toBe(true);
+    expect(isDue(branch, null, miss, 2 + ASK_AGAIN_AFTER)).toBe(true);
+  });
+
+  test("moves a thread that rests to Ready for review or Landing; an agent at work says more", () => {
+    expect(groupOf("idle", false, "review")).toBe("review");
+    expect(groupOf("done", false, "landing")).toBe("landing");
+    expect(groupOf("working", false, "review")).toBe("working");
+    expect(groupOf("blocked", false, "landing")).toBe("waiting");
+    expect(groupOf("done", false, "draft")).toBe("finished");
+    expect(groupOf("idle", true, "review")).toBe("resolved");
+  });
+
+  test("shows on the thread and in its project's row", () => {
+    const lead = terminal({ address: "t1", project: "p", role: "orchestrator" });
+    const thread = terminal({ address: "t2", project: "p", heading: "Fix it", status: "idle" });
+    const project = only([lead, thread]);
+    const pulls = { t2: pull(7, "review") };
+    const scene = snapshot({
+      spaces: [space({ id: "s1" }, [tab({ id: "a" }), tab({ id: "b" })])],
+      panes: [
+        pane({ pane: "p1", tab: "a", terminal: "t1" }),
+        pane({ pane: "p2", tab: "b", terminal: "t2", cwd: "/work/fix", branch: "fix-it" }),
+      ],
+      pulls,
+    });
+    const [row] = projectThreads(scene, project);
+    expect(row).toMatchObject({
+      checkout: { folder: "/work/fix", branch: "fix-it" },
+      refs: [{ kind: "branch", terminal: "t2" }],
+      pulls: [pulls.t2],
+    });
+    expect(groupThreads(row ? [row] : []).map((group) => group.id)).toEqual(["review"]);
+    expect(
+      projectEntry(project, { selected: false, offline: false, groups: groupsOf(project, scene) }).detail.yours,
+    ).toBe("1 to review");
+  });
+
+  test("is not read for sessions that share a folder: the branch there belongs to none of them", () => {
+    const members = [terminal({ address: "t1", project: "p" }), terminal({ address: "t2", project: "p" })];
+    const project = only(members);
+    const scene = snapshot({
+      terminals: members,
+      panes: [
+        pane({ pane: "p1", tab: "a", terminal: "t1", cwd: "/work", branch: "main" }),
+        pane({ pane: "p2", tab: "b", terminal: "t2", cwd: "/work", branch: "main" }),
+      ],
+    });
+    expect(projectThreads(scene, project).map((thread) => thread.checkout)).toEqual([null, null]);
+  });
+
+  test("is read for a session whose folder holds only a plain shell, or the same path on another machine", () => {
+    const members = [terminal({ address: "t1", project: "p" }), terminal({ address: "box/t2", project: "p" })];
+    const scene = snapshot({
+      terminals: members,
+      panes: [
+        pane({ pane: "p1", tab: "a", terminal: "t1", cwd: "/work", branch: "fix" }),
+        pane({ pane: "p2", tab: "b", terminal: "box/t2", cwd: "/work", branch: "fix" }),
+        pane({ pane: "p3", tab: "c", terminal: "t9", cwd: "/work", branch: "fix" }),
+      ],
+    });
+    const checkouts = projectThreads(scene, only(members)).map((thread) => thread.checkout?.folder);
+    expect(checkouts).toEqual(["/work", "/work"]);
+  });
+});
+
+describe("the pull requests a thread declares", () => {
+  const url = (number: number) => `https://example.test/o/r/pull/${number}`;
+
+  test("make the layers of its review, which opens on the one that most calls for the person", () => {
+    const member = terminal({ address: "box/t1", project: "p", heading: "Fix it", declared: [url(1), url(2), url(3)] });
+    const known = {
+      [url(1)]: pull(1, "merged"),
+      [url(2)]: pull(2, "landing", "b1"),
+      [url(3)]: pull(3, "review", "b2"),
+    };
+    const seat = pane({ pane: "p1", tab: "a", terminal: "box/t1", cwd: "/work", branch: "b3" });
+    const [thread] = projectThreads(snapshot({ terminals: [member], panes: [seat], pulls: known }), only([member]));
+    if (!thread) throw new Error("no thread");
+    const request = reviewOf(thread, "/kit/tell.sh");
+    expect(request).toMatchObject({
+      title: "Fix it",
+      place: { folder: "/work", machine: "box" },
+      branch: "b3",
+      opens: 3,
+      sendTo: { terminal: "box/t1", command: ["/kit/tell.sh", "box/t1"] },
+    });
+    expect(request?.layers.map((layer) => [layer.number, layer.state])).toEqual([
+      [2, "landing"],
+      [3, "in review"],
+    ]);
+    expect(reviewOf({ ...thread, checkout: null }, "/kit/tell.sh")).toBeNull();
+  });
+
+  test("are read from its label: URLs of pull requests, each once, a few at most", () => {
+    expect(parseDeclared(`${url(2)} ${url(1)}`)).toEqual([url(2), url(1)]);
+    expect(parseDeclared(`${url(1)}  oops http://example.test/o/r/pull/3 ${url(1)}/files ${url(1)}`)).toEqual([url(1)]);
+    expect(parseDeclared(undefined)).toEqual([]);
+    expect(parseDeclared(7)).toEqual([]);
+    const many = Array.from({ length: MAX_DECLARED + 2 }, (_, index) => url(index + 1));
+    expect(parseDeclared(many.join(" "))).toEqual(many.slice(0, MAX_DECLARED));
+    expect(parseTerminal({ address: "t1", state: "live", labels: { pulls: url(4) } })?.declared).toEqual([url(4)]);
+  });
+
+  test("say where they are on their host", () => {
+    expect(placeOf(url(12))).toEqual({ host: "example.test", owner: "o", name: "r", number: 12 });
+    expect(placeOf("https://example.test/pull/12")).toBeNull();
+  });
+
+  test("win over the branch of its folder, which is asked for a thread that declared none", () => {
+    expect(refsOf("t7", [url(1), url(2)])).toEqual([
+      { kind: "declared", url: url(1) },
+      { kind: "declared", url: url(2) },
+    ]);
+    expect(refsOf("t7", [])).toEqual([{ kind: "branch", terminal: "t7" }]);
+    expect(refsOf("t7", [url(1)]).map(refKey)).toEqual([url(1)]);
+    expect(refsOf("box/t7", []).map(refKey)).toEqual(["box/t7"]);
+  });
+
+  test("are found in what was read, by their URL or by the thread's address", () => {
+    const known = { [url(2)]: pull(2, "review", "b1"), [url(1)]: pull(1, "merged"), t7: pull(9, "draft") };
+    expect(stackOf(refsOf("t7", [url(2), url(3), url(1)]), known).map((entry) => entry.number)).toEqual([1, 2]);
+    expect(stackOf(refsOf("t7", []), known).map((entry) => entry.number)).toEqual([9]);
+    expect(stackOf(refsOf("t8", []), known)).toEqual([]);
+  });
+
+  test("show on a thread though its folder is shared", () => {
+    const members = [
+      terminal({ address: "t1", project: "p", declared: [url(2), url(1)] }),
+      terminal({ address: "t2", project: "p" }),
+    ];
+    const scene = snapshot({
+      terminals: members,
+      panes: [
+        pane({ pane: "p1", tab: "a", terminal: "t1", cwd: "/work", branch: "main" }),
+        pane({ pane: "p2", tab: "b", terminal: "t2", cwd: "/work", branch: "main" }),
+      ],
+      pulls: { [url(1)]: pull(1, "landing"), [url(2)]: pull(2, "review", "b1"), t2: pull(5, "review") },
+    });
+    const [first, second] = projectThreads(scene, only(members));
+    expect(first).toMatchObject({ checkout: null, pulls: [{ number: 1 }, { number: 2 }] });
+    expect(second).toMatchObject({ checkout: null, pulls: [{ number: 5 }] });
+  });
+
+  test("are asked for once each, on the thread's machine; a branch is asked for in a folder of its own", () => {
+    const members = [
+      terminal({ address: "box/t1", project: "p", declared: [url(1), url(2)] }),
+      terminal({ address: "t2", project: "p", declared: [url(2)] }),
+      terminal({ address: "t3", project: "p" }),
+      terminal({ address: "t4", project: "p" }),
+    ];
+    const scene = snapshot({
+      terminals: members,
+      panes: [
+        pane({ pane: "p1", tab: "a", terminal: "box/t1", cwd: "/work", branch: "b2" }),
+        pane({ pane: "p3", tab: "c", terminal: "t3", cwd: "/work/three", branch: "fix" }),
+      ],
+    });
+    expect(pullAsks(projectThreads(scene, only(members)))).toEqual([
+      { key: url(1), args: [url(1)], cwd: null, on: "box", branch: null, since: null },
+      { key: url(2), args: [url(2)], cwd: null, on: null, branch: null, since: null },
+      { key: "t3", args: [], cwd: "/work/three", on: null, branch: "fix", since: null },
+    ]);
+  });
+});
+
+describe("a stack of pull requests", () => {
+  const numbers = (stack: readonly Pull[]) => stack.map((entry) => entry.number);
+
+  test("goes from the lowest one up, by the branch each one merges into", () => {
+    expect(numbers(orderStack([pull(3, "draft", "b2"), pull(1, "review"), pull(2, "review", "b1")]))).toEqual([
+      1, 2, 3,
+    ]);
+    expect(numbers(orderStack([pull(5, "review"), pull(4, "review")]))).toEqual([4, 5]);
+    expect(numbers(orderStack([pull(9, "review", "b7"), pull(8, "review"), pull(7, "merged")]))).toEqual([7, 8, 9]);
+    expect(numbers(orderStack([pull(2, "review", "b1"), pull(1, "review", "b2")]))).toEqual([1, 2]);
+    expect(orderStack([])).toEqual([]);
+  });
+
+  test("stands where the pull request that most calls for the person stands", () => {
+    const lead = (...stack: Pull[]) => leadPull(stack)?.number ?? null;
+    expect(lead(pull(1, "landing"), pull(2, "review", "b1"), pull(3, "draft", "b2"))).toBe(2);
+    expect(lead(pull(1, "merged"), pull(2, "landing"))).toBe(2);
+    expect(lead(pull(1, "landing"), pull(2, "draft", "b1"))).toBe(2);
+    expect(lead(pull(1, "merged"), pull(2, "merged"))).toBe(1);
+    expect(lead(pull(1, "review"), pull(2, "review", "b1"))).toBe(1);
+    expect(lead(pull(1, "changes"), pull(2, "review", "b1"))).toBe(2);
+    expect(lead()).toBeNull();
+  });
+
+  test("puts a thread that rests under Ready for review when any of it is ready", () => {
+    const urls = [pull(1, "landing").url, pull(2, "review").url];
+    const scene = (status: "idle" | "working") => {
+      const members = [terminal({ address: "t2", project: "p", status, declared: urls })];
+      return projectThreads(
+        snapshot({
+          terminals: members,
+          pulls: { [urls[0] ?? ""]: pull(1, "landing"), [urls[1] ?? ""]: pull(2, "review", "b1") },
+        }),
+        only(members),
+      );
+    };
+    expect(scene("idle").map((thread) => thread.group)).toEqual(["review"]);
+    expect(scene("working").map((thread) => thread.group)).toEqual(["working"]);
+  });
+
+  test("leaves out the ones that can no longer change", () => {
+    const stack = [pull(1, "merged"), pull(2, "closed"), pull(3, "landing"), pull(4, "draft", "b3")];
+    expect(numbers(openPulls(stack))).toEqual([3, 4]);
+  });
+
+  test("is told in a few words; neighbours at one stage share them", () => {
+    expect(stackLabel([pull(7, "review")])).toBe("#7 in review");
+    expect(stackLabel([pull(1, "merged"), pull(2, "review"), pull(3, "review", "b2")])).toBe(
+      "#1 merged, #2 #3 in review",
+    );
+    expect(stackLabel([pull(1, "review"), pull(2, "draft", "b1"), pull(3, "review", "b2")])).toBe(
+      "#1 in review, #2 draft, #3 in review",
+    );
+    expect(stackLabel([])).toBeNull();
+  });
+});
