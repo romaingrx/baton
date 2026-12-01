@@ -252,7 +252,7 @@ function scopesAt(threadOpen) {
 }
 var VIM = {
   unlisted: true,
-  family: "Keyboard to the pane on that side, as in tmux: Neovim and fzf get the key instead"
+  family: "Keyboard to the pane on that side, on Vim's keys: Neovim and fzf get their own key instead"
 };
 var NAMED = [
   { id: "new", title: "New project", words: "start orchestrator", keys: ["cmd-shift-n"], scope: "layout" },
@@ -282,17 +282,10 @@ var NAMED = [
     keys: ["cmd-alt-right"],
     scope: "layout"
   },
-  { id: "vim-left", title: "Pane on the left, as in tmux", keys: ["ctrl-h"], scope: "layout", ...VIM },
-  { id: "vim-down", title: "Pane below, as in tmux", keys: ["ctrl-j"], scope: "layout", ...VIM },
-  { id: "vim-up", title: "Pane above, as in tmux", keys: ["ctrl-k"], scope: "layout", ...VIM },
-  { id: "vim-right", title: "Pane on the right, as in tmux", keys: ["ctrl-l"], scope: "layout", ...VIM },
-  {
-    id: "clear",
-    title: "Clear the screen of the terminal",
-    words: "redraw",
-    keys: ["cmd-k"],
-    scope: "layout"
-  },
+  { id: "vim-left", title: "Pane on the left, on Vim's key", keys: ["cmd-alt-h"], scope: "layout", ...VIM },
+  { id: "vim-down", title: "Pane below, on Vim's key", keys: ["cmd-alt-j"], scope: "layout", ...VIM },
+  { id: "vim-up", title: "Pane above, on Vim's key", keys: ["cmd-alt-k"], scope: "layout", ...VIM },
+  { id: "vim-right", title: "Pane on the right, on Vim's key", keys: ["cmd-alt-l"], scope: "layout", ...VIM },
   { id: "rename-project", title: "Rename the project", keys: ["shift-f2"], scope: "layout" },
   {
     id: "files",
@@ -1426,7 +1419,6 @@ var VIM_KEYS = {
   up: "ctrl+k",
   right: "ctrl+l"
 };
-var CLEAR_KEY = VIM_KEYS.right;
 var OWN_PANES = ["nvim", "vim", "fzf"];
 function hasOwnPanes(program) {
   return program !== null && OWN_PANES.includes(program);
@@ -1483,11 +1475,6 @@ function movePaneAsTmux(direction, cx) {
     press(terminal, VIM_KEYS[direction]);
   else
     movePane(direction, cx);
-}
-function clearTerminal() {
-  const terminal = focusedTerminal();
-  if (terminal !== null)
-    press(terminal, CLEAR_KEY);
 }
 
 // src/projects/host/ended-reader.ts
@@ -1666,7 +1653,6 @@ var RUN = {
   "vim-down": (cx) => movePaneAsTmux("down", cx),
   "vim-up": (cx) => movePaneAsTmux("up", cx),
   "vim-right": (cx) => movePaneAsTmux("right", cx),
-  clear: clearTerminal,
   review: onOpenThread(openReview2),
   "pull-request": onOpenThread(openPullRequest),
   resolve: onOpenThread(settleThread),

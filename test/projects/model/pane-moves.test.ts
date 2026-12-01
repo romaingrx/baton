@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { CLEAR_KEY, hasOwnPanes, moveFrom, moveOn, VIM_KEYS } from "@baton/projects/model/pane-moves";
+import { hasOwnPanes, moveFrom, moveOn, VIM_KEYS } from "@baton/projects/model/pane-moves";
 
 describe("a move of the keyboard between the panes of the layout", () => {
   test("starts in the middle with the pane that Herdr picks on that side", () => {
@@ -30,18 +30,14 @@ describe("a move of the keyboard between the panes of the layout", () => {
   });
 });
 
-describe("Vim's keys for a move", () => {
-  test("are Control with h, j, k and l, as the core spells a key", () => {
+describe("the keys of a program with panes of its own", () => {
+  test("are Control with h, j, k and l, as the core spells a key, whatever keys the layout moves on", () => {
     expect(VIM_KEYS).toEqual({ left: "ctrl+h", down: "ctrl+j", up: "ctrl+k", right: "ctrl+l" });
   });
 
-  test("go to a program that has panes of its own, as tmux gives them to Neovim and fzf", () => {
+  test("go to Neovim, Vim and fzf, as tmux gives them theirs, and to no other program", () => {
     expect(["nvim", "vim", "fzf"].map(hasOwnPanes)).toEqual([true, true, true]);
     expect(["claude", "shell", "program", "lazygit"].map(hasOwnPanes)).toEqual([false, false, false, false]);
     expect(hasOwnPanes(null)).toBe(false);
-  });
-
-  test("take the key that clears a terminal's screen, which a command of its own presses", () => {
-    expect(CLEAR_KEY).toBe(VIM_KEYS.right);
   });
 });

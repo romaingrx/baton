@@ -30,6 +30,16 @@ export function scopesAt(threadOpen: boolean): ProjectScope[] {
 }
 
 /**
+ * What the four moves on Vim's keys share. The palette leaves them out: it
+ * has the two moves by side, and a move from the palette passes no key to
+ * Neovim. A list of keys shows the four as one line.
+ */
+const VIM = {
+  unlisted: true,
+  family: "Keyboard to the pane on that side, on Vim's keys: Neovim and fzf get their own key instead",
+} as const;
+
+/**
  * The commands with a name of their own. A key has Command in it, or is a
  * function key: a terminal has the keyboard most of the time, and takes every
  * other key. Where another app has a key for the same thing, the key is that
@@ -39,20 +49,11 @@ export function scopesAt(threadOpen: boolean): ProjectScope[] {
  *
  * The keyboard moves between panes on Herdr's keys for the pane on the left
  * and on the right, which here also reach the thread in the right panel, and
- * on Vim's four keys with Control, as tmux with vim-tmux-navigator has them.
- * Those four are the only keys without Command: a terminal loses them, as it
- * does in tmux, and `clear` gives back the one that a shell misses most.
+ * on Vim's four letters with the same two keys held: one rule for a move,
+ * whatever names its side. tmux has those letters on Control; here that
+ * would take four keys from every terminal, and the hand that presses the
+ * letter would also hold Control on some keyboards.
  */
-/**
- * What the four moves on Vim's keys share. The palette leaves them out: it
- * has the two moves by side, and a move from the palette passes no key to
- * Neovim. A list of keys shows the four as one line.
- */
-const VIM = {
-  unlisted: true,
-  family: "Keyboard to the pane on that side, as in tmux: Neovim and fzf get the key instead",
-} as const;
-
 const NAMED = [
   { id: "new", title: "New project", words: "start orchestrator", keys: ["cmd-shift-n"], scope: "layout" },
   {
@@ -81,17 +82,10 @@ const NAMED = [
     keys: ["cmd-alt-right"],
     scope: "layout",
   },
-  { id: "vim-left", title: "Pane on the left, as in tmux", keys: ["ctrl-h"], scope: "layout", ...VIM },
-  { id: "vim-down", title: "Pane below, as in tmux", keys: ["ctrl-j"], scope: "layout", ...VIM },
-  { id: "vim-up", title: "Pane above, as in tmux", keys: ["ctrl-k"], scope: "layout", ...VIM },
-  { id: "vim-right", title: "Pane on the right, as in tmux", keys: ["ctrl-l"], scope: "layout", ...VIM },
-  {
-    id: "clear",
-    title: "Clear the screen of the terminal",
-    words: "redraw",
-    keys: ["cmd-k"],
-    scope: "layout",
-  },
+  { id: "vim-left", title: "Pane on the left, on Vim's key", keys: ["cmd-alt-h"], scope: "layout", ...VIM },
+  { id: "vim-down", title: "Pane below, on Vim's key", keys: ["cmd-alt-j"], scope: "layout", ...VIM },
+  { id: "vim-up", title: "Pane above, on Vim's key", keys: ["cmd-alt-k"], scope: "layout", ...VIM },
+  { id: "vim-right", title: "Pane on the right, on Vim's key", keys: ["cmd-alt-l"], scope: "layout", ...VIM },
   { id: "rename-project", title: "Rename the project", keys: ["shift-f2"], scope: "layout" },
   {
     id: "files",

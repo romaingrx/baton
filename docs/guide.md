@@ -211,11 +211,10 @@ project and a thread.
 | `⌘L` | In the layout | `projects.threads` | Thread list |
 | `⌥⌘←` | In the layout | `projects.left` | Keyboard to the pane on the left. From the thread in the right panel: to the orchestrator |
 | `⌥⌘→` | In the layout | `projects.right` | Keyboard to the pane on the right. From the last pane of the middle: to the thread in the right panel |
-| `⌃H` | In the layout | `projects.vim-left` | Pane on the left, as in tmux |
-| `⌃J` | In the layout | `projects.vim-down` | Pane below, as in tmux |
-| `⌃K` | In the layout | `projects.vim-up` | Pane above, as in tmux |
-| `⌃L` | In the layout | `projects.vim-right` | Pane on the right, as in tmux |
-| `⌘K` | In the layout | `projects.clear` | Clear the screen of the terminal |
+| `⌥⌘H` | In the layout | `projects.vim-left` | Pane on the left, on Vim's key |
+| `⌥⌘J` | In the layout | `projects.vim-down` | Pane below, on Vim's key |
+| `⌥⌘K` | In the layout | `projects.vim-up` | Pane above, on Vim's key |
+| `⌥⌘L` | In the layout | `projects.vim-right` | Pane on the right, on Vim's key |
 | `⇧F2` | In the layout | `projects.rename-project` | Rename the project |
 | `⇧⌘E` | In the layout | `projects.files` | Files, under the thread in the right panel, else in the panel's tab |
 | `⇧⌘G` | In the layout | `projects.changes` | Changes, under the thread in the right panel, else in the panel's tab |
@@ -247,13 +246,16 @@ project and a thread.
   side. The thread in the right panel counts as the pane to the right of the
   middle: a move to the right from the last pane of the middle goes to it,
   and a move to the left from it goes to the orchestrator.
-- The four `projects.vim-…` commands do the same moves on Vim's keys with
-  Control, as tmux with vim-tmux-navigator does. Neovim, Vim and fzf get the
-  key instead, and move inside themselves; to leave one of them, use the
-  moves by side. A shell or an agent in a terminal of this layout no longer
-  gets those four keys: Control with H (delete back), with J (a new line),
-  with K (cut to the end of the line) and with L (clear the screen).
-  `projects.clear` clears the screen instead.
+- The four `projects.vim-…` commands do the same moves on Vim's letters, with
+  the same two keys held as for the moves on the arrows. They take no key
+  from a shell or an agent. Neovim, Vim and fzf get their own key for that
+  side instead (Control with the letter, as with tmux), and move inside
+  themselves; to leave one of them, use the moves on the arrows.
+- tmux has Vim's letters on Control. To have that here, bind the four
+  `projects.vim-…` commands to those keys in your `keys.json`: a shell or an
+  agent in a terminal of this layout then no longer gets Control with H
+  (delete back), with J (a new line), with K (cut to the end of the line) and
+  with L (clear the screen).
 - `projects.next-waiting` does nothing when no session waits.
 - `projects.next-thread` and `projects.prev-thread` step through the threads of
   the project on show in the order of the list, and over a resolved one and

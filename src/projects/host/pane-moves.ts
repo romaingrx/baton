@@ -7,7 +7,7 @@ import { core, runCommand } from "../../kit/host";
 import { reportFailure, reportFailureOf } from "../../kit/notices";
 import { attemptSync } from "../../kit/result";
 import { shownThread } from "../model/layout-tree";
-import { CLEAR_KEY, hasOwnPanes, moveFrom, moveOn, VIM_KEYS, type Direction, type Move } from "../model/pane-moves";
+import { hasOwnPanes, moveFrom, moveOn, VIM_KEYS, type Direction, type Move } from "../model/pane-moves";
 import { focusOrchestrator, focusPanelThread, reportView } from "./navigation";
 import { readPanel } from "./panel";
 
@@ -70,17 +70,11 @@ function press(terminal: string, key: string): void {
 
 /**
  * Moves the keyboard as tmux does on Vim's keys: a program with panes of its
- * own, such as Neovim, gets the key and moves inside itself; any other
- * terminal gives the keyboard to the pane on that side.
+ * own, such as Neovim, gets its own key for that side and moves inside
+ * itself; any other terminal gives the keyboard to the pane on that side.
  */
 export function movePaneAsTmux(direction: Direction, cx: AsyncContext): void {
   const terminal = focusedTerminal();
   if (terminal !== null && hasOwnPanes(focusedProgram())) press(terminal, VIM_KEYS[direction]);
   else movePane(direction, cx);
-}
-
-/** Clears the screen of the terminal with the keyboard: the key for it is one that the moves took. */
-export function clearTerminal(): void {
-  const terminal = focusedTerminal();
-  if (terminal !== null) press(terminal, CLEAR_KEY);
 }

@@ -5,9 +5,10 @@
 export type Direction = "left" | "down" | "up" | "right";
 
 /**
- * The key of each direction in Vim's way, as the core presses it into a
- * terminal: the keys that tmux with vim-tmux-navigator moves between panes
- * with.
+ * The key that a program with panes of its own moves to each side with, as
+ * the core presses it into a terminal: Control with Vim's letter, the keys of
+ * vim-tmux-navigator. They are that program's keys, whatever keys the layout
+ * has for its own moves.
  */
 export const VIM_KEYS: Readonly<Record<Direction, string>> = {
   left: "ctrl+h",
@@ -17,15 +18,8 @@ export const VIM_KEYS: Readonly<Record<Direction, string>> = {
 };
 
 /**
- * The key that clears the screen of a terminal. The move to the right takes
- * it from the terminal, so a command of its own presses it, as `prefix l`
- * does in tmux.
- */
-export const CLEAR_KEY = VIM_KEYS.right;
-
-/**
  * The programs that move between panes of their own with those keys, by their
- * key in Herdr's table of programs. They get the key, as tmux gives it to
+ * key in Herdr's table of programs. They get their key, as tmux gives it to
  * them: a move inside Neovim is not a move out of it.
  */
 const OWN_PANES: readonly string[] = ["nvim", "vim", "fzf"];

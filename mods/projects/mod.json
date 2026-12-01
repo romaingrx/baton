@@ -55,12 +55,6 @@
       "words": "focus panel thread"
     },
     {
-      "title": "Clear the screen of the terminal",
-      "command": "projects.clear",
-      "group": "Projects",
-      "words": "redraw"
-    },
-    {
       "title": "Rename the project",
       "command": "projects.rename-project",
       "group": "Projects"
