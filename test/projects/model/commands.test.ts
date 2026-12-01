@@ -12,18 +12,19 @@ describe("the commands of the projects mod", () => {
 
   test("each has a key, with Command in it or a function key: a terminal with the keyboard takes the others", () => {
     const forTerminal = /^((shift|alt)-)*cmd-.+$|^(shift-)?f\d+$/;
-    const others = COMMANDS.filter((command) => !command.id.startsWith("vim-"));
     expect(COMMANDS.filter((command) => command.keys.length === 0)).toEqual([]);
-    expect(others.flatMap((command) => command.keys).filter((key) => !forTerminal.test(key))).toEqual([]);
+    expect(COMMANDS.flatMap((command) => command.keys).filter((key) => !forTerminal.test(key))).toEqual([]);
   });
 
-  test("the four moves as in tmux are the only ones that take a key from the terminal: Vim's four with Control", () => {
+  test("the moves on Vim's letters hold the same two keys as the moves on the arrows", () => {
+    const keyOf = (id: string) => COMMANDS.find((command) => command.id === id)?.keys;
+    expect([keyOf("left"), keyOf("right")]).toEqual([["cmd-alt-left"], ["cmd-alt-right"]]);
     const vim = COMMANDS.filter((command) => command.id.startsWith("vim-"));
     expect(vim.map((command) => [command.id, command.keys])).toEqual([
-      ["vim-left", ["ctrl-h"]],
-      ["vim-down", ["ctrl-j"]],
-      ["vim-up", ["ctrl-k"]],
-      ["vim-right", ["ctrl-l"]],
+      ["vim-left", ["cmd-alt-h"]],
+      ["vim-down", ["cmd-alt-j"]],
+      ["vim-up", ["cmd-alt-k"]],
+      ["vim-right", ["cmd-alt-l"]],
     ]);
     // The palette has the two moves by side; a move from the palette passes no key to Neovim.
     expect(vim.every((command) => command.unlisted === true)).toBe(true);
@@ -83,7 +84,7 @@ describe("the sheet of the layout's keys", () => {
       title: "Show the project at that place of the list",
     });
     const vim = layout?.rows.find((row) => row.title.startsWith("Keyboard to the pane on that side"));
-    expect([vim?.keys, vim?.through]).toEqual([["ctrl-h", "ctrl-l"], true]);
+    expect([vim?.keys, vim?.through]).toEqual([["cmd-alt-h", "cmd-alt-l"], true]);
     // Each family is one line: the nine select commands, and the four moves as in tmux.
     const lines = (layout?.rows.length ?? 0) + (thread?.rows.length ?? 0);
     expect(lines).toBe(COMMANDS.filter((command) => !command.family).length + 2);

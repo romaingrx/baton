@@ -299,12 +299,17 @@ the same thing.
     keyboard before the move and a moment after it (`SETTLE`): the app
     applies a command after the mod's step ends. A move to the right that
     changed nothing goes on to the panel's thread.
-  - The same moves are on Vim's four keys with Control, as tmux with
-    vim-tmux-navigator has them, and with its rule: a program that has panes
-    of its own (Neovim, Vim, fzf, by Herdr's table of programs) gets the key,
-    pressed into its terminal with `hc keys`. These four are the only keys
-    without Command: a terminal loses them, as it does in tmux. `clear`
-    presses the one that clears the screen.
+  - The same moves are on Vim's four letters, with the two keys held that
+    Herdr's own moves on the arrows hold: one rule for a move, and the hand
+    that holds those two keys for an arrow holds them for a letter. tmux with
+    vim-tmux-navigator has the letters on Control. That was the first choice
+    here and was given up: it takes four keys from every shell and agent of
+    the layout, and on a keyboard with Control under the hand of the letters
+    it is a hard chord. A person who wants it binds the four commands to
+    those keys in keys.json.
+  - tmux's rule stays: a program that has panes of its own (Neovim, Vim, fzf,
+    by Herdr's table of programs) gets its own key for that side, Control
+    with the letter, pressed into its terminal with `hc keys`.
   - Not done: Neovim does not hand a move at its own edge back to Herdr, as
     it does to tmux. That would be a few lines in a person's Neovim
     configuration that run `herdr-app do projects.left`.

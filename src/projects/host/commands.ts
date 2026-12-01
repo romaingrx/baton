@@ -23,7 +23,7 @@ import {
   toggleSide,
 } from "./navigation";
 import { openNewProjectDialog, openRenameProjectDialog, openReview, renameThread, toggleKeySheet } from "./overlays";
-import { clearTerminal, movePane, movePaneAsTmux } from "./pane-moves";
+import { movePane, movePaneAsTmux } from "./pane-moves";
 import { readScene } from "./snapshot";
 import { settleThread } from "./thread-steps";
 
@@ -61,7 +61,6 @@ const RUN: Readonly<Record<Named, Run>> = {
   "vim-down": (cx) => movePaneAsTmux("down", cx),
   "vim-up": (cx) => movePaneAsTmux("up", cx),
   "vim-right": (cx) => movePaneAsTmux("right", cx),
-  clear: clearTerminal,
   review: onOpenThread(openReview),
   "pull-request": onOpenThread(openPullRequest),
   resolve: onOpenThread(settleThread),
