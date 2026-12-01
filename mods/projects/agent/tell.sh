@@ -28,6 +28,19 @@ fi
   exit 1
 }
 
+# Reports a message that hc typed, but that the session did not start on.
+# Prints the last lines of its screen, then ends the script.
+not_taken() {
+  local screen
+  # Keep only the lines with a letter or a digit.
+  screen=$(hc read "$address" 2>/dev/null | grep '[[:alnum:]]' | tail -n 15) || true
+  {
+    echo "tell: hc typed the message to $address, but the session did not start on it. Something on its screen took the keys, for example a dialog. Send the message again only after the person closed it. The screen now:"
+    printf '%s\n' "${screen:-(hc cannot read the screen)}"
+  } >&2
+  exit 1
+}
+
 # hc holds a message while the person types in that terminal, for up to a
 # minute, and Claude can end in that time.
 # - For a session that is idle or at work, hc gets that status as a condition
@@ -38,6 +51,9 @@ fi
 # - hc takes no other status as a condition. A session that finished its turn
 #   (done) or that stopped on an error gets the message after the look alone:
 #   that minute stays open for it.
+# hc does not see each dialog of Claude. It types there, and the dialog takes
+# the keys. hc then prints `"started":false`: the session did not start on the
+# message in a few seconds. Output of hc without that word is not a failure.
 mismatch=10
 for attempt in first last; do
   # What `hc ls` says about the terminal: its program, a tab, and its status.
@@ -57,11 +73,14 @@ for attempt in first last; do
   # `--` ends the options: a message can start with a dash.
   # `${a[@]+"${a[@]}"}` gives an empty list as nothing, also in the bash 3.2 that macOS ships.
   code=0
-  refusal=$(hc send ${condition[@]+"${condition[@]}"} -- "$address" "$text" 2>&1 >/dev/null) || code=$?
-  [[ $code -ne 0 ]] || exit 0
+  said=$(hc send ${condition[@]+"${condition[@]}"} -- "$address" "$text" 2>&1) || code=$?
+  if [[ $code -eq 0 ]]; then
+    if jq -eR 'fromjson? | objects | select(.started == false)' <<<"$said" >/dev/null; then not_taken; fi
+    exit 0
+  fi
   # Only a status that changed is a reason for one more send: after another
   # failure the message can be typed already.
   [[ $code -eq $mismatch && $attempt == first ]] || break
 done
-echo "tell: the message to $address is not sent: $refusal" >&2
+echo "tell: the message to $address is not sent: $said" >&2
 exit 1

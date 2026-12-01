@@ -142,6 +142,9 @@ message that asks it to pick the work up again.
   there would run as commands. `tell.sh` refuses a terminal where no Claude
   runs. A thread that just started has none yet: try once more after a
   minute, then tell the person.
+- If `tell.sh` says that the session did not start on the message, a dialog
+  on the thread's screen took it. Tell the person what the screen shows. Send
+  the message again after they closed the dialog.
 - Start a session with `--auto` only when the person asked for an unattended
   one. A machine allows it or not in its settings, which are the person's:
   never write under `~/.config/baton`. When a start is refused for it, ask
