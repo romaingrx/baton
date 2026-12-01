@@ -1,12 +1,11 @@
 import { div, type Element } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { closeOverlay, keys } from "herdr";
-import { actionOf, keyGroups, type Command } from "../../kit/commands";
+import { keyGroups, type Command } from "../../kit/commands";
 import { boundKey, withKey, type Binding } from "../../kit/keys";
-import { readHint } from "../host/hints";
+import { keyNow, readHint } from "../host/hints";
 import { readOpenThread } from "../host/navigation";
 import { keySheetClosed, keySheetOpened } from "../host/overlays";
-import { MOD } from "../mod";
 import { COMMANDS, KEY_SECTION, SCOPES, scopesAt } from "../model/commands";
 import { keySheet } from "../../ui/key-list";
 import type { Part } from "../../ui/part";
@@ -18,7 +17,7 @@ const ALL_KEYS = "app.help";
 /** The keys that the person's keys.json binds to a command now: none for a command without a key there. */
 function keysNow(bound: readonly Binding[]): (command: Command) => readonly string[] {
   return (command) => {
-    const key = boundKey(bound, actionOf(MOD, command.id), KEY_SECTION);
+    const key = keyNow(bound, command.id);
     return key === null ? [] : [key];
   };
 }

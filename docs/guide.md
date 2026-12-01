@@ -209,8 +209,13 @@ project and a thread.
 | `⌘]` | In the layout | `projects.next-thread` | Next thread |
 | `⌘[` | In the layout | `projects.prev-thread` | Previous thread |
 | `⌘L` | In the layout | `projects.threads` | Thread list |
-| `⌥⌘←` | In the layout | `projects.orchestrator` | Keyboard to the orchestrator |
-| `⌥⌘→` | In the layout | `projects.thread` | Keyboard to the thread in the right panel |
+| `⌥⌘←` | In the layout | `projects.left` | Keyboard to the pane on the left. From the thread in the right panel: to the orchestrator |
+| `⌥⌘→` | In the layout | `projects.right` | Keyboard to the pane on the right. From the last pane of the middle: to the thread in the right panel |
+| `⌃H` | In the layout | `projects.vim-left` | Pane on the left, as in tmux |
+| `⌃J` | In the layout | `projects.vim-down` | Pane below, as in tmux |
+| `⌃K` | In the layout | `projects.vim-up` | Pane above, as in tmux |
+| `⌃L` | In the layout | `projects.vim-right` | Pane on the right, as in tmux |
+| `⌘K` | In the layout | `projects.clear` | Clear the screen of the terminal |
 | `⇧F2` | In the layout | `projects.rename-project` | Rename the project |
 | `⇧⌘E` | In the layout | `projects.files` | Files, under the thread in the right panel, else in the panel's tab |
 | `⇧⌘G` | In the layout | `projects.changes` | Changes, under the thread in the right panel, else in the panel's tab |
@@ -237,8 +242,18 @@ project and a thread.
   project without an orchestrator in the middle, where a thread has a pane of
   its own: the keys then act on the thread you type in, and the buttons over
   the panel's thread name no key.
-- `projects.thread` puts the keyboard in the thread that the right panel
-  shows, and Files and Changes open under that thread.
+- Files and Changes open under the thread that the right panel shows.
+- `projects.left` and `projects.right` move the keyboard to the pane on that
+  side. The thread in the right panel counts as the pane to the right of the
+  middle: a move to the right from the last pane of the middle goes to it,
+  and a move to the left from it goes to the orchestrator.
+- The four `projects.vim-…` commands do the same moves on Vim's keys with
+  Control, as tmux with vim-tmux-navigator does. Neovim, Vim and fzf get the
+  key instead, and move inside themselves; to leave one of them, use the
+  moves by side. A shell or an agent in a terminal of this layout no longer
+  gets those four keys: Control with H (delete back), with J (a new line),
+  with K (cut to the end of the line) and with L (clear the screen).
+  `projects.clear` clears the screen instead.
 - `projects.next-waiting` does nothing when no session waits.
 - `projects.next-thread` and `projects.prev-thread` step through the threads of
   the project on show in the order of the list, and over a resolved one and
@@ -272,11 +287,10 @@ Some of the keys take the place of a key of Herdr's `global` section while
 this layout shows. With Herdr's own keys these are the keys for a tab by its
 number, for the next and the previous agent, for the next and the previous
 space, and to rename the tab and the space: here each does the same for a
-project or a thread. The keys for the pane on the left and on the right put
-the keyboard in the orchestrator and in the panel's thread, which Herdr's own
-command does not reach; in a middle that you split, they no longer move
-between its panes. The sheet of keys takes one of the two keys of Herdr's own
-list of keys; the sheet's last line names the other one.
+project or a thread. The keys for the pane on the left and on the right move
+as Herdr's do, and also reach the thread in the right panel, which Herdr's
+own command does not. The sheet of keys takes one of the two keys of Herdr's
+own list of keys; the sheet's last line names the other one.
 
 A tooltip of a button names the key that your `keys.json` binds to its command
 now.

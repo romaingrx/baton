@@ -43,16 +43,22 @@
       "words": "back all threads"
     },
     {
-      "title": "Keyboard to the orchestrator",
-      "command": "projects.orchestrator",
+      "title": "Keyboard to the pane on the left. From the thread in the right panel: to the orchestrator",
+      "command": "projects.left",
       "group": "Projects",
-      "words": "focus middle"
+      "words": "focus middle orchestrator"
     },
     {
-      "title": "Keyboard to the thread in the right panel",
-      "command": "projects.thread",
+      "title": "Keyboard to the pane on the right. From the last pane of the middle: to the thread in the right panel",
+      "command": "projects.right",
       "group": "Projects",
-      "words": "focus panel"
+      "words": "focus panel thread"
+    },
+    {
+      "title": "Clear the screen of the terminal",
+      "command": "projects.clear",
+      "group": "Projects",
+      "words": "redraw"
     },
     {
       "title": "Rename the project",
