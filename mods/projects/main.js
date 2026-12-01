@@ -222,14 +222,14 @@ var NAMED = [
     id: "orchestrator",
     title: "Keyboard to the orchestrator",
     words: "focus middle",
-    keys: ["cmd-shift-left"],
+    keys: ["cmd-alt-left"],
     scope: "layout"
   },
   {
     id: "thread",
     title: "Keyboard to the thread in the right panel",
     words: "focus panel",
-    keys: ["cmd-shift-right"],
+    keys: ["cmd-alt-right"],
     scope: "layout"
   },
   { id: "rename-project", title: "Rename the project", keys: ["shift-f2"], scope: "layout" },
