@@ -1,7 +1,7 @@
 import { div, type Element } from "gpui-kit";
 import { h_flex, Textarea, v_flex, type TextareaState } from "gpui-base";
 import { buttonRow, fieldFace, type TextButton, type Theme } from "../../ui/ui";
-import type { Type } from "./metrics";
+import { EDGE, type Type } from "./metrics";
 
 export interface Composer {
   /** The line the comment is on, in words: "Line 12". */
@@ -18,7 +18,7 @@ export function composer(colors: Theme, props: Composer): Element {
   return v_flex()
     .id("review-composer")
     .flex_none()
-    .p(10)
+    .p(EDGE)
     .gap(8)
     .border_t(1)
     .border_color(colors.border)

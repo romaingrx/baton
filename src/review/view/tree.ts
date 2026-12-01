@@ -1,9 +1,10 @@
 import { div, svg, type Color, type Context, type Element } from "gpui-kit";
 import { h_flex, Input, v_flex, type InputState } from "gpui-base";
-import { chromeIcon, countPill, type Handler, type Theme } from "../../ui/ui";
+import { chromeIcon, countPill, fieldFace, optional, type Handler, type Theme } from "../../ui/ui";
 import type { ReviewFile } from "../model/rows";
 import type { TreeRow } from "../model/tree";
 import { counts } from "./counts";
+import { EDGE } from "./metrics";
 
 type FolderRow = Extract<TreeRow, { kind: "folder" }>;
 type FileRow = Extract<TreeRow, { kind: "file" }>;
@@ -76,8 +77,8 @@ export interface FileList {
   readonly filter: InputState;
   /** The path of the file whose diff shows. */
   readonly open: string | null;
-  /** What the list says while it has no file. */
-  readonly empty: string;
+  /** What the list says in place of its files, when the filter leaves none. */
+  readonly empty: string | null;
   readonly onOpen: (path: string, cx: Context) => void;
   /** A click on a folder, to fold it or to open it again. */
   readonly onFold: (path: string, cx: Context) => void;
@@ -88,27 +89,24 @@ export function fileList(colors: Theme, props: FileList): Element {
     row.kind === "folder"
       ? folderRow(colors, row, (cx) => props.onFold(row.path, cx))
       : fileRow(colors, row, row.entry.file.path === props.open, (cx) => props.onOpen(row.entry.file.path, cx));
-  const filter = Input.new(props.filter)
-    .h(26)
+  // The field is in a row with room around it: a field with a margin of its own is as wide as its column plus that
+  // margin, and runs over the column's edge. It has the face of the review's other fields.
+  const filter = h_flex()
     .flex_none()
-    .mx(6)
-    .mt(6)
-    .px(8)
-    .rounded(6)
-    .border_1()
-    .border_color(colors.border)
-    .text_size(12)
-    .text_color(colors.foreground);
+    .px(EDGE)
+    .pt(EDGE)
+    .child(fieldFace(colors, Input.new(props.filter).flex_1().min_w(0).h(28).px(8)));
   const tree = v_flex()
     .id("review-files")
     .flex_1()
     .min_h(0)
-    .p(6)
+    .px(EDGE)
+    .py(6)
     .overflow_y_scrollbar()
-    .children(props.rows.map(draw))
-    .when(props.rows.length === 0, (el) =>
-      el.child(div().p(8).text_size(12).text_color(colors.muted).child(props.empty)),
-    );
+    .children(props.rows.map(draw));
+  const list = optional(tree, props.empty, (el, empty) =>
+    el.child(div().px(8).py(6).text_color(colors.muted).child(empty)),
+  );
   return v_flex()
     .w(300)
     .h_full()
@@ -117,5 +115,5 @@ export function fileList(colors: Theme, props: FileList): Element {
     .border_color(colors.border)
     .text_size(12)
     .child(filter)
-    .child(tree);
+    .child(list);
 }

@@ -62,11 +62,11 @@ import {
   type ReadState,
   type SendState,
 } from "./model/session";
-import { fileTree, filterFiles, inTreeOrder } from "./model/tree";
+import { fileTree, filterFiles, filterMiss, inTreeOrder } from "./model/tree";
 import { readDraft, saveDraft } from "./host/store";
 import { isPickable, targetAt, whereOf, type Pickable, type Target } from "./model/target";
 import { composer } from "./view/composer";
-import { diffPane } from "./view/diff";
+import { diffPane, emptyDiff } from "./view/diff";
 import { reviewFoot } from "./view/foot";
 import { pullStrip, reviewHead } from "./view/head";
 import { commentColumns, rowHeight, type Type } from "./view/metrics";
@@ -286,7 +286,7 @@ export class ReviewDialog implements Part {
       filter: this.filter,
       onFold: (path, cx) => this.fold(path, cx),
       open,
-      empty: emptyText(this.reading),
+      empty: filterMiss(files, this.filter.value()),
       onOpen: (path, cx) => this.show(drawn, path, cx),
     });
   }
@@ -343,7 +343,7 @@ export class ReviewDialog implements Part {
   /** The right side: the diff of every file in one scroll, and the comment being written under it. */
   private diffSide(colors: Theme, type: Type, drawn: Drawn, shown: DiffFile | null): Element {
     const side = v_flex().flex_1().min_w(0).h_full();
-    if (drawn.rows.length === 0) return side;
+    if (drawn.rows.length === 0) return side.child(emptyDiff(colors, emptyText(this.reading)));
     const { target } = this;
     const picked = target
       ? spanRows(this.rowsIn(target.anchor.path), target.anchor).map((row) => row.key)
