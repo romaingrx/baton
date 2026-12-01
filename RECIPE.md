@@ -46,12 +46,14 @@ of a pull request, and 10.5px in a badge.
     order: Ready for review, Waiting on you, Finished, Working, Landing, Idle,
     Resolved. A row has up to three lines. The first has the mark, the title
     of the thread (13px) and its age at the right (11px, `dim`). The second
-    has its pull requests, such as "#41 in review". The third has what its
-    agent says, such as the question it waits on.
+    has its pull requests, such as "#41 in review", after "ended" for a
+    thread whose session ended and that is not resolved. The third has what
+    its agent says, such as the question it waits on.
   - A click on a thread puts its terminal in the panel, under a header of
     56px. Its first line has the title, a "Review" button for its branch, its
-    pull request as "#41", the Files and Changes drawers, and resolve. A click
-    on the title renames the thread. Its second line, as wide as the header,
+    pull request as "#41", the Files and Changes drawers, and resolve, with a
+    "Resume" button before it for a thread whose session ended. A click on
+    the title renames the thread. Its second line, as wide as the header,
     has the state, such as "Ready for review · 3m · #41 in review".
   - Files and Changes are Herdr's own mods.
 
@@ -63,7 +65,8 @@ of a pull request, and 10.5px in a badge.
   - blocked: a bold "!" on a square with corners of 4px, in the `blocked` color;
   - done: a full dot of 7px in the `done` color;
   - idle: a ring of 7px in the `dim` color;
-  - a terminal with no agent: a small terminal icon;
+  - a terminal with no agent, and a thread whose session ended: a small
+    terminal icon;
   - a thread that is ready for review: the icon of the "Review" button.
 - **A thread that reported `needs-you`** counts as blocked until it works
   again.
@@ -77,11 +80,17 @@ of a pull request, and 10.5px in a badge.
   - A project: shows its orchestrator and the thread it had open.
   - `+`: a dialog asks for a name, a machine and a folder, and starts the
     orchestrator.
-  - A right-click on a project: rename, close (ends its sessions) or ungroup
-    (keeps them).
+  - A right-click on a project: rename, close (ends its sessions, and removes
+    its resolved threads) or ungroup (keeps them).
   - A drag of a project onto another one: moves it there in the list.
   - A thread: opens it in the panel. The Threads tab shows the list again.
-  - A thread row under the pointer: shows a button that resolves it.
+  - A thread whose session ended: resumes it, with its conversation, and
+    opens it in the panel.
+  - A thread row under the pointer: shows a button that resolves it, which
+    ends its session. For a thread whose session ended, a button resumes it,
+    and a second one resolves it while it is not resolved. For a resolved
+    thread that still runs, one ends its session and a second one opens it
+    again. The row shows a spinner while a step runs.
 - **Keys.** Every action of the layout but a few has a key, with Command in
   it: the next session that waits, the next and the previous thread and
   project, the thread list, the review, resolve, rename, Files and Changes,

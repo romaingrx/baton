@@ -19,7 +19,6 @@ import {
   openNextWait,
   readOpenThread,
   selectProject,
-  settleThread,
   stepProject,
   stepThread,
   toggleRightPanel,
@@ -27,6 +26,7 @@ import {
 } from "./navigation";
 import { openNewProjectDialog, openRenameProjectDialog, openReview, renameThread, toggleKeySheet } from "./overlays";
 import { readScene } from "./snapshot";
+import { settleThread } from "./thread-steps";
 
 type Run = (cx: AsyncContext) => void;
 

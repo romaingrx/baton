@@ -3,8 +3,9 @@
 
 import { appHome } from "herdr";
 import { runProgram } from "../../kit/host";
+import { startedAddress } from "../model/agent-kit";
 import { MOD } from "../mod";
-import type { Outcome } from "../../kit/result";
+import { fail, ok, type Outcome, type Result } from "../../kit/result";
 
 /** The launcher checks the machine, copies its scripts there and starts Claude: give it time on a slow line. */
 const START_TIMEOUT = 180_000;
@@ -29,6 +30,28 @@ export function sendToSession(terminal: string, message: string): Promise<Outcom
 export function startProject(name: string, machine: string | null, cwd: string): Promise<Outcome> {
   const args = ["orchestrator", name, "--cwd", cwd, ...(machine ? ["--on", machine] : [])];
   return runProgram(kitScript("start.sh"), args, { timeout: START_TIMEOUT, name: "start.sh" });
+}
+
+/**
+ * Resolves a thread: marks it as put away and ends its session. The kit does
+ * it, as it does for the orchestrator: it keeps the id of the conversation on
+ * the terminal first, so that the thread can be resumed.
+ */
+export function resolveThread(terminal: string): Promise<Outcome> {
+  return runProgram(kitScript("resolve.sh"), [terminal], { timeout: SEND_TIMEOUT, name: "resolve.sh" });
+}
+
+/**
+ * Brings back a thread whose session ended, with its conversation, on its own
+ * machine. Gives the address of its new terminal, which takes the place of
+ * the one that ended.
+ */
+export async function resumeThread(terminal: string): Promise<Result<string>> {
+  const options = { timeout: START_TIMEOUT, name: "start.sh" };
+  const started = await runProgram(kitScript("start.sh"), ["resume", terminal], options);
+  if (!started.ok) return started;
+  const address = startedAddress(started.value);
+  return address === null ? fail(`start.sh did not name the thread's terminal: ${started.value}`) : ok(address);
 }
 
 /** Puts the mod's own kit on a machine, in place of an older one there. `machine` is null for this computer. */

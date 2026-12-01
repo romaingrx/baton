@@ -8,7 +8,7 @@ import type { Project } from "../model/projects";
 import type { Outcome } from "../../kit/result";
 import { readScene } from "../host/snapshot";
 import { count } from "../../kit/text";
-import { projectFootprint } from "../model/footprint";
+import { closingWords, liveMembers, ownSpace } from "../model/footprint";
 import { chromeIcon, menuItem, readTheme, type MenuItem } from "../../ui/ui";
 import type { Part } from "../../ui/part";
 
@@ -23,15 +23,15 @@ interface Ending {
 
 function endings(project: Project): Ending[] {
   const { snapshot } = readScene();
-  const { space, outside } = projectFootprint(snapshot, project);
-  const all = count(project.members.length, "session");
+  const space = ownSpace(snapshot, project);
+  const all = count(liveMembers(project).length, "session");
   return [
     {
       id: "close-project",
       icon: chromeIcon("x"),
       label: "Close project",
-      consequence: `End ${all}`,
-      run: () => closeProject(space, outside),
+      consequence: closingWords(project),
+      run: () => closeProject(project.name, space),
     },
     {
       id: "ungroup-project",

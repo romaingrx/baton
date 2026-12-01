@@ -13,6 +13,8 @@ export interface LayoutNode {
 
 export const PANEL = "panel";
 export const PANEL_STACK = "panel-body";
+/** The child of the panel's stack that lists the threads. */
+export const THREAD_LIST = "threads";
 /** The child of the panel's stack that shows one thread: a header over its terminal. */
 export const THREAD = "thread";
 export const THREAD_TERMINAL = "thread-terminal";

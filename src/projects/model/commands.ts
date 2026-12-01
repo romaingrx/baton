@@ -102,8 +102,8 @@ const NAMED = [
   },
   {
     id: "resolve",
-    title: "Resolve the open thread, or reopen it",
-    words: "done put away archive",
+    title: "Resolve the open thread, or resume it when its session ended",
+    words: "done put away archive end session continue",
     keys: ["cmd-e"],
     scope: "thread",
   },

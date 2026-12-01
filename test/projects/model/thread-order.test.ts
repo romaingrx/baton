@@ -91,6 +91,19 @@ describe("the thread list", () => {
     expect(steppedThread([], null, 1)).toBeUndefined();
   });
 
+  test("a key steps over a thread whose terminal is finished: it shows nowhere", () => {
+    const withEnded = projectThreads(
+      snapshot({}),
+      only([
+        terminal({ address: "t1", project: "p", heading: "idle" }),
+        terminal({ address: "t5", project: "p", role: "thread", heading: "ended", live: false, ended: true }),
+        terminal({ address: "t6", project: "p", role: "thread", heading: "a shell", ended: true }),
+      ]),
+    );
+    expect(steppedThread(withEnded, "t1", 1)?.key).toBe("t6");
+    expect(steppedThread(withEnded, "t6", 1)?.key).toBe("t1");
+  });
+
   test("agents follow the list's order, the rest keep theirs after", () => {
     const agent = (address: string) => ({ address }) as AgentInfo;
     const shown = groupThreads(threads).flatMap((group) => group.threads);

@@ -1,6 +1,16 @@
 import { describe, expect, test } from "bun:test";
-import { projectFootprint } from "@baton/projects/model/footprint";
-import { openThreadOf, projectHome, projectThreads, threadAt, type Thread } from "@baton/projects/model/threads";
+import { projectEntry } from "@baton/projects/model/entries";
+import { closingWords, liveMembers, ownSpace } from "@baton/projects/model/footprint";
+import { sessionMark, threadDetail } from "@baton/projects/model/thread-summary";
+import {
+  openThreadOf,
+  projectHome,
+  projectThreads,
+  stepsOf,
+  threadAt,
+  type Step,
+  type Thread,
+} from "@baton/projects/model/threads";
 import { terminal, tab, pane, space, snapshot, only } from "../../fixtures/projects";
 
 function byTitle(threads: Thread[], title: string): Thread {
@@ -91,23 +101,102 @@ describe("a project started by the launcher", () => {
   });
 
   test("its space is its own while every session there is the project's", () => {
-    expect(projectFootprint(scene, project)).toEqual({ space: "sp-p", outside: ["box/t4"] });
-    const everyone = { space: null, outside: ["t1", "t2", "t3", "box/t4"] };
+    expect(ownSpace(scene, project)).toBe("sp-p");
     const visitor = pane({ pane: "p9", tab: "someone-else", terminal: "t9" });
     const withTab = { ...own, tabs: [...own.tabs, tab({ id: "someone-else" })] };
-    expect(
-      projectFootprint(snapshot({ ...scene, spaces: [withTab], panes: [...scene.panes, visitor] }), project),
-    ).toEqual(everyone);
+    expect(ownSpace(snapshot({ ...scene, spaces: [withTab], panes: [...scene.panes, visitor] }), project)).toBeNull();
     const beside = pane({ pane: "p9", tab: "lead", terminal: "t9" });
-    expect(projectFootprint(snapshot({ ...scene, panes: [...scene.panes, beside] }), project)).toEqual(everyone);
+    expect(ownSpace(snapshot({ ...scene, panes: [...scene.panes, beside] }), project)).toBeNull();
   });
 
   test("a session of the project in a split of its space is inside it", () => {
     const split = pane({ pane: "p4", tab: "lead", terminal: "box/t4" });
-    expect(projectFootprint(snapshot({ ...scene, panes: [...scene.panes, split] }), project)).toEqual({
-      space: "sp-p",
-      outside: [],
-    });
+    expect(ownSpace(snapshot({ ...scene, panes: [...scene.panes, split] }), project)).toBe("sp-p");
+  });
+});
+
+describe("a thread whose session ended", () => {
+  const lead = terminal({ address: "t1", project: "p", role: "orchestrator", agent: true });
+  const put = terminal({
+    address: "t2",
+    project: "p",
+    role: "thread",
+    heading: "Put away",
+    resolved: true,
+    live: false,
+    ended: true,
+    kit: "0",
+  });
+  const lost = terminal({
+    address: "t3",
+    project: "p",
+    role: "thread",
+    heading: "After a restart",
+    ended: true,
+    status: "blocked",
+    kit: "0",
+  });
+  const runs = terminal({ address: "t4", project: "p", role: "thread", heading: "No id", resolved: true, agent: true });
+  const works = terminal({ address: "t5", project: "p", role: "thread", heading: "At work", status: "working" });
+  const project = only([lead, put, lost, runs, works]);
+  const scene = snapshot({
+    spaces: [space({ id: "sp-p" }, [tab({ id: "lead" }), tab({ id: "lost" })])],
+    panes: [pane({ pane: "p1", tab: "lead", terminal: "t1" }), pane({ pane: "p3", tab: "lost", terminal: "t3" })],
+  });
+  const threads = projectThreads(scene, project);
+
+  test("is a thread of its project, in the group of its state", () => {
+    expect(threads.map((thread) => [thread.title, thread.group, thread.ended])).toEqual([
+      ["Put away", "resolved", true],
+      ["After a restart", "waiting", true],
+      ["No id", "resolved", false],
+      ["At work", "working", false],
+    ]);
+  });
+
+  test("runs no agent, though it can carry the status of its last report", () => {
+    expect(byTitle(threads, "After a restart")).toMatchObject({ agent: false, status: "blocked" });
+    expect(byTitle(threads, "Put away").agent).toBe(false);
+    expect(byTitle(threads, "No id").agent).toBe(true);
+  });
+
+  test("shows nowhere when its terminal is finished, and where its shell is otherwise", () => {
+    expect(byTitle(threads, "Put away").opens).toBeNull();
+    expect(byTitle(threads, "After a restart").opens).toBe("panel");
+  });
+
+  test("says nothing of its kit: it gets the kit of the day it is resumed", () => {
+    expect(byTitle(threads, "Put away").kit).toBeNull();
+    expect(byTitle(threads, "After a restart").kit).toBeNull();
+  });
+
+  test("says so in its row where its group does not", () => {
+    expect(threads.map((thread) => threadDetail(thread))).toEqual([null, "ended", "still running", null]);
+    expect(sessionMark({ ended: true, resolved: true })).toBeNull();
+  });
+
+  test.each<[boolean, boolean, Step[]]>([
+    [false, false, ["resolve"]],
+    [true, true, ["resume"]],
+    [true, false, ["resume", "resolve"]],
+    [false, true, ["resolve", "reopen"]],
+  ])("with ended %p and resolved %p, its steps are %p", (ended, resolved, steps) => {
+    expect([...stepsOf({ ended, resolved })]).toEqual(steps);
+  });
+
+  test("is no session of its project when its terminal is finished", () => {
+    expect(liveMembers(project).map((member) => member.address)).toEqual(["t1", "t3", "t4", "t5"]);
+    expect(ownSpace(scene, project)).toBe("sp-p");
+  });
+
+  test("closing its project says that it ends the terminals that run and removes the finished threads", () => {
+    expect(closingWords(project)).toBe("End 4 sessions, remove 1 thread");
+    expect(closingWords(only([lead, works]))).toBe("End 2 sessions");
+  });
+
+  test("counts in its project's row by its group", () => {
+    const entry = projectEntry(project, { selected: false, offline: false, groups: threads.map((t) => t.group) });
+    expect(entry.detail).toEqual({ yours: "1 waiting", rest: "1 working" });
   });
 });
 
@@ -127,7 +216,7 @@ describe("sessions that were only grouped", () => {
     expect(projectHome(snapshot({}), project)).toBeNull();
   });
 
-  test("it has no space of its own, so closing it ends its sessions one by one", () => {
-    expect(projectFootprint(scene, project)).toEqual({ space: null, outside: ["t1", "t2"] });
+  test("it has no space of its own to close", () => {
+    expect(ownSpace(scene, project)).toBeNull();
   });
 });

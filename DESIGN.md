@@ -22,11 +22,13 @@ shows the orchestrator as soon as the person types there.
 
 ## Projects
 
-A project is every live terminal with the same `project` label. It lives on
-one machine, so it can run while the person's computer is off. The labels of
-a terminal and the report file of a thread hold all the state, so a new
+A project is every terminal with the same `project` label: the live ones, and
+the finished ones of its threads. It has at least one live terminal. It lives
+on one machine, so it can run while the person's computer is off. The labels
+of a terminal and the report file of a thread hold all the state, so a new
 orchestrator can take the place of an old one. The labels are the only record
-of a thread's state and pull requests: when the terminal ends, they are gone.
+of a thread's state, pull requests and conversation. The core keeps them when
+the terminal ends (`hc run --keep`), until the terminal is removed (`hc rm`).
 
 - **Start:** the `+` next to Projects asks for a name, a machine and a folder,
   and runs `mods/projects/agent/start.sh orchestrator`. The orchestrator gets
@@ -37,8 +39,9 @@ of a thread's state and pull requests: when the terminal ends, they are gone.
   orchestrator starts a thread only for a task that no open thread owns. Each
   one starts with `start.sh thread`, as a tab in the project's space with the
   instructions in `thread.md`. A click opens the thread in the right panel.
-  Its header has its name over its state, resolve, and a drawer with the Files
-  and Changes of that thread's folder. A click on the name renames the thread.
+  Its header has its name over its state, its next step (resolve, or Resume
+  for one whose session ended), and a drawer with the Files and Changes of
+  that thread's folder. A click on the name renames the thread.
 - **Pull requests:** a thread owns a list of pull requests, also a stack. It
   declares them with `report.sh --pr <url>`, which keeps their URLs in the
   `pulls` label of its terminal. A thread that declared none gets the pull
@@ -96,22 +99,149 @@ of a thread's state and pull requests: when the terminal ends, they are gone.
   notice.
 - **Reports:** a thread reports with `report.sh`. The report is a file, the
   thread's terminal carries `state` and `report` labels, and a short `hc send`
-  wakes the orchestrator. `threads.sh` lists every thread with its report.
+  wakes the orchestrator. `threads.sh` lists every open thread with its
+  report, and says whether its session runs. With `--all` it lists the
+  resolved ones too.
 - **Memory:** one `MEMORY.md` for each project, on the project's machine. Only
   the orchestrator writes it. `memory.sh` gives its path and moves it when the
   project gets another name.
 - **Names:** Herdr's own names win. A thread shows its pane's name, then its
   tab's name, then the title its orchestrator gave it. Rename and close are
   Herdr's own commands on the thread's tab.
-- **Resolved:** the `resolved` label on the thread's terminal, set from the
-  panel or by the orchestrator. A new report from the thread clears it.
+- **Resolve:** to resolve a thread puts it away and ends its session at once.
+  The panel and the orchestrator both run `agent/resolve.sh`, which sets the
+  `resolved` label, then ends the terminal with `hc kill`. A resolved thread
+  costs nothing that runs:
+  - No process: Claude and what it started end with the terminal.
+  - No read of its pull requests: the mod asks only for those of the open
+    threads, and what it knew of the others leaves its store.
+  - No timer, and no read by the orchestrator: `threads.sh` skips it once
+    its report is handled. Until then it is listed, since the person can
+    resolve a thread before the orchestrator read its report. `resolve.sh`
+    sets `handled` on a thread that reported nothing.
+
+  What stays is data:
+  - The finished terminal in the core, with its labels. The `session` label
+    is the id of its conversation, and `folder` the folder it started in.
+  - The conversation, which Claude Code keeps as a file on the thread's
+    machine.
+  - The thread's worktree and its branch.
+  - One entry in the mod's store (`projects.ended`), and one row in the
+    Resolved group, which is folded.
+
+  Herdr gives a mod its live terminals only, so the mod asks the core for the
+  finished ones of threads (`src/projects/host/ended-reader.ts`):
+  - It reads when it loads, when a terminal of a project starts or ends
+    (looked at every 5 seconds, with the waits), and after one of its own
+    steps. A read is two `hc ls`, then one `hc get` for each thread it does
+    not know.
+  - The labels of a resolved thread are read once for each load of the mod,
+    and once more after a rename of a project.
+  - A thread that ended and is not resolved is read at each of those reads,
+    since the orchestrator can still resolve it. No read follows a label that
+    someone sets on a finished terminal: the list shows it at the next read.
+  - A read that fails keeps what was known, and says so once.
+  - The records are in the mod's store (`projects.ended`). One whose name a
+    live terminal has is left out: its thread was resumed.
+- **A thread whose tab was closed is gone,** as before. Herdr ends the
+  terminal of a tab it closes and leaves it finished, with the reason
+  "killed". So a finished thread that was killed and is not resolved is no
+  thread, for the mod and for `threads.sh`: `resolve.sh` sets the label
+  before it ends the terminal. A thread whose Claude ended by itself is
+  finished with the reason "exited": it stays, with "ended" on its row.
+- **A new thread cannot take the name of a thread that ended:** it would get
+  its worktree and its branch. `start.sh thread` refuses, and names the
+  thread to resume. The name of a thread whose tab was closed is free.
+- **The id of a conversation:** `start.sh` makes it, gives it to Claude with
+  `--session-id`, and puts it on the terminal as the `session` label, for
+  each session. After a `/clear`, Claude runs another conversation. So
+  `resolve.sh` asks Claude Code for the one that runs, in the file it keeps
+  for each of its processes (`sessions/<pid>.json`), and sets the label
+  again. A thread of an older kit gets its label that way. It reads that file
+  only while Claude runs in the terminal: a shell can have the process
+  number of a Claude that ended. A thread without an id is marked and runs
+  on, since it could not be resumed, and `resolve.sh` fails with that
+  reason. A thread that still starts is refused: it has no conversation yet.
+- **A resolved thread that still runs** has "still running" on its row. It
+  got only the label: from `resolve.sh` when it found no id, or from an
+  orchestrator of an older kit, which sets the label and no more. Its first
+  step is to resolve it once more, which ends its session. Its second one is
+  Reopen, which takes the label away.
+- **Resume:** `start.sh resume <address>` brings back a thread whose session
+  ended: one that was resolved, and one whose Claude ended another way, as
+  after a restart of the machine or of the core (its terminal is then a
+  shell). The panel runs it for a click on such a thread, and the
+  orchestrator runs it too.
+  - Claude starts as at the first start, with `--resume <id>` in place of the
+    first message: in the folder of the `folder` label, with `--worktree
+    <name>`, on the machine of the terminal's address. Claude finds the
+    worktree again. When the worktree is gone, Claude makes one of that name,
+    without what was not committed.
+  - The new terminal has the same name and the labels `title`, `state`,
+    `report`, `pulls` and `handled`. It has no `resolved` label: the thread
+    is open again. It has no `report-turn`: its turns count from zero, so
+    the report is behind it. It has the kit of that day.
+  - The terminal that ended is removed last, once the new one exists: until
+    then it is the record of the thread. A shell that still runs there ends
+    just before the new terminal starts, as for an orchestrator. It gets the
+    marks of `resolve.sh` first: killed without `resolved`, it would read as
+    a thread whose tab was closed. So when the new terminal does not start,
+    the thread is under Resolved, and can be resumed again. When the old
+    terminal cannot be removed after a good start, `start.sh` says so: it
+    is a second record of the thread.
+  - The start refuses, and changes nothing, when: Claude runs there or still
+    starts; the terminal holds no id; the folder is gone; Claude Code has no
+    conversation of that id on the machine (`preflight.sh`); no orchestrator
+    of the project runs; a check of the machine refuses, such as a limit of
+    threads.
+  - A thread that the panel resumed has no parent terminal, so `hc` types no
+    note about it into the orchestrator. Its reports reach the orchestrator
+    as before.
+- **A thread that ended, in the list:** it stays in the group of its state,
+  with "ended" under its title when it is not resolved.
+  - A click on it resumes it: Herdr shows no finished terminal, and a shell
+    is no Claude to talk to. The panel then shows its new terminal, when it
+    still shows the list of that project or the thread that ended. The
+    keyboard stays where it is, since a start takes seconds. Only when it
+    was in the terminal that ended, and is still there or nowhere, it goes to
+    the new one: it must not stay in a terminal that is gone.
+  - A row under the pointer has a button for each step its thread can take
+    (`stepsOf`): resolve; resume, and resolve for one that is not put away
+    yet; resolve and Reopen for one that is resolved and runs.
+  - The row and the header show a spinner in place of their buttons while a
+    step runs, whichever part started it, and a second click does nothing.
+    The threads a step runs for are a set in the code of the mod, which its
+    copies share and which is empty at each load. A shared key
+    (`projects.stepping`) only tells the copies to draw again. A thread keeps
+    its mark until the finished terminals are read again: between the end of
+    its terminal and that read it is in no list.
+  - `projects.resolve` takes the usual step of the open thread, the first
+    of `stepsOf`: it resolves a thread that runs, and resumes one whose
+    session ended. So one key puts a thread away and brings it back. It does
+    nothing while the panel shows the list and no thread has the keyboard.
+    It does nothing either while a step runs: the thread it was pressed for
+    is on its way out, and "the open thread" would be the next one.
+  - A finished thread that asked for the person is under Waiting on you. It
+    is not in the number on the app's icon, and `projects.next-waiting` does
+    not go to it: no terminal is there to go to. The keys for the next and
+    the previous thread step over it too.
 - **View:** each project remembers the thread it had open in the panel, and
   the projects keep the order the person drags them into.
-- **Rename and end a project:** right-click it. Close project ends every
-  session of it: it closes the project's own space and ends its sessions
-  elsewhere with `hc kill`. Ungroup removes the labels and keeps the sessions
-  running. Each asks once more in the menu and says what it does. The memory
-  folder stays.
+- **Rename and end a project:** right-click it.
+  - Rename sets the label on each terminal that the core has of the project,
+    the finished ones too.
+  - Close project ends every session of it, and its threads can no longer be
+    resumed. It lists the project's terminals in the core, closes the
+    project's own space, then ends each terminal with `hc kill` and removes
+    it with `hc rm`, the finished ones too. Herdr ends the terminals of a
+    space it closes a moment later and removes none, and `hc kill` waits for
+    the end. So a later project of the same name starts without a thread.
+    The menu says how many sessions end and how many threads are removed.
+  - Ungroup removes the labels of the live terminals and keeps them running.
+    The finished terminal of a thread keeps its labels.
+  - Close and Ungroup ask once more in the menu and say what they do. The
+    memory folder stays, and so does what Claude Code keeps of each
+    conversation.
 - **Commands:** the copy of the mod in the sidebar runs the `projects.*`
   commands, and watches the waits, so they need the sidebar on show.
 
@@ -276,10 +406,15 @@ field. Its components need a browser's DOM, so no code of it is in the bundle.
     update. The sessions continue. `awake.sh` then holds nothing, and starts
     `hc events` again after 15 seconds.
   - A closed lid sends the Mac to sleep all the same.
+- `resolve.sh` resolves a thread, and `start.sh resume` brings one back
+  ("Resolve" and "Resume" above). Both take the terminal's address, and work
+  from the person's computer on a thread of another machine. `launch.sh`
+  gives a session that is resumed no first message: it sees `--resume` in the
+  session's arguments, so an older `start.sh` runs it as before.
 - `tell.sh` writes a message to a session, for the orchestrator, for a
   thread's report and for the mod. It refuses a terminal where no Claude runs:
-  a kept terminal is a shell after its Claude ended, and a message typed there
-  would run as commands.
+  after a restart of the machine a kept terminal is a shell, and a message
+  typed there would run as commands.
   - `hc` holds a message for up to a minute while the person types in that
     terminal, and Claude can end in that time.
   - For a session that is idle or at work, `tell.sh` sends with the status it
@@ -309,10 +444,33 @@ field. Its components need a browser's DOM, so no code of it is in the bundle.
     rule such as a limit of threads is a check, not a sentence a session can
     read past.
 
+## What can break with a new Claude Code
+
+The kit uses two things of Claude Code that its help does not give. They are
+what Claude Code 2.1.327 does.
+
+- **Where a conversation is kept.** `preflight.sh` looks for the file
+  `projects/<folder>/<id>.jsonl` under `~/.claude`, or under
+  `CLAUDE_CONFIG_DIR`, before a thread is resumed. When Claude Code keeps it
+  elsewhere, each resume is refused with "Claude Code has no conversation".
+- **The record of a process.** `resolve.sh` reads `sessions/<pid>.json` in
+  the same folder for the id of the conversation that runs. Without that
+  file, the id of the start stays, which is another conversation after a
+  `/clear`. `resolve.sh` reads the file with `hc exec`, not in the person's
+  login shell: a `CLAUDE_CONFIG_DIR` that only the login shell sets is not
+  seen there.
+
+`--session-id`, `--resume <id>` and `--worktree <name>` are in the help. That
+`--resume` with `--worktree` goes back into the worktree of that name, and
+that the id stays the same after a resume, is what 2.1.327 does.
+
 ## What can break with a new Herdr
 
-The mod uses three behaviors of Herdr that its documentation does not give.
-They are the result of experiments with Herdr 0.1.18.
+The mod uses these behaviors of Herdr that its documentation does not give.
+They are the result of experiments with Herdr 0.1.18. The three about a
+terminal that ended were measured with `hc` 0.1.22 alone, though the kit
+takes 0.1.21: a machine with 0.1.21 was seen to keep a finished terminal, and
+no more of them was tried there.
 
 - **`layout.set` with a full tree.** A layout names the terminal of a block. To
   show a thread in the panel, the mod sends the full tree again with
@@ -323,6 +481,18 @@ They are the result of experiments with Herdr 0.1.18.
 - **A slow render stops.** Herdr stops a render that takes too long. The review
   draws long diffs, so its code does not use slow regular expressions on each
   line.
+- **A kept terminal stays after its end.** After `hc kill`, and after its
+  program ended, a terminal started with `--keep` is finished and keeps its
+  labels. `hc ls --all` lists it, `hc label` still sets a label on it, and a
+  new terminal can take its name. After a stop of the core, or when its
+  program dies of a signal, it is live and holds a shell. Herdr leaves the
+  terminal of a tab or a space that it closes as a finished one, with the
+  reason "killed", as `hc kill` does.
+- **A mod gets the live terminals only.** `terminals()` leaves the finished
+  ones out, and a layout block shows none: the block stays empty.
+- **The folder of a terminal follows its program.** What `hc get` gives as
+  `cwd` is the folder of the start while Claude runs, and the worktree once a
+  shell took its place. So the kit keeps the folder of the start in a label.
 - **Colors of code: a few rules per language, not a parser.** The review
   colors a line when it is drawn, with the rules of `src/review/model/syntax.ts`.
   Lezer (`@lezer/javascript` with `@lezer/highlight`) was measured in the

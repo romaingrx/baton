@@ -19,6 +19,8 @@ export interface Thread {
   readonly agent: boolean;
   readonly active: boolean;
   readonly resolved: boolean;
+  /** True when no session runs for it: it was resolved, or its Claude ended. Its terminal still says how to bring it back. */
+  readonly ended: boolean;
   /** Its pane, when it has one. */
   readonly pane: string | null;
   /** The tab it owns, when it leads one. */
@@ -37,8 +39,8 @@ export interface Thread {
   readonly refs: readonly PullRef[];
   /** Those pull requests as last read, the lowest of a stack first. */
   readonly pulls: Stack;
-  /** Where a click shows it: in its own pane in the middle, or in the right panel. */
-  readonly opens: "pane" | "panel";
+  /** Where it shows: in its own pane in the middle, or in the right panel. Null for one whose terminal is finished: Herdr shows no such terminal. */
+  readonly opens: "pane" | "panel" | null;
   /** Whose move it is. */
   readonly group: Group;
 }
@@ -46,6 +48,22 @@ export interface Thread {
 function note(terminal: Terminal): string | null {
   if (!terminal.activity || !isBusy(terminal.status)) return null;
   return stripGlyph(terminal.activity) || null;
+}
+
+/** Whether an agent runs there. A thread that ended can still carry the status of its last report. */
+function runsAgent(terminal: Terminal): boolean {
+  return !terminal.ended && (terminal.agent || terminal.status !== null);
+}
+
+/** Where a thread shows. `alone` is true for one with a pane and no orchestrator in the middle to open beside. */
+function showsIn(terminal: Terminal, alone: boolean): Thread["opens"] {
+  if (!terminal.live) return null;
+  return alone ? "pane" : "panel";
+}
+
+/** What to say about a session's kit. One that ended says nothing: it gets the kit of the day it is resumed. */
+function kitOf(terminal: Terminal): string | null {
+  return terminal.ended ? null : sessionKit(terminal);
 }
 
 /** The threads of a project. Its orchestrator is not one of them: it is the project's own session. */
@@ -64,22 +82,41 @@ export function projectThreads(snapshot: Snapshot, project: Project): Thread[] {
       project: project.name,
       title: sessionTitle(member, seat),
       status: member.status,
-      agent: member.agent || member.status !== null,
+      agent: runsAgent(member),
       active: member.address === snapshot.focused,
       resolved: member.resolved,
+      ended: member.ended,
       pane: seat?.pane.pane ?? null,
       tab: ownTab(seat),
       note: note(member),
       aside: spread ? (member.machine ?? LOCAL) : null,
-      kit: sessionKit(member),
+      kit: kitOf(member),
       since: changedAt(member, seat),
       checkout: checkout(seat, shared),
       refs,
       pulls,
-      opens: seat && !beside ? "pane" : "panel",
+      opens: showsIn(member, seat !== undefined && !beside),
       group: groupOf(member.status, member.resolved, leadPull(pulls)?.stage),
     };
   });
+}
+
+/**
+ * A step the person takes on a thread. To resolve it puts it away and ends
+ * its session. To resume it brings back a session that ended. To reopen it
+ * takes the mark from one that is resolved and still runs.
+ */
+export type Step = "resolve" | "resume" | "reopen";
+
+/**
+ * The steps a thread can take, the usual one first.
+ * - One that ended is resumed. While it is not resolved, it can be put away.
+ * - One that is resolved and still runs got only the mark, as from an
+ *   orchestrator of an older kit: to resolve it once more ends its session.
+ */
+export function stepsOf(thread: Pick<Thread, "ended" | "resolved">): readonly [Step, ...Step[]] {
+  if (thread.ended) return thread.resolved ? ["resume"] : ["resume", "resolve"];
+  return thread.resolved ? ["resolve", "reopen"] : ["resolve"];
 }
 
 /** The project that a terminal is a session of. */

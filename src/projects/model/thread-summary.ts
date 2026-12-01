@@ -9,9 +9,18 @@ export function threadAge(thread: Thread, now: number): string | null {
   return thread.since === null ? null : age(now - thread.since);
 }
 
-/** The line under a thread's title: where it runs, a kit that is not the mod's, and its pull requests. */
+/**
+ * What to say of a thread's session where its group does not: one that ended
+ * and is not resolved, and one that is resolved and runs on.
+ */
+export function sessionMark(thread: Pick<Thread, "ended" | "resolved">): string | null {
+  if (thread.ended) return thread.resolved ? null : "ended";
+  return thread.resolved ? "still running" : null;
+}
+
+/** The line under a thread's title: where it runs, a kit that is not the mod's, its session, and its pull requests. */
 export function threadDetail(thread: Thread): string | null {
-  return joinParts([thread.aside, thread.kit, stackLabel(thread.pulls)]);
+  return joinParts([thread.aside, thread.kit, sessionMark(thread), stackLabel(thread.pulls)]);
 }
 
 /** A thread's state, for a place that shows one thread. */

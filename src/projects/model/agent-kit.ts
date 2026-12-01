@@ -8,7 +8,7 @@ import type { Terminal } from "./terminal";
  * started with, so the label says which kit that was. Raise both numbers when
  * a session of an older kit would get a label, a script or a rule wrong.
  */
-export const KIT_VERSION = 1;
+export const KIT_VERSION = 2;
 
 /**
  * Every label that the kit and the mod put on a terminal: Ungroup takes them
@@ -21,6 +21,8 @@ export const LABELS: readonly string[] = [
   "task",
   "title",
   "kit",
+  "session",
+  "folder",
   "state",
   "report",
   "report-turn",
@@ -48,9 +50,21 @@ export function sessionKit(session: Pick<Terminal, "role" | "kit">): string | nu
 /**
  * The machines that have a session of an older kit; null is this computer. An
  * orchestrator starts its threads from the copy of the kit on its machine, so
- * that copy is as old as the session until the mod puts its own kit there.
+ * that copy is as old as the session until the mod puts its own kit there. A
+ * session that ended counts for nothing: it gets the kit of the day it is
+ * resumed.
  */
-export function staleMachines(sessions: readonly Pick<Terminal, "machine" | "role" | "kit">[]): (string | null)[] {
-  const old = sessions.filter((session) => sessionKit(session) === "old kit");
+export function staleMachines(
+  sessions: readonly Pick<Terminal, "machine" | "role" | "kit" | "ended">[],
+): (string | null)[] {
+  const old = sessions.filter((session) => !session.ended && sessionKit(session) === "old kit");
   return [...new Set(old.map((session) => session.machine))];
+}
+
+/** What `start.sh` prints once a session runs: its name, and the address of its terminal. */
+const STARTED = /^started \S+ as terminal (\S+)$/m;
+
+/** The address of the terminal that `start.sh` started, from what it printed. Null when it printed something else. */
+export function startedAddress(printed: string): string | null {
+  return STARTED.exec(printed)?.[1] ?? null;
 }

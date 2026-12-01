@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { KIT_VERSION, staleMachines } from "@baton/projects/model/agent-kit";
+import { KIT_VERSION, staleMachines, startedAddress } from "@baton/projects/model/agent-kit";
 import type { Terminal } from "@baton/projects/model/terminal";
 import { threadDetail } from "@baton/projects/model/thread-summary";
 import { projectThreads } from "@baton/projects/model/threads";
@@ -39,5 +39,25 @@ describe("the kit of a thread's session", () => {
       terminal({ address: "new/t6", role: "thread", kit: String(KIT_VERSION + 1) }),
     ];
     expect(staleMachines(sessions)).toEqual(["box", null]);
+  });
+
+  test("a session that ended brings no kit up to date: it gets the kit of the day it is resumed", () => {
+    const ended = terminal({ address: "far/t1", role: "thread", kit: null, live: false, ended: true });
+    expect(staleMachines([ended])).toEqual([]);
+  });
+});
+
+describe("what start.sh prints", () => {
+  test("names the terminal of the session it started", () => {
+    expect(startedAddress("started web-fix as terminal t9\n")).toBe("t9");
+    expect(startedAddress("started web-fix as terminal box/t1b\n")).toBe("box/t1b");
+  });
+
+  test("names it also after what a settings file printed", () => {
+    expect(startedAddress("a word of a check\nstarted web-fix as terminal t9\n")).toBe("t9");
+  });
+
+  test.each([[""], ["started web-fix"], ["web-fix runs as t9"]])("names none in %p", (printed) => {
+    expect(startedAddress(printed)).toBeNull();
   });
 });

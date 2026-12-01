@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Starts Claude as a session of a project, in the terminal that start.sh made
 # for it. The session gets the instructions of its role as an appended system
-# prompt, and the file that start.sh wrote as its first message.
+# prompt, and the file that start.sh wrote as its first message. A session
+# that is resumed (`--resume <id>` in its arguments) gets no first message.
 # start.sh alone runs it: launch.sh <orchestrator|thread> <name> [claude arguments]
 set -euo pipefail
 
@@ -23,6 +24,7 @@ readonly kit role name session_args
 # argument that changes how Claude asks before it acts. The person's own
 # arguments, in a settings file, are not looked at: they are the person's.
 # `${a[@]+"${a[@]}"}` gives an empty list as nothing, also in the bash 3.2 that macOS ships.
+resumed=false
 for argument in ${session_args[@]+"${session_args[@]}"}; do
   if [[ $argument == --permission-mode* || $argument == --dangerously-skip-permissions ]]; then
     [[ $allow_auto == true ]] || {
@@ -30,6 +32,8 @@ for argument in ${session_args[@]+"${session_args[@]}"}; do
       exit 1
     }
   fi
+  # A session that goes on with its conversation gets no first message.
+  [[ $argument != --resume ]] || resumed=true
 done
 
 # awake.sh keeps a Mac awake while the session works. Claude replaces this
@@ -49,11 +53,16 @@ done
 # The quotes keep an `&` of the path as it is, which bash 5.2 would replace.
 instructions=${instructions//<kit>/"$kit"}
 
+# `exec` keeps Claude the terminal's program, so that Herdr shows its status.
+if [[ $resumed == true ]]; then
+  exec claude ${claude_args[@]+"${claude_args[@]}"} --append-system-prompt "$instructions" \
+    ${session_args[@]+"${session_args[@]}"}
+fi
+
 # On a line of its own, a first message that is missing stops the script. As
 # an argument of `exec`, it would start Claude with no message.
 brief=$(<"$HOME/.claude/briefs/$name.md")
 
-# `exec` keeps Claude the terminal's program, so that Herdr shows its status.
 # `--` ends the options: a first message can start with a dash.
 exec claude ${claude_args[@]+"${claude_args[@]}"} --append-system-prompt "$instructions" \
   ${session_args[@]+"${session_args[@]}"} -- "$brief"

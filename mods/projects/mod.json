@@ -96,10 +96,10 @@
       "words": "github pr"
     },
     {
-      "title": "Resolve the open thread, or reopen it",
+      "title": "Resolve the open thread, or resume it when its session ended",
       "command": "projects.resolve",
       "group": "Projects",
-      "words": "done put away archive"
+      "words": "done put away archive end session continue"
     },
     {
       "title": "Rename the open thread",

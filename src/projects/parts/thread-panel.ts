@@ -1,7 +1,7 @@
 import { div, type AsyncContext, type Context, type Element } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { setAgentOrder } from "herdr";
-import { setResolved } from "../host/lifecycle";
+import { isStepping, takeStep } from "../host/thread-steps";
 import { reportFailureOf } from "../../kit/notices";
 import { openThreadMenu } from "../host/overlays";
 import { openThread } from "../host/navigation";
@@ -11,7 +11,7 @@ import { threadRow } from "../view/rows";
 import { readScene } from "../host/snapshot";
 import { isWaiting } from "../model/status";
 import { agentOrder, groupThreads, type ThreadGroup } from "../model/thread-order";
-import { projectThreads, type Thread } from "../model/threads";
+import { projectThreads, type Step, type Thread } from "../model/threads";
 import { heading, readTheme, TEXT, type Theme } from "../../ui/ui";
 import type { Part } from "../../ui/part";
 
@@ -76,17 +76,21 @@ export class ThreadPanel implements Part {
     return threadRow(
       colors,
       thread,
-      { hovered: this.hovered === thread.key, now },
+      { hovered: this.hovered === thread.key, stepping: isStepping(thread), now },
       {
-        onOpen: () => openThread(thread),
+        // A click on a thread whose session ended brings its session back: its terminal shows no Claude to talk to.
+        onOpen: (cx) => (thread.ended ? this.step(thread, "resume", cx) : openThread(thread)),
         onHover: (hovered, cx) => this.hover(thread.key, hovered, cx),
-        onResolve: (cx) => {
-          setResolved(thread, !thread.resolved);
-          this.hover(thread.key, false, cx);
-        },
+        onStep: (step, cx) => this.step(thread, step, cx),
         ...(tab && { onMenu: () => openThreadMenu(tab) }),
       },
     );
+  }
+
+  /** Takes a step of the thread. The row shows a spinner while it runs, in place of the buttons under the pointer. */
+  private step(thread: Thread, step: Step, cx: Context): void {
+    void takeStep(thread, step);
+    this.hover(thread.key, false, cx);
   }
 
   /** Herdr's agent shortcuts follow the list: it is told the order when that order changes. */
