@@ -1,7 +1,8 @@
 import { div, svg, type Context, type Element } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { REVIEW } from "../mod";
-import { chromeIcon, iconButton, optional, spinner, tabFace, type Handler, type Theme } from "../../ui/ui";
+import { chromeIcon, iconButton, labelButton, optional, spinner, tabFace, type Handler, type Theme } from "../../ui/ui";
+import { tipOf } from "../model/commands";
 import type { DiffFile } from "../model/diff";
 import type { Layer } from "../request";
 import { counts } from "./counts";
@@ -13,6 +14,8 @@ export interface ReviewHead {
   readonly files: readonly DiffFile[];
   readonly loading: boolean;
   readonly onRefresh: Handler;
+  /** Shows the keys of the review in place of the diff, or the diff again. */
+  readonly onKeys: Handler;
   readonly onClose: Handler;
 }
 
@@ -84,9 +87,24 @@ export function reviewHead(colors: Theme, props: ReviewHead): Element {
         : iconButton(colors, {
             id: "review-refresh",
             icon: `mods/${REVIEW}/refresh.svg`,
-            tip: "Read the diff again",
+            tip: tipOf("refresh"),
             onClick: props.onRefresh,
           }),
     )
-    .child(iconButton(colors, { id: "review-close", icon: chromeIcon("x"), tip: "Close", onClick: props.onClose }));
+    .child(
+      labelButton(colors, {
+        id: "review-keys",
+        label: "Keys",
+        tip: tipOf("keys"),
+        onClick: props.onKeys,
+      }),
+    )
+    .child(
+      iconButton(colors, {
+        id: "review-close",
+        icon: chromeIcon("x"),
+        tip: tipOf("close"),
+        onClick: props.onClose,
+      }),
+    );
 }

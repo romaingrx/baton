@@ -115,6 +115,87 @@ of a thread's state and pull requests: when the terminal ends, they are gone.
 - **Commands:** the copy of the mod in the sidebar runs the `projects.*`
   commands, and watches the waits, so they need the sidebar on show.
 
+## Commands and keys
+
+Each mod names its commands once: `src/projects/model/commands.ts` and
+`src/review/model/commands.ts`. A command has a name, what it does in words,
+more words for the palette, its keys in Herdr's spelling (`cmd-shift-r`), and
+its scope: the state of the mod in which it applies, such as "a comment is
+open". No key and no title is written in a second place:
+
+- `bun run generate` (`scripts/generate.ts`) writes the palette of
+  `mods/projects/mod.json`, the shipped `keys.json` and the two tables of
+  `docs/guide.md`, between their marks. A test fails while one of these files
+  is not what the script writes.
+- A handler for each command is a field of a record whose keys are the
+  command names: a command without a handler does not compile.
+- A tooltip in the layout names the key that `keys()` gives for its command:
+  the person's `keys.json` as it is now, not the shipped default.
+- A sheet of keys (`src/ui/key-list.ts`) shows the commands of a mod in one
+  group for each scope, and lights the groups that apply now. Both mods draw
+  it from `keyGroups` of `src/kit/commands.ts`.
+  - In the layout it is a part of `projects`, opened as a window by
+    `projects.keys`: a window stays, takes no keyboard and can be dragged, so
+    a person reads a key and presses it. It shows the keys of `keys()`. The
+    copy of the mod in the sidebar opens it and the sheet is another copy:
+    they share the overlay's name through the module (`host/overlays.ts`).
+  - In the review it is a column beside the diff, shown by `review.keys`. A
+    window of Herdr is under a dialog, so the review draws its own.
+
+The keys follow what a person knows from other apps, where one has a key for
+the same thing.
+
+- In the layout: Files and the right panel as in VS Code, the sheet of keys
+  as in Slack, and Herdr's own keys to rename and for a tab, an agent and a
+  space, for a project and a thread.
+- In the review: the keys of GitHub and Gerrit to move, to take lines, to
+  comment and to step through the files. `keep` and `send` have one key,
+  which sends the form the person is in, as on GitHub: the comment in the
+  comment box, the review in the note on the branch. Each has its scope, and
+  on the diff the key is no command: a second press after a comment is kept
+  must not send the review. A test refuses two commands with one key in one
+  state of the mod.
+- "The open thread", for the commands of the layout that act on a thread, is
+  the thread with the keyboard, else the one the panel shows (`openThreadOf`).
+  They differ where a thread has a pane of its own. The thread's header over
+  the panel then names no key for those commands, and `projects.thread`,
+  Files and Changes stay with the panel's thread.
+- Not followed: the usual key to move between panes is Herdr's `pane.go`,
+  which does not reach the panel's thread. It keeps its keys for a split in
+  the middle, and the two keyboard commands have keys of their own.
+
+Where a key applies is the difference between the two mods.
+
+- **`projects`:** a terminal has the keyboard nearly all the time, and takes
+  every key that keys.json does not bind. So each key is in the section
+  `layout:projects` of keys.json and has Command in it (or is a function
+  key), and Herdr sends `projects.<command>` to the sidebar's copy. A test
+  refuses a key that would write in a terminal.
+- **`review`:** the dialog has the keyboard, so it reads the keys itself with
+  `on_key_down`, and plain keys such as `J` are free. A key runs the command
+  that has it among the scopes that apply now (`scopesAt`). A key that writes
+  runs no command while a text field of the review has the keyboard; a key
+  with Command, Control or Option does, and so does Escape. The dialog knows
+  which field has the keyboard from where it moved it itself, and from the
+  field's own `focus` and `blur` for a click. Herdr's sections of
+  keys.json have no word on what `mod:<name>` covers, so the review's keys are
+  not shipped there. The review also runs `review.<command>` from
+  `nextCommand`: a person can bind one in keys.json, and
+  `herdr-app do review.next-line` drives a review without a key press.
+- `install.sh` adds the shipped keys to the person's keys.json with `jq`,
+  and only adds: a key that the file binds in that section stays, and a
+  command that the file binds anywhere gets no second key. Herdr brings its
+  own new default keys only to a keys.json that nobody changed, so a file
+  that got Baton's keys is the person's from then on.
+- The key of a command is tried by a person, not by a test: `herdr-app do`
+  sends a command, and nothing sends a key press.
+
+The design of the registry follows the shortcuts of
+[ui-sdk](https://ui-sdk.dev/docs/react/hooks/shortcuts): one entry with a
+description and a scope for each shortcut, a list of those that can run now
+for a help view, a formatter for a key, and plain keys that stay with a text
+field. Its components need a browser's DOM, so no code of it is in the bundle.
+
 ## The agent kit
 
 `mods/projects/agent` is the kit: the scripts and the role files of a session.
@@ -240,7 +321,7 @@ its bundle from it.
 
 ```sh
 bun install
-bun run build     # type check, lint, format check, tests, bundle
+bun run build     # type check, lint, format check, generate, tests, bundle
 bun run reload    # install.sh --reload: make Herdr load the mods again
 ```
 

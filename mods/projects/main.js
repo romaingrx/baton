@@ -1,9 +1,9 @@
 // src/mods/projects.ts
-import { View, div as div9 } from "gpui-kit";
+import { View, div as div11 } from "gpui-kit";
 import { props } from "herdr";
 
 // src/projects/host/background.ts
-import { checking, nextCommand, setBadge, window } from "herdr";
+import { checking, setBadge, window } from "herdr";
 
 // src/projects/host/agent.ts
 import { appHome } from "herdr";
@@ -102,6 +102,89 @@ function moveMemory(on, from, to) {
   return runProgram(kitScript("move-memory.sh"), args, { timeout: START_TIMEOUT, name: "the move of the memory" });
 }
 
+// src/projects/host/commands.ts
+import { nextCommand } from "herdr";
+
+// src/kit/keys.ts
+var HELD = ["ctrl", "alt", "shift", "cmd"];
+var HELD_SIGNS = { ctrl: "⌃", alt: "⌥", shift: "⇧", cmd: "⌘" };
+var KEY_SIGNS = {
+  enter: "↩",
+  escape: "Esc",
+  backspace: "⌫",
+  tab: "⇥",
+  space: "Space",
+  up: "↑",
+  down: "↓",
+  left: "←",
+  right: "→"
+};
+function chordOf(keys) {
+  const cut = keys.endsWith("-") ? keys.length - 2 : keys.lastIndexOf("-");
+  if (cut < 0)
+    return { held: [], key: keys };
+  return { held: keys.slice(0, cut).split("-"), key: keys.slice(cut + 1) };
+}
+function spelled(keys) {
+  const { held, key } = chordOf(keys);
+  const known = HELD.filter((name) => held.includes(name));
+  const others = held.filter((name) => !known.includes(name)).sort();
+  return [...known, ...others, key].join("-");
+}
+function sameKey(a, b) {
+  return spelled(a) === spelled(b);
+}
+function formatKey(keys) {
+  const { held, key } = chordOf(keys);
+  const signs = HELD.filter((name) => held.includes(name)).map((name) => HELD_SIGNS[name] ?? name);
+  return `${signs.join("")}${KEY_SIGNS[key] ?? key.toUpperCase()}`;
+}
+function withKey(tip, keys) {
+  return keys === null ? tip : `${tip} (${formatKey(keys)})`;
+}
+var GLOBAL = "global";
+function boundKey(bindings, action, section) {
+  const own = bindings.filter((binding) => binding.section === section);
+  const direct = own.find((binding) => binding.action === action);
+  if (direct)
+    return direct.keys;
+  const reaches = (binding) => !own.some((other) => sameKey(other.keys, binding.keys));
+  const general = bindings.find((binding) => binding.section === GLOBAL && binding.action === action && reaches(binding));
+  return general?.keys ?? null;
+}
+
+// src/kit/commands.ts
+function actionOf(mod, id) {
+  return `${mod}.${id}`;
+}
+function titleOf(commands, id) {
+  return commands.find((command) => command.id === id)?.title ?? id;
+}
+function familyRow(members, family) {
+  const bound = members.flatMap((keys) => keys.slice(0, 1));
+  const [first] = bound;
+  const last = bound[bound.length - 1];
+  if (first === undefined || last === undefined)
+    return { keys: [], through: false, title: family };
+  return bound.length > 1 ? { keys: [first, last], through: true, title: family } : { keys: [first], through: false, title: family };
+}
+function rowsOf(commands, keysOf) {
+  return commands.flatMap((command) => {
+    const { family } = command;
+    if (family === undefined)
+      return [{ keys: keysOf(command), through: false, title: command.title }];
+    const members = commands.filter((other) => other.family === family);
+    return members[0] === command ? [familyRow(members.map(keysOf), family)] : [];
+  });
+}
+function keyGroups(commands, scopes, active, keysOf = (command) => command.keys) {
+  return scopes.map((scope) => ({
+    title: scope.title,
+    live: active.includes(scope.id),
+    rows: rowsOf(commands.filter((command) => command.scope === scope.id), keysOf)
+  }));
+}
+
 // src/kit/notices.ts
 import { notify } from "herdr";
 function reportFailure(title, outcome) {
@@ -112,18 +195,102 @@ function reportFailureOf(title, work) {
   settle(work).then((outcome) => reportFailure(title, outcome));
 }
 
-// src/projects/host/overlays.ts
-import { openOverlay as openOverlay2 } from "herdr";
-
-// src/review/open.ts
-import { openOverlay } from "herdr";
-
-// src/review/mod.ts
-var REVIEW = "review";
-
-// src/review/open.ts
-function openReview(request) {
-  openOverlay({ mod: REVIEW, kind: "dialog", modal: true, width: 0.92, height: 0.9, props: { request } });
+// src/projects/model/commands.ts
+var KEY_SECTION = "layout:projects";
+var SCOPES = [
+  { id: "layout", title: "In the layout" },
+  { id: "thread", title: "On the open thread" }
+];
+function scopesAt(threadOpen) {
+  return threadOpen ? ["layout", "thread"] : ["layout"];
+}
+var NAMED = [
+  { id: "new", title: "New project", words: "start orchestrator", keys: ["cmd-shift-n"], scope: "layout" },
+  {
+    id: "next-waiting",
+    title: "Next session that waits for you",
+    words: "needs you blocked thread",
+    keys: ["cmd-j"],
+    scope: "layout"
+  },
+  { id: "next", title: "Next project", keys: ["cmd-alt-]"], scope: "layout" },
+  { id: "prev", title: "Previous project", keys: ["cmd-alt-["], scope: "layout" },
+  { id: "next-thread", title: "Next thread", words: "open", keys: ["cmd-]"], scope: "layout" },
+  { id: "prev-thread", title: "Previous thread", words: "open", keys: ["cmd-["], scope: "layout" },
+  { id: "threads", title: "Thread list", words: "back all threads", keys: ["cmd-l"], scope: "layout" },
+  {
+    id: "orchestrator",
+    title: "Keyboard to the orchestrator",
+    words: "focus middle",
+    keys: ["cmd-shift-left"],
+    scope: "layout"
+  },
+  {
+    id: "thread",
+    title: "Keyboard to the thread in the right panel",
+    words: "focus panel",
+    keys: ["cmd-shift-right"],
+    scope: "layout"
+  },
+  { id: "rename-project", title: "Rename the project", keys: ["shift-f2"], scope: "layout" },
+  {
+    id: "files",
+    title: "Files, under the thread in the right panel, else in the panel's tab",
+    words: "drawer panel explorer",
+    keys: ["cmd-shift-e"],
+    scope: "layout"
+  },
+  {
+    id: "changes",
+    title: "Changes, under the thread in the right panel, else in the panel's tab",
+    words: "drawer panel git",
+    keys: ["cmd-shift-g"],
+    scope: "layout"
+  },
+  { id: "panel", title: "Show or hide the right panel", words: "threads toggle", keys: ["cmd-alt-b"], scope: "layout" },
+  { id: "keys", title: "Show these keys, or hide them", words: "shortcuts help", keys: ["cmd-/"], scope: "layout" },
+  {
+    id: "review",
+    title: "Review the open thread",
+    words: "diff comment code branch",
+    keys: ["cmd-r"],
+    scope: "thread"
+  },
+  {
+    id: "pull-request",
+    title: "Open the pull request of the open thread in the browser",
+    words: "github pr",
+    keys: ["cmd-o"],
+    scope: "thread"
+  },
+  {
+    id: "resolve",
+    title: "Resolve the open thread, or reopen it",
+    words: "done put away archive",
+    keys: ["cmd-e"],
+    scope: "thread"
+  },
+  { id: "rename-thread", title: "Rename the open thread", keys: ["f2"], scope: "thread" }
+];
+var PLACES = 9;
+var SELECT_PREFIX = "select-";
+var SELECT_NAME = /^select-([1-9])$/;
+var SELECT = Array.from({ length: PLACES }, (_, index) => ({
+  id: `${SELECT_PREFIX}${index + 1}`,
+  title: `Show project ${index + 1}`,
+  keys: [`cmd-${index + 1}`],
+  scope: "layout",
+  unlisted: true,
+  family: "Show the project at that place of the list"
+}));
+var NAMED_COMMANDS = NAMED;
+var COMMANDS = [...NAMED, ...SELECT];
+function namedCommand(name) {
+  return NAMED_COMMANDS.find((command) => command.id === name)?.id ?? null;
+}
+function selectedPlace(name) {
+  const digit = SELECT_NAME.exec(name)?.[1];
+  return digit === undefined ? null : Number(digit) - 1;
 }
 
 // src/kit/github.ts
@@ -260,6 +427,35 @@ function stackLabel(stack) {
   return runs.length ? runs.map((run) => `${run.numbers.join(" ")} ${STAGE_WORDS[run.stage]}`).join(", ") : null;
 }
 
+// src/projects/model/agent-kit.ts
+var KIT_VERSION = 1;
+var LABELS = [
+  "project",
+  "role",
+  "task",
+  "title",
+  "kit",
+  "state",
+  "report",
+  "report-turn",
+  "handled",
+  "resolved",
+  "pulls"
+];
+function kitMark(label) {
+  const version = label === null ? 0 : Number(label);
+  if (version === KIT_VERSION)
+    return null;
+  return version > KIT_VERSION ? "newer kit" : "old kit";
+}
+function sessionKit(session) {
+  return session.role === null ? null : kitMark(session.kit);
+}
+function staleMachines(sessions) {
+  const old = sessions.filter((session) => sessionKit(session) === "old kit");
+  return [...new Set(old.map((session) => session.machine))];
+}
+
 // src/projects/model/status.ts
 var GROUPS = [
   { id: "review", label: "Ready for review" },
@@ -323,176 +519,6 @@ function groupLabel(group) {
   return GROUPS.find((candidate) => candidate.id === group)?.label ?? group;
 }
 
-// src/projects/model/terminal.ts
-function currentReport(labels, turn) {
-  return String(labels["report-turn"]) === String(turn) ? parseReported(labels.state) : null;
-}
-function machineOf(address) {
-  const slash = address.indexOf("/");
-  return slash < 0 ? null : address.slice(0, slash);
-}
-function parseTerminal(raw) {
-  const address = text(raw.address);
-  if (!address || raw.state !== "live")
-    return null;
-  const labels = asRecord(raw.labels);
-  return {
-    address,
-    machine: machineOf(address),
-    name: text(raw.name),
-    title: text(raw.title) ?? "",
-    status: parseStatus(raw.status),
-    activity: text(asRecord(raw.report).msg),
-    since: typeof raw.status_ms === "number" ? raw.status_ms : null,
-    agent: asRecord(raw.program).agent === true,
-    project: text(labels.project),
-    role: text(labels.role),
-    heading: text(labels.title),
-    reported: currentReport(labels, raw.turn),
-    resolved: labels.resolved === "true",
-    declared: parseDeclared(labels.pulls),
-    kit: text(labels.kit)
-  };
-}
-
-// src/projects/model/review-of.ts
-function layerOf(pull) {
-  const { number, url, title, base, head } = pull;
-  return { number, url, title, state: stageLabel(pull.stage), base, head };
-}
-function reviewOf(thread, tell) {
-  if (!thread.checkout)
-    return null;
-  const open = openPulls(thread.pulls);
-  return {
-    title: thread.title,
-    place: { folder: thread.checkout.folder, machine: machineOf(thread.key) },
-    branch: thread.checkout.branch,
-    layers: open.map(layerOf),
-    opens: leadPull(open)?.number ?? null,
-    sendTo: { terminal: thread.key, command: [tell, thread.key] }
-  };
-}
-
-// src/projects/host/overlays.ts
-function askName(title, value, command, args) {
-  openOverlay2({ mod: "prompt", kind: "dialog", width: 420, props: { title, value, command: { name: command, args } } });
-}
-function canRename(thread) {
-  return thread.pane !== null;
-}
-function renameThread(thread) {
-  if (thread.tab)
-    askName("Rename thread", thread.title, "tab.rename", { id: thread.tab.id });
-  else if (thread.pane)
-    askName("Rename thread", thread.title, "pane.rename", { pane: thread.pane });
-}
-function openThreadMenu(tab) {
-  openOverlay2({ mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: tab } });
-}
-function openNewProjectDialog() {
-  openOverlay2({ mod: MOD, kind: "dialog", width: 440, props: { part: "new-project" } });
-}
-function openRenameProjectDialog(project) {
-  openOverlay2({ mod: MOD, kind: "dialog", width: 420, props: { part: "rename-project", project } });
-}
-function openProjectMenu(project) {
-  openOverlay2({ mod: MOD, kind: "popup", width: 220, height: 103, props: { part: "project-menu", project } });
-}
-function openReview2(thread) {
-  const request = reviewOf(thread, kitScript("tell.sh"));
-  if (request)
-    openReview(request);
-}
-
-// src/projects/model/agent-kit.ts
-var KIT_VERSION = 1;
-var LABELS = [
-  "project",
-  "role",
-  "task",
-  "title",
-  "kit",
-  "state",
-  "report",
-  "report-turn",
-  "handled",
-  "resolved",
-  "pulls"
-];
-function kitMark(label) {
-  const version = label === null ? 0 : Number(label);
-  if (version === KIT_VERSION)
-    return null;
-  return version > KIT_VERSION ? "newer kit" : "old kit";
-}
-function sessionKit(session) {
-  return session.role === null ? null : kitMark(session.kit);
-}
-function staleMachines(sessions) {
-  const old = sessions.filter((session) => sessionKit(session) === "old kit");
-  return [...new Set(old.map((session) => session.machine))];
-}
-
-// src/projects/host/panel.ts
-import { appHome as appHome2, layout, shared as shared2 } from "herdr";
-
-// src/projects/model/layout-tree.ts
-var PANEL = "panel";
-var PANEL_STACK = "panel-body";
-var THREAD = "thread";
-var THREAD_TERMINAL = "thread-terminal";
-var THREAD_DRAWER = "thread-drawer";
-var THREAD_HEAD_HEIGHT = 56;
-function findNode(node, id) {
-  if (!node || node.id === id)
-    return node;
-  for (const child of node.children ?? []) {
-    const found = findNode(child, id);
-    if (found)
-      return found;
-  }
-  return;
-}
-function threadView(terminal) {
-  return {
-    id: THREAD,
-    type: "column",
-    resizable: false,
-    children: [
-      {
-        id: "thread-head",
-        type: "block",
-        size: { px: THREAD_HEAD_HEIGHT },
-        content: { mod: MOD, props: { part: "thread-head" } }
-      },
-      { id: THREAD_TERMINAL, type: "block", size: { weight: 3 }, content: { terminal } },
-      {
-        id: THREAD_DRAWER,
-        type: "stack",
-        size: { weight: 2 },
-        hidden: true,
-        active: "thread-files",
-        children: [
-          { id: "thread-files", type: "block", content: { mod: "files" } },
-          { id: "thread-changes", type: "block", content: { mod: "changes" } }
-        ]
-      }
-    ]
-  };
-}
-function withThread(node, terminal) {
-  if (!node.children)
-    return node;
-  const children = node.children.filter((child) => child.id !== THREAD).map((child) => withThread(child, terminal));
-  if (node.id !== PANEL_STACK || terminal === null)
-    return { ...node, children };
-  return { ...node, children: [...children, threadView(terminal)] };
-}
-
-// src/projects/host/store.ts
-import { setShared, shared } from "herdr";
-
 // src/projects/model/projects.ts
 var ORCHESTRATOR = "orchestrator";
 var LOCAL = "local";
@@ -553,6 +579,9 @@ function renameInOrder(order, from, to) {
   return order.map((name) => name === from ? to : name);
 }
 
+// src/projects/host/store.ts
+import { setShared, shared } from "herdr";
+
 // src/projects/model/views.ts
 function parseViews(value) {
   return parseRecord(value, (thread) => typeof thread === "string" || thread === null ? thread : undefined);
@@ -608,6 +637,96 @@ function renameStored(from, to) {
   setShared(VIEWS, withRename(readViews(), from, to));
 }
 
+// src/projects/host/lifecycle.ts
+function label(address, labels) {
+  return core(["label", address, ...labels]);
+}
+function setResolved(thread, resolved) {
+  reportFailureOf("Could not change the thread", () => label(thread.key, [`resolved=${resolved ? "true" : ""}`]));
+}
+async function renameProject(project, name) {
+  const moved = await all(project.machines.map((on) => moveMemory(on, project.name, name)));
+  if (!moved.ok)
+    return moved;
+  const labelled = await all(project.members.map((member) => label(member.address, [`project=${name}`])));
+  if (!labelled.ok)
+    return labelled;
+  renameStored(project.name, name);
+  const lead = leadOf(project);
+  if (!lead || !(lead.agent || lead.status !== null))
+    return DONE;
+  return sendToSession(lead.address, `The person renamed this project to "${name}". Its memory folder has that name now.`);
+}
+async function closeProject(ownSpace, outside) {
+  const closed = ownSpace ? runCommand("space.close", { id: ownSpace, confirmed: true }) : DONE;
+  if (!closed.ok)
+    return closed;
+  return all(outside.map((address) => core(["kill", address])));
+}
+function ungroupProject(project) {
+  const cleared = LABELS.map((name) => `${name}=`);
+  return all(project.members.map((member) => label(member.address, cleared)));
+}
+
+// src/projects/host/panel.ts
+import { appHome as appHome2, layout, shared as shared2 } from "herdr";
+
+// src/projects/model/layout-tree.ts
+var PANEL = "panel";
+var PANEL_STACK = "panel-body";
+var THREAD = "thread";
+var THREAD_TERMINAL = "thread-terminal";
+var THREAD_DRAWER = "thread-drawer";
+var THREAD_HEAD_HEIGHT = 56;
+function shownThread(panel) {
+  return panel.hidden || panel.active !== THREAD ? null : panel.thread;
+}
+function findNode(node, id) {
+  if (!node || node.id === id)
+    return node;
+  for (const child of node.children ?? []) {
+    const found = findNode(child, id);
+    if (found)
+      return found;
+  }
+  return;
+}
+function threadView(terminal) {
+  return {
+    id: THREAD,
+    type: "column",
+    resizable: false,
+    children: [
+      {
+        id: "thread-head",
+        type: "block",
+        size: { px: THREAD_HEAD_HEIGHT },
+        content: { mod: MOD, props: { part: "thread-head" } }
+      },
+      { id: THREAD_TERMINAL, type: "block", size: { weight: 3 }, content: { terminal } },
+      {
+        id: THREAD_DRAWER,
+        type: "stack",
+        size: { weight: 2 },
+        hidden: true,
+        active: "thread-files",
+        children: [
+          { id: "thread-files", type: "block", content: { mod: "files" } },
+          { id: "thread-changes", type: "block", content: { mod: "changes" } }
+        ]
+      }
+    ]
+  };
+}
+function withThread(node, terminal) {
+  if (!node.children)
+    return node;
+  const children = node.children.filter((child) => child.id !== THREAD).map((child) => withThread(child, terminal));
+  if (node.id !== PANEL_STACK || terminal === null)
+    return { ...node, children };
+  return { ...node, children: [...children, threadView(terminal)] };
+}
+
 // src/projects/host/panel.ts
 var BASE = `mods/${MOD}/layout.json`;
 function asNode(value) {
@@ -637,6 +756,9 @@ function selectPanel(panel) {
 function togglePanel() {
   return runCommand("layout.toggle", { id: PANEL });
 }
+function showPanel() {
+  return runCommand("layout.show", { id: PANEL });
+}
 function toggleDrawer(drawer) {
   if (readPanel().drawer === drawer)
     return runCommand("layout.hide", { id: THREAD_DRAWER });
@@ -659,7 +781,8 @@ function showThreadInPanel(terminal, focus) {
   const selected = selectPanel(THREAD);
   if (!selected.ok || !focus)
     return selected;
-  return focusTerminal(terminal);
+  const visible = showPanel();
+  return visible.ok ? focusTerminal(terminal) : visible;
 }
 function parseBase(base) {
   const read = parseJson(base);
@@ -702,6 +825,38 @@ function usualFolder(snapshot, machine) {
   return live ?? (space.folder || null);
 }
 
+// src/projects/model/terminal.ts
+function currentReport(labels, turn) {
+  return String(labels["report-turn"]) === String(turn) ? parseReported(labels.state) : null;
+}
+function machineOf(address) {
+  const slash = address.indexOf("/");
+  return slash < 0 ? null : address.slice(0, slash);
+}
+function parseTerminal(raw) {
+  const address = text(raw.address);
+  if (!address || raw.state !== "live")
+    return null;
+  const labels = asRecord(raw.labels);
+  return {
+    address,
+    machine: machineOf(address),
+    name: text(raw.name),
+    title: text(raw.title) ?? "",
+    status: parseStatus(raw.status),
+    activity: text(asRecord(raw.report).msg),
+    since: typeof raw.status_ms === "number" ? raw.status_ms : null,
+    agent: asRecord(raw.program).agent === true,
+    project: text(labels.project),
+    role: text(labels.role),
+    heading: text(labels.title),
+    reported: currentReport(labels, raw.turn),
+    resolved: labels.resolved === "true",
+    declared: parseDeclared(labels.pulls),
+    kit: text(labels.kit)
+  };
+}
+
 // src/projects/host/snapshot.ts
 function isPresent(value) {
   return value !== null;
@@ -730,6 +885,35 @@ function readOffline() {
 }
 function readScene() {
   return buildScene(readSnapshot(), readOrder());
+}
+
+// src/kit/step.ts
+function neighbor(items, from, step) {
+  const count = items.length;
+  const start = from ?? (step === 1 ? -1 : 0);
+  return items[(start + step + count) % count];
+}
+
+// src/projects/model/thread-order.ts
+function longestFirst(a, b) {
+  return (a.since ?? Number.POSITIVE_INFINITY) - (b.since ?? Number.POSITIVE_INFINITY);
+}
+var QUEUES = ["review", "waiting", "finished"];
+function groupThreads(threads) {
+  return GROUPS.map((group) => {
+    const members = threads.filter((thread) => thread.group === group.id);
+    return { ...group, threads: QUEUES.includes(group.id) ? members.sort(longestFirst) : members };
+  }).filter((group) => group.threads.length > 0);
+}
+function agentOrder(agents, shown) {
+  const place = new Map(shown.map((thread, index) => [thread.key, index]));
+  const rank = (agent) => place.get(agent.address) ?? Number.POSITIVE_INFINITY;
+  return [...agents].sort((a, b) => rank(a) - rank(b)).map((agent) => agent.address);
+}
+function steppedThread(threads, open, step) {
+  const order = groupThreads(threads).flatMap((group) => group.threads).filter((thread) => !thread.resolved);
+  const at = order.findIndex((thread) => thread.key === open);
+  return neighbor(order, at < 0 ? null : at, step);
 }
 
 // src/kit/text.ts
@@ -863,26 +1047,12 @@ function threadAt(snapshot, projects, address) {
   const owner = ownerOf(projects, address);
   return owner && projectThreads(snapshot, owner).find((thread) => thread.key === address);
 }
+function openThreadOf(snapshot, projects, shown) {
+  return threadAt(snapshot, projects, snapshot.focused) ?? threadAt(snapshot, projects, shown);
+}
 function projectHome(snapshot, project) {
   const { seated } = places(snapshot);
   return project.members.find((member) => seated.has(member.address))?.address ?? null;
-}
-
-// src/projects/model/thread-order.ts
-function longestFirst(a, b) {
-  return (a.since ?? Number.POSITIVE_INFINITY) - (b.since ?? Number.POSITIVE_INFINITY);
-}
-var QUEUES = ["review", "waiting", "finished"];
-function groupThreads(threads) {
-  return GROUPS.map((group) => {
-    const members = threads.filter((thread) => thread.group === group.id);
-    return { ...group, threads: QUEUES.includes(group.id) ? members.sort(longestFirst) : members };
-  }).filter((group) => group.threads.length > 0);
-}
-function agentOrder(agents, shown) {
-  const place = new Map(shown.map((thread, index) => [thread.key, index]));
-  const rank = (agent) => place.get(agent.address) ?? Number.POSITIVE_INFINITY;
-  return [...agents].sort((a, b) => rank(a) - rank(b)).map((agent) => agent.address);
 }
 
 // src/projects/model/waits.ts
@@ -947,12 +1117,70 @@ function dropProject(scene, moved, target) {
 }
 function stepProject(step) {
   const scene = readScene();
-  const count = scene.projects.length;
   const shown = scene.shown ? scene.projects.indexOf(scene.shown) : null;
-  const from = shown ?? (step === 1 ? -1 : 0);
-  const next = scene.projects[(from + step + count) % count];
+  const next = neighbor(scene.projects, shown, step);
   if (next)
     openProject(scene, next);
+}
+function readOpenThread() {
+  const { snapshot, projects } = readScene();
+  return openThreadOf(snapshot, projects, shownThread(readPanel()));
+}
+function readPanelThread() {
+  const { snapshot, projects } = readScene();
+  return threadAt(snapshot, projects, shownThread(readPanel()));
+}
+function stepThread(step) {
+  const { snapshot, shown } = readScene();
+  if (!shown)
+    return;
+  const next = steppedThread(projectThreads(snapshot, shown), readOpenThread()?.key ?? null, step);
+  if (next)
+    openThread(next);
+}
+function focusOrchestrator() {
+  const { snapshot, shown } = readScene();
+  const home = shown ? projectHome(snapshot, shown) : null;
+  if (home)
+    reportView(focusTerminal(home));
+}
+function awayFromThread(step) {
+  const thread = shownThread(readPanel());
+  const typing = thread !== null && readScene().snapshot.focused === thread;
+  step();
+  if (typing)
+    focusOrchestrator();
+}
+function leaveThread() {
+  awayFromThread(showThreadList);
+}
+function toggleRightPanel() {
+  awayFromThread(() => reportView(togglePanel()));
+}
+function settleThread(thread) {
+  setResolved(thread, !thread.resolved);
+  if (shownThread(readPanel()) === thread.key)
+    leaveThread();
+}
+function focusPanelThread() {
+  const thread = readPanelThread();
+  if (thread)
+    openThread(thread);
+}
+var FILES = { drawer: "thread-files", tab: "files" };
+var CHANGES = { drawer: "thread-changes", tab: "changes" };
+function showTab(tab) {
+  const selected = selectPanel(tab);
+  return selected.ok ? showPanel() : selected;
+}
+function toggleSide(side) {
+  const panel = readPanel();
+  if (shownThread(panel) !== null)
+    reportView(toggleDrawer(side.drawer));
+  else if (!panel.hidden && panel.active === side.tab)
+    showThreadList();
+  else
+    reportView(showTab(side.tab));
 }
 function openNextWait() {
   const scene = readScene();
@@ -975,6 +1203,143 @@ function selectProject(index) {
   const project = scene.projects[index];
   if (project)
     openProject(scene, project);
+}
+
+// src/projects/host/overlays.ts
+import { closeOverlay, openOverlay as openOverlay2 } from "herdr";
+
+// src/review/open.ts
+import { openOverlay } from "herdr";
+
+// src/review/mod.ts
+var REVIEW = "review";
+
+// src/review/open.ts
+function openReview(request) {
+  openOverlay({ mod: REVIEW, kind: "dialog", modal: true, width: 0.92, height: 0.9, props: { request } });
+}
+
+// src/projects/model/review-of.ts
+function layerOf(pull) {
+  const { number, url, title, base, head } = pull;
+  return { number, url, title, state: stageLabel(pull.stage), base, head };
+}
+function reviewOf(thread, tell) {
+  if (!thread.checkout)
+    return null;
+  const open = openPulls(thread.pulls);
+  return {
+    title: thread.title,
+    place: { folder: thread.checkout.folder, machine: machineOf(thread.key) },
+    branch: thread.checkout.branch,
+    layers: open.map(layerOf),
+    opens: leadPull(open)?.number ?? null,
+    sendTo: { terminal: thread.key, command: [tell, thread.key] }
+  };
+}
+
+// src/projects/host/overlays.ts
+function askName(title, value, command, args) {
+  openOverlay2({ mod: "prompt", kind: "dialog", width: 420, props: { title, value, command: { name: command, args } } });
+}
+function canRename(thread) {
+  return thread.pane !== null;
+}
+function renameThread(thread) {
+  if (thread.tab)
+    askName("Rename thread", thread.title, "tab.rename", { id: thread.tab.id });
+  else if (thread.pane)
+    askName("Rename thread", thread.title, "pane.rename", { pane: thread.pane });
+}
+function openThreadMenu(tab) {
+  openOverlay2({ mod: "menu", kind: "popup", width: 200, props: { tab: "tab", target: tab } });
+}
+function openNewProjectDialog() {
+  openOverlay2({ mod: MOD, kind: "dialog", width: 440, props: { part: "new-project" } });
+}
+function openRenameProjectDialog(project) {
+  openOverlay2({ mod: MOD, kind: "dialog", width: 420, props: { part: "rename-project", project } });
+}
+function openProjectMenu(project) {
+  openOverlay2({ mod: MOD, kind: "popup", width: 220, height: 103, props: { part: "project-menu", project } });
+}
+var keySheet = null;
+var KEY_SHEET = { key: "baton-keys", width: 360, height: 0.8, at: { x: 8, y: 44 } };
+function toggleKeySheet() {
+  if (keySheet !== null) {
+    closeOverlay(keySheet);
+    keySheet = null;
+    return;
+  }
+  keySheet = openOverlay2({ mod: MOD, kind: "window", ...KEY_SHEET, props: { part: "keys" } });
+}
+function keySheetOpened(overlay) {
+  keySheet = overlay;
+}
+function keySheetClosed(overlay) {
+  if (keySheet === overlay)
+    keySheet = null;
+}
+function openReview2(thread) {
+  const request = reviewOf(thread, kitScript("tell.sh"));
+  if (request)
+    openReview(request);
+}
+
+// src/projects/host/commands.ts
+function onOpenThread(act) {
+  return (cx) => {
+    const thread = readOpenThread();
+    if (thread)
+      act(thread, cx);
+  };
+}
+function openPullRequest(thread, cx) {
+  const pull = leadPull(thread.pulls);
+  if (pull)
+    cx.open_url(pull.url);
+}
+function renameShownProject() {
+  const { shown } = readScene();
+  if (shown)
+    openRenameProjectDialog(shown.name);
+}
+var RUN = {
+  new: openNewProjectDialog,
+  "next-waiting": openNextWait,
+  next: () => stepProject(1),
+  prev: () => stepProject(-1),
+  "next-thread": () => stepThread(1),
+  "prev-thread": () => stepThread(-1),
+  threads: leaveThread,
+  orchestrator: focusOrchestrator,
+  thread: focusPanelThread,
+  review: onOpenThread(openReview2),
+  "pull-request": onOpenThread(openPullRequest),
+  resolve: onOpenThread(settleThread),
+  "rename-thread": onOpenThread(renameThread),
+  "rename-project": renameShownProject,
+  files: () => toggleSide(FILES),
+  changes: () => toggleSide(CHANGES),
+  panel: toggleRightPanel,
+  keys: toggleKeySheet
+};
+function run2(name, cx) {
+  const named = namedCommand(name);
+  if (named) {
+    RUN[named](cx);
+    return;
+  }
+  const place = selectedPlace(name);
+  if (place !== null)
+    selectProject(place);
+}
+async function runCommands(cx) {
+  for (;; ) {
+    const name = await nextCommand();
+    cx.notify();
+    reportFailure(`Could not run ${actionOf(MOD, name)}`, attemptSync(() => run2(name, cx)));
+  }
 }
 
 // src/projects/model/pull-asks.ts
@@ -1054,29 +1419,6 @@ function pullPoll() {
 // src/projects/host/background.ts
 var LOOK_EVERY = 5000;
 var PULLS_EVERY = 120000;
-var SELECT = Object.fromEntries(Array.from({ length: 9 }, (_, index) => [`select-${index + 1}`, () => selectProject(index)]));
-function reviewOpenThread() {
-  const { snapshot, projects } = readScene();
-  const thread = threadAt(snapshot, projects, readPanel().thread);
-  if (thread)
-    openReview2(thread);
-}
-var COMMANDS = {
-  ...SELECT,
-  new: openNewProjectDialog,
-  next: () => stepProject(1),
-  prev: () => stepProject(-1),
-  "next-waiting": openNextWait,
-  threads: showThreadList,
-  review: reviewOpenThread
-};
-async function runCommands(cx) {
-  for (;; ) {
-    const name = await nextCommand();
-    cx.notify();
-    reportFailure(`Could not run ${MOD}.${name}`, attemptSync(() => COMMANDS[name]?.()));
-  }
-}
 function watchWaits(cx) {
   let badge;
   const look = () => {
@@ -1121,13 +1463,29 @@ function startBackground(cx) {
   watchKits(cx);
 }
 
-// src/projects/parts/new-project.ts
-import { h_flex as h_flex2, InputState } from "gpui-base";
-import { closeOverlay } from "herdr";
+// src/projects/parts/key-sheet.ts
+import { div as div3 } from "gpui-kit";
+import { h_flex as h_flex3, v_flex as v_flex2 } from "gpui-base";
+import { closeOverlay as closeOverlay2, keys as keys2 } from "herdr";
 
-// src/ui/dialog.ts
+// src/projects/host/hints.ts
+import { keys } from "herdr";
+function isOnOpenThread(command) {
+  return NAMED_COMMANDS.some((candidate) => candidate.id === command && candidate.scope === "thread");
+}
+function readHint(ofOpenThread = true) {
+  const bound = keys();
+  return (tip, command) => {
+    const words = tip ?? titleOf(NAMED_COMMANDS, command);
+    if (!ofOpenThread && isOnOpenThread(command))
+      return words;
+    return withKey(words, boundKey(bound, actionOf(MOD, command), KEY_SECTION));
+  };
+}
+
+// src/ui/key-list.ts
 import { div as div2 } from "gpui-kit";
-import { Input, v_flex } from "gpui-base";
+import { h_flex as h_flex2, v_flex } from "gpui-base";
 
 // src/ui/ui.ts
 import { div, svg } from "gpui-kit";
@@ -1261,25 +1619,94 @@ function optional(el, value, add) {
   return value === null || value === undefined ? el : add(el, value);
 }
 
-// src/ui/dialog.ts
-var REFOCUS_AFTER = 600;
-function focusSoon(input, cx) {
-  input.focus();
-  cx.timer.after(REFOCUS_AFTER, () => input.focus());
+// src/ui/key-list.ts
+var KEYS_WIDTH = 104;
+var AWAY = 0.45;
+function keyCap(colors, keys) {
+  return div2().px(6).h(20).flex().flex_none().items_center().rounded(5).border_1().border_color(colors.input).text_color(colors.muted).child(formatKey(keys));
 }
-function label(colors, text) {
-  return div2().pt(4).text_size(11.5).text_color(colors.dim).child(text);
+function caps(colors, row) {
+  if (row.keys.length === 0)
+    return [div2().text_color(colors.dim).child("no key")];
+  const all = row.keys.map((keys) => keyCap(colors, keys));
+  const [first, ...rest] = all;
+  if (!row.through || first === undefined)
+    return all;
+  return [first, div2().text_color(colors.dim).child("…"), ...rest];
+}
+function line(colors, row) {
+  return h_flex2().gap(10).items_start().child(h_flex2().w(KEYS_WIDTH).flex_none().gap(4).items_center().children(caps(colors, row))).child(div2().flex_1().min_w(0).pt(2).text_color(colors.foreground).child(row.title));
+}
+function group(colors, keys) {
+  const head = div2().pb(2).text_size(TEXT.detail).font_medium().text_color(keys.live ? colors.accent : colors.dim).child(keys.live ? keys.title : `${keys.title} · not now`);
+  const rows = v_flex().gap(6).child(head).children(keys.rows.map((row) => line(colors, row)));
+  return keys.live ? rows : rows.opacity(AWAY);
+}
+function keySheet2(colors, id, groups) {
+  return v_flex().id(id).size_full().min_h(0).p(14).gap(14).text_size(TEXT.label).overflow_y_scrollbar().children(groups.filter((keys) => keys.rows.length > 0).map((keys) => group(colors, keys)));
+}
+
+// src/projects/parts/key-sheet.ts
+var ALL_KEYS = "app.help";
+function keysNow(bound) {
+  return (command) => {
+    const key = boundKey(bound, actionOf(MOD, command.id), KEY_SECTION);
+    return key === null ? [] : [key];
+  };
+}
+
+class KeySheet {
+  overlay;
+  constructor(overlay) {
+    this.overlay = overlay;
+    keySheetOpened(overlay);
+  }
+  render() {
+    const colors = readTheme();
+    const bound = keys2();
+    const groups = keyGroups(COMMANDS, SCOPES, scopesAt(readOpenThread() !== undefined), keysNow(bound));
+    const head = h_flex3().h(38).flex_none().pl(14).pr(8).items_center().border_b(1).border_color(colors.border).child(div3().flex_1().font_semibold().text_size(TEXT.title).child("Keys")).child(iconButton(colors, {
+      id: "key-sheet-close",
+      icon: chromeIcon("x"),
+      tip: readHint()("Hide these keys", "keys"),
+      onClick: () => closeOverlay2(this.overlay)
+    }));
+    const foot = div3().flex_none().px(14).py(9).border_t(1).border_color(colors.border).text_size(TEXT.detail).text_color(colors.muted).child(withKey("Every key of Herdr is in its own list", boundKey(bound, ALL_KEYS, KEY_SECTION)));
+    return v_flex2().id("key-sheet").size_full().bg(colors.popover).text_color(colors.foreground).child(head).child(div3().flex_1().min_h(0).on_mouse_down("left", (_event, cx) => cx.stop_propagation()).child(keySheet2(colors, "key-sheet-list", groups))).child(foot);
+  }
+  close() {
+    keySheetClosed(this.overlay);
+  }
+}
+
+// src/projects/parts/new-project.ts
+import { h_flex as h_flex4, InputState } from "gpui-base";
+import { closeOverlay as closeOverlay3 } from "herdr";
+
+// src/ui/dialog.ts
+import { div as div4 } from "gpui-kit";
+import { Input, v_flex as v_flex3 } from "gpui-base";
+var REFOCUS_AFTER = 600;
+function focusSoon(target, cx, wanted = () => true) {
+  target.focus();
+  cx.timer.after(REFOCUS_AFTER, () => {
+    if (wanted())
+      target.focus();
+  });
+}
+function label2(colors, text) {
+  return div4().pt(4).text_size(11.5).text_color(colors.dim).child(text);
 }
 function textField(colors, state, invalid) {
   return fieldFace(colors, Input.new(state).h(36).px(10), invalid);
 }
-function line(color, text) {
-  return div2().text_size(11.5).text_color(color).child(text);
+function line2(color, text) {
+  return div4().text_size(11.5).text_color(color).child(text);
 }
 function dialog(colors, props) {
-  const head = v_flex().id(props.id).w_full().p(18).gap(8).bg(colors.popover).text_color(colors.foreground).child(div2().text_size(15).font_semibold().child(props.title));
-  const fields = optional(head, props.hint, (el, hint) => el.child(line(colors.dim, hint))).children([...props.fields]);
-  return optional(fields, props.error, (el, error) => el.child(line(colors.blocked, error))).child(buttonRow(colors, props.buttons).pt(8));
+  const head = v_flex3().id(props.id).w_full().p(18).gap(8).bg(colors.popover).text_color(colors.foreground).child(div4().text_size(15).font_semibold().child(props.title));
+  const fields = optional(head, props.hint, (el, hint) => el.child(line2(colors.dim, hint))).children([...props.fields]);
+  return optional(fields, props.error, (el, error) => el.child(line2(colors.blocked, error))).child(buttonRow(colors, props.buttons).pt(8));
 }
 
 // src/projects/parts/new-project.ts
@@ -1317,15 +1744,15 @@ class NewProjectDialog {
       hint: this.starting ? `Starting the orchestrator on ${this.machine ?? "this computer"}. This can take a minute.` : "Starts an orchestrator. It runs the project's threads on the same machine.",
       error: this.problem?.message ?? null,
       fields: [
-        label(colors, "Name"),
+        label2(colors, "Name"),
         textField(colors, this.name, this.problem?.field === "name"),
-        label(colors, "Machine"),
+        label2(colors, "Machine"),
         this.machinePicker(colors),
-        label(colors, "Folder"),
+        label2(colors, "Folder"),
         textField(colors, this.folder, this.problem?.field === "folder")
       ],
       buttons: [
-        { id: "cancel", label: this.starting ? "Hide" : "Cancel", onClick: () => closeOverlay(this.overlay) },
+        { id: "cancel", label: this.starting ? "Hide" : "Cancel", onClick: () => closeOverlay3(this.overlay) },
         {
           id: "create",
           label: this.starting ? "Starting…" : "Create",
@@ -1337,7 +1764,7 @@ class NewProjectDialog {
     });
   }
   machinePicker(colors) {
-    return h_flex2().gap(6).flex_wrap().children(choices().map((choice) => textButton(colors, {
+    return h_flex4().gap(6).flex_wrap().children(choices().map((choice) => textButton(colors, {
       id: `machine-${choice.name ?? LOCAL}`,
       label: machineLabel(choice),
       primary: choice.name === this.machine,
@@ -1374,7 +1801,7 @@ class NewProjectDialog {
   async follow(start, cx) {
     const started = await start;
     if (started.ok) {
-      closeOverlay(this.overlay);
+      closeOverlay3(this.overlay);
       return;
     }
     this.starting = false;
@@ -1393,7 +1820,7 @@ class NewProjectDialog {
 }
 
 // src/projects/parts/panel-tabs.ts
-import { h_flex as h_flex3 } from "gpui-base";
+import { h_flex as h_flex5 } from "gpui-base";
 var TABS = [
   { id: "threads", label: "Threads" },
   { id: "files", label: "Files" },
@@ -1417,13 +1844,13 @@ var panelTabs = {
     const { active } = readPanel();
     const { shown } = readScene();
     const waiting = shown ? waitingOn(shown) : 0;
-    return h_flex3().size_full().px(8).gap(2).items_center().bg(colors.chrome).children(TABS.map((tab) => tabButton(colors, tab, isActive(tab, active), tab.id === "threads" ? waiting : 0, () => open(tab))));
+    return h_flex5().size_full().px(8).gap(2).items_center().bg(colors.chrome).children(TABS.map((tab) => tabButton(colors, tab, isActive(tab, active), tab.id === "threads" ? waiting : 0, () => open(tab))));
   }
 };
 
 // src/projects/parts/project-head.ts
-import { div as div3, svg as svg2 } from "gpui-kit";
-import { h_flex as h_flex4 } from "gpui-base";
+import { div as div5, svg as svg2 } from "gpui-kit";
+import { h_flex as h_flex6 } from "gpui-base";
 
 // src/projects/model/middle.ts
 function middleSession(snapshot, projects) {
@@ -1443,7 +1870,7 @@ function middleSession(snapshot, projects) {
 function title(colors, session) {
   return [
     statusMark(colors, session.status),
-    div3().flex_none().font_semibold().text_color(colors.foreground).child(session.project),
+    div5().flex_none().font_semibold().text_color(colors.foreground).child(session.project),
     svg2(chromeIcon("chevron-right")).size(11).flex_none().text_color(colors.dim),
     fitted(session.title, colors.muted).text_size(TEXT.label)
   ];
@@ -1453,19 +1880,19 @@ var projectHead = {
     const colors = readTheme();
     const { snapshot, projects } = readScene();
     const session = middleSession(snapshot, projects);
-    return h_flex4().size_full().pl(14).pr(8).gap(7).items_center().text_size(TEXT.title).children(session ? title(colors, session) : [fitted("No project", colors.dim)]).child(iconButton(colors, {
+    return h_flex6().size_full().pl(14).pr(8).gap(7).items_center().text_size(TEXT.title).children(session ? title(colors, session) : [fitted("No project", colors.dim)]).child(iconButton(colors, {
       id: "toggle-panel",
       icon: chromeIcon("panel-right"),
-      tip: "Threads panel",
+      tip: readHint()("Threads panel", "panel"),
       active: !readPanel().hidden,
-      onClick: () => reportView(togglePanel())
+      onClick: toggleRightPanel
     }));
   }
 };
 
 // src/projects/parts/project-list.ts
-import { div as div5 } from "gpui-kit";
-import { v_flex as v_flex3 } from "gpui-base";
+import { div as div7 } from "gpui-kit";
+import { v_flex as v_flex5 } from "gpui-base";
 
 // src/projects/model/entries.ts
 function place2(project, offline) {
@@ -1509,8 +1936,8 @@ function projectEntry(project, { selected, offline, groups }) {
 }
 
 // src/projects/view/rows.ts
-import { div as div4, svg as svg3 } from "gpui-kit";
-import { h_flex as h_flex5, v_flex as v_flex2 } from "gpui-base";
+import { div as div6, svg as svg3 } from "gpui-kit";
+import { h_flex as h_flex7, v_flex as v_flex4 } from "gpui-base";
 
 // src/kit/time.ts
 var MINUTE = 60000;
@@ -1545,7 +1972,7 @@ function withMenu(row, onMenu) {
 }
 function entryRow(colors, entry, actions) {
   const name = fitted(entry.name, entry.quiet && !entry.selected ? colors.muted : colors.foreground);
-  const row = h_flex5().id(entry.id).px(8).py(5).flex_none().gap(7).items_center().rounded(8).cursor_pointer().when(entry.selected, (el) => el.bg(colors.selected)).hover((style) => style.bg(colors.hover)).on_click((_event, cx) => actions.onOpen(cx)).on_mouse_down("left", (_event, cx) => actions.onPress(cx)).on_mouse_up("left", (_event, cx) => actions.onDrop(cx)).child(statusMark(colors, entry.status)).child(v_flex2().flex_1().min_w(0).child(optional(h_flex5().gap(6).items_center().child(entry.detail.yours === null ? name : name.font_medium()), entry.aside, (el, aside) => el.child(div4().flex_none().text_size(TEXT.detail).text_color(colors.dim).child(aside)))).child(toneLine(colors, entry.detail.yours, entry.detail.rest)));
+  const row = h_flex7().id(entry.id).px(8).py(5).flex_none().gap(7).items_center().rounded(8).cursor_pointer().when(entry.selected, (el) => el.bg(colors.selected)).hover((style) => style.bg(colors.hover)).on_click((_event, cx) => actions.onOpen(cx)).on_mouse_down("left", (_event, cx) => actions.onPress(cx)).on_mouse_up("left", (_event, cx) => actions.onDrop(cx)).child(statusMark(colors, entry.status)).child(v_flex4().flex_1().min_w(0).child(optional(h_flex7().gap(6).items_center().child(entry.detail.yours === null ? name : name.font_medium()), entry.aside, (el, aside) => el.child(div6().flex_none().text_size(TEXT.detail).text_color(colors.dim).child(aside)))).child(toneLine(colors, entry.detail.yours, entry.detail.rest)));
   return withMenu(row, actions.onMenu);
 }
 function threadMark(colors, thread) {
@@ -1569,7 +1996,7 @@ function threadEnd(colors, thread, view, onResolve) {
   if (view.hovered)
     return resolveButton(colors, thread, onResolve);
   const age = threadAge(thread, view.now);
-  return age === null ? null : div4().flex_none().text_size(TEXT.detail).text_color(colors.dim).child(age);
+  return age === null ? null : div6().flex_none().text_size(TEXT.detail).text_color(colors.dim).child(age);
 }
 function threadLines(colors, thread) {
   const lines = [
@@ -1580,8 +2007,8 @@ function threadLines(colors, thread) {
 }
 function threadRow(colors, thread, view, actions) {
   const title = fitted(thread.title, thread.resolved && !thread.active ? colors.muted : colors.foreground);
-  const first = h_flex5().h(TITLE_LINE).gap(7).items_center().child(isYourMove(thread.group) ? title.font_medium() : title);
-  const row = h_flex5().id(`thread-${thread.key}`).px(10).py(7).flex_none().gap(7).items_start().rounded(8).cursor_pointer().when(thread.active, (el) => el.bg(colors.selected)).hover((style) => style.bg(colors.hover)).on_hover((on, cx) => actions.onHover(on, cx)).on_click((_event, cx) => actions.onOpen(cx)).child(h_flex5().h(TITLE_LINE).flex_none().items_center().child(threadMark(colors, thread))).child(v_flex2().flex_1().min_w(0).child(optional(first, threadEnd(colors, thread, view, actions.onResolve), (el, end) => el.child(end))).children(threadLines(colors, thread)));
+  const first = h_flex7().h(TITLE_LINE).gap(7).items_center().child(isYourMove(thread.group) ? title.font_medium() : title);
+  const row = h_flex7().id(`thread-${thread.key}`).px(10).py(7).flex_none().gap(7).items_start().rounded(8).cursor_pointer().when(thread.active, (el) => el.bg(colors.selected)).hover((style) => style.bg(colors.hover)).on_hover((on, cx) => actions.onHover(on, cx)).on_click((_event, cx) => actions.onOpen(cx)).child(h_flex7().h(TITLE_LINE).flex_none().items_center().child(threadMark(colors, thread))).child(v_flex4().flex_1().min_w(0).child(optional(first, threadEnd(colors, thread, view, actions.onResolve), (el, end) => el.child(end))).children(threadLines(colors, thread)));
   return optional(row, actions.onMenu, withMenu);
 }
 
@@ -1593,11 +2020,16 @@ class ProjectList {
     const scene = readScene();
     const offline = readOffline();
     const rows = scene.projects.map((project) => this.row(colors, scene, project, project.machines.some((machine) => offline.has(machine))));
-    return v_flex3().id("project-list").size_full().min_h(0).px(8).pb(8).gap(1).bg(colors.chrome).text_size(TEXT.title).overflow_y_scrollbar().on_mouse_up("left", () => this.release()).child(heading(colors, {
+    return v_flex5().id("project-list").size_full().min_h(0).px(8).pb(8).gap(1).bg(colors.chrome).text_size(TEXT.title).overflow_y_scrollbar().on_mouse_up("left", () => this.release()).child(heading(colors, {
       id: "projects",
       label: "Projects",
-      action: { id: "new-project", icon: chromeIcon("plus"), tip: "New project", onClick: openNewProjectDialog }
-    })).children(rows).when(rows.length === 0, (el) => el.child(div5().px(8).text_size(TEXT.label).text_color(colors.muted).child("No project yet. Start one with the + above.")));
+      action: {
+        id: "new-project",
+        icon: chromeIcon("plus"),
+        tip: readHint()(null, "new"),
+        onClick: openNewProjectDialog
+      }
+    })).children(rows).when(rows.length === 0, (el) => el.child(div7().px(8).text_size(TEXT.label).text_color(colors.muted).child("No project yet. Start one with the + above.")));
   }
   row(colors, scene, project, offline) {
     const groups = projectThreads(scene.snapshot, project).map((thread) => thread.group);
@@ -1626,39 +2058,8 @@ class ProjectList {
 }
 
 // src/projects/parts/project-menu.ts
-import { v_flex as v_flex4 } from "gpui-base";
-import { closeOverlay as closeOverlay2 } from "herdr";
-
-// src/projects/host/lifecycle.ts
-function label2(address, labels) {
-  return core(["label", address, ...labels]);
-}
-function setResolved(thread, resolved) {
-  reportFailureOf("Could not change the thread", () => label2(thread.key, [`resolved=${resolved ? "true" : ""}`]));
-}
-async function renameProject(project, name) {
-  const moved = await all(project.machines.map((on) => moveMemory(on, project.name, name)));
-  if (!moved.ok)
-    return moved;
-  const labelled = await all(project.members.map((member) => label2(member.address, [`project=${name}`])));
-  if (!labelled.ok)
-    return labelled;
-  renameStored(project.name, name);
-  const lead = leadOf(project);
-  if (!lead || !(lead.agent || lead.status !== null))
-    return DONE;
-  return sendToSession(lead.address, `The person renamed this project to "${name}". Its memory folder has that name now.`);
-}
-async function closeProject(ownSpace, outside) {
-  const closed = ownSpace ? runCommand("space.close", { id: ownSpace, confirmed: true }) : DONE;
-  if (!closed.ok)
-    return closed;
-  return all(outside.map((address) => core(["kill", address])));
-}
-function ungroupProject(project) {
-  const cleared = LABELS.map((name) => `${name}=`);
-  return all(project.members.map((member) => label2(member.address, cleared)));
-}
+import { v_flex as v_flex6 } from "gpui-base";
+import { closeOverlay as closeOverlay4 } from "herdr";
 
 // src/projects/model/footprint.ts
 function projectFootprint(snapshot, project) {
@@ -1710,7 +2111,7 @@ class ProjectMenu {
     const all = project ? endings(project) : [];
     const asked = all.find((ending) => ending.id === this.asked);
     const items = asked ? this.confirmation(asked) : this.choices(all);
-    return v_flex4().id("project-menu").w_full().p(5).bg(colors.popover).text_size(12.8).children(items.map((item) => menuItem(colors, item)));
+    return v_flex6().id("project-menu").w_full().p(5).bg(colors.popover).text_size(12.8).children(items.map((item) => menuItem(colors, item)));
   }
   choices(all) {
     const rename = {
@@ -1733,7 +2134,7 @@ class ProjectMenu {
     ];
   }
   rename() {
-    closeOverlay2(this.overlay);
+    closeOverlay4(this.overlay);
     openRenameProjectDialog(this.name);
   }
   ask(id, cx) {
@@ -1741,14 +2142,14 @@ class ProjectMenu {
     cx.notify();
   }
   end(ending) {
-    closeOverlay2(this.overlay);
+    closeOverlay4(this.overlay);
     reportFailureOf(`Could not end ${this.name}`, ending.run);
   }
 }
 
 // src/projects/parts/rename-project.ts
 import { InputState as InputState2 } from "gpui-base";
-import { closeOverlay as closeOverlay3 } from "herdr";
+import { closeOverlay as closeOverlay5 } from "herdr";
 class RenameProjectDialog {
   overlay;
   project;
@@ -1774,7 +2175,7 @@ class RenameProjectDialog {
       error: this.error,
       fields: [textField(colors, this.input, this.error !== null)],
       buttons: [
-        { id: "cancel", label: "Cancel", onClick: () => closeOverlay3(this.overlay) },
+        { id: "cancel", label: "Cancel", onClick: () => closeOverlay5(this.overlay) },
         { id: "save", label: "Save", primary: true, onClick: (cx) => this.rename(cx) }
       ]
     });
@@ -1789,7 +2190,7 @@ class RenameProjectDialog {
       cx.notify();
       return;
     }
-    closeOverlay3(this.overlay);
+    closeOverlay5(this.overlay);
     if (name === this.project)
       return;
     reportFailureOf(`Could not rename ${this.project}`, () => renameProject(project, name));
@@ -1797,28 +2198,28 @@ class RenameProjectDialog {
 }
 
 // src/projects/parts/thread-head.ts
-import { div as div6 } from "gpui-kit";
-import { h_flex as h_flex6, v_flex as v_flex5 } from "gpui-base";
+import { div as div8 } from "gpui-kit";
+import { h_flex as h_flex8, v_flex as v_flex7 } from "gpui-base";
 var BUTTON = ICON_BUTTON.regular.box;
 var GAP = 6;
 var DRAWERS = [
-  { id: "thread-files", tip: "Files of this thread", icon: "mods/files/file.svg" },
-  { id: "thread-changes", tip: "Changes of this thread", icon: "mods/changes/changes.svg" }
+  { id: "thread-files", tip: "Files of this thread", icon: "mods/files/file.svg", command: "files" },
+  { id: "thread-changes", tip: "Changes of this thread", icon: "mods/changes/changes.svg", command: "changes" }
 ];
-function drawerButtons(colors, shown) {
+function drawerButtons(colors, shown, hint) {
   return DRAWERS.map((drawer) => iconButton(colors, {
     id: drawer.id,
     icon: drawer.icon,
-    tip: drawer.tip,
+    tip: hint(drawer.tip, drawer.command),
     active: shown === drawer.id,
     onClick: () => reportView(toggleDrawer(drawer.id))
   }));
 }
-function workButtons(colors, thread) {
+function workButtons(colors, thread, hint) {
   const review = labelButton(colors, {
     id: "review",
     label: "Review",
-    tip: "Review its branch",
+    tip: hint("Review its branch", "review"),
     icon: REVIEW_ICON,
     raised: true,
     onClick: () => openReview2(thread)
@@ -1828,38 +2229,39 @@ function workButtons(colors, thread) {
     labelButton(colors, {
       id: "pull-request",
       label: `#${pull.number}`,
-      tip: `Open pull request #${pull.number} in the browser`,
+      tip: hint(`Open pull request #${pull.number} in the browser`, "pull-request"),
       onClick: (cx) => cx.open_url(pull.url)
     })
   ] : [];
   return [...thread.checkout ? [review] : [], ...link];
 }
-function resolveButton2(colors, thread) {
+function resolveButton2(colors, thread, hint) {
   return iconButton(colors, {
     id: "resolve",
     icon: chromeIcon("circle-check"),
-    tip: resolveTip(thread.resolved),
+    tip: hint(resolveTip(thread.resolved), "resolve"),
     active: thread.resolved,
-    onClick: () => {
-      setResolved(thread, !thread.resolved);
-      showThreadList();
-    }
+    onClick: () => settleThread(thread)
   });
 }
-function controls(colors, thread, drawer) {
-  const groups = [workButtons(colors, thread), drawerButtons(colors, drawer), [resolveButton2(colors, thread)]];
-  return h_flex6().flex_none().gap(10).children(groups.filter((group) => group.length > 0).map((group) => h_flex6().gap(4).children(group)));
+function controls(colors, thread, drawer, hint) {
+  const groups = [
+    workButtons(colors, thread, hint),
+    drawerButtons(colors, drawer, hint),
+    [resolveButton2(colors, thread, hint)]
+  ];
+  return h_flex8().flex_none().gap(10).children(groups.filter((group) => group.length > 0).map((group) => h_flex8().gap(4).children(group)));
 }
-function title2(colors, thread) {
-  const name = div6().min_w(0).truncate().font_medium().text_color(colors.foreground).child(thread.title);
+function title2(colors, thread, hint) {
+  const name = div8().min_w(0).truncate().font_medium().text_color(colors.foreground).child(thread.title);
   if (!canRename(thread))
     return name;
-  return name.id("thread-title").cursor_pointer().tooltip("Rename thread").on_click(() => renameThread(thread));
+  return name.id("thread-title").cursor_pointer().tooltip(hint("Rename thread", "rename-thread")).on_click(() => renameThread(thread));
 }
 function stateLine(colors, thread) {
   const { state, rest } = threadSummary(thread, Date.now());
   const line = toneLine(colors, state, rest).id("thread-state").flex_1().tooltip(joinParts([state, rest]) ?? state);
-  return h_flex6().gap(GAP).child(div6().w(BUTTON).flex_none()).child(markBox()).child(line);
+  return h_flex8().gap(GAP).child(div8().w(BUTTON).flex_none()).child(markBox()).child(line);
 }
 var threadHead = {
   render() {
@@ -1867,21 +2269,22 @@ var threadHead = {
     const panel = readPanel();
     const { snapshot, projects } = readScene();
     const thread = threadAt(snapshot, projects, panel.thread);
-    const name = h_flex6().flex_1().min_w(0).child(thread ? title2(colors, thread) : fitted("This thread has ended.", colors.dim));
-    const first = h_flex6().h(BUTTON).gap(GAP).items_center().child(iconButton(colors, {
+    const hint = readHint(thread !== undefined && readOpenThread()?.key === thread.key);
+    const name = h_flex8().flex_1().min_w(0).child(thread ? title2(colors, thread, hint) : fitted("This thread has ended.", colors.dim));
+    const first = h_flex8().h(BUTTON).gap(GAP).items_center().child(iconButton(colors, {
       id: "back",
       icon: chromeIcon("chevron-left"),
-      tip: "All threads",
-      onClick: showThreadList
+      tip: hint("All threads", "threads"),
+      onClick: leaveThread
     })).child(thread ? threadMark(colors, thread) : markBox()).child(name);
-    const bar = v_flex5().size_full().px(8).py(7).gap(2).bg(colors.chrome).text_size(TEXT.title).child(optional(first, thread, (el, open) => el.child(controls(colors, open, panel.drawer))));
+    const bar = v_flex7().size_full().px(8).py(7).gap(2).bg(colors.chrome).text_size(TEXT.title).child(optional(first, thread, (el, open) => el.child(controls(colors, open, panel.drawer, hint))));
     return optional(bar, thread, (el, open) => el.child(stateLine(colors, open)));
   }
 };
 
 // src/projects/parts/thread-panel.ts
-import { div as div7 } from "gpui-kit";
-import { v_flex as v_flex6 } from "gpui-base";
+import { div as div9 } from "gpui-kit";
+import { v_flex as v_flex8 } from "gpui-base";
 import { setAgentOrder } from "herdr";
 var AGE_REFRESH = 60000;
 function emptyText(shown) {
@@ -1908,7 +2311,7 @@ class ThreadPanel {
     const groups = groupThreads(shown ? projectThreads(snapshot, shown) : []);
     const threads = groups.flatMap((group) => group.threads);
     this.publishOrder(agentOrder(snapshot.agents, threads));
-    return v_flex6().id("threads").size_full().min_h(0).px(8).pb(8).bg(colors.chrome).text_size(TEXT.title).overflow_y_scrollbar().children(groups.flatMap((group) => this.group(colors, group, now))).when(threads.length === 0, (el) => el.child(div7().px(8).pt(12).text_size(TEXT.label).text_color(colors.muted).child(emptyText(shown))));
+    return v_flex8().id("threads").size_full().min_h(0).px(8).pb(8).bg(colors.chrome).text_size(TEXT.title).overflow_y_scrollbar().children(groups.flatMap((group) => this.group(colors, group, now))).when(threads.length === 0, (el) => el.child(div9().px(8).pt(12).text_size(TEXT.label).text_color(colors.muted).child(emptyText(shown))));
   }
   group(colors, group, now) {
     const open = !this.folded.has(group.id);
@@ -1954,10 +2357,10 @@ class ThreadPanel {
 }
 
 // src/projects/parts/top-bar.ts
-import { div as div8 } from "gpui-kit";
+import { div as div10 } from "gpui-kit";
 var topBar = {
   render() {
-    return div8().size_full().bg(readTheme().chrome);
+    return div10().size_full().bg(readTheme().chrome);
   }
 };
 
@@ -1987,7 +2390,8 @@ var PARTS = {
   "thread-head": () => threadHead,
   "new-project": (given, cx) => new NewProjectDialog(need(given.overlay, "its overlay"), cx),
   "rename-project": (given, cx) => new RenameProjectDialog(need(given.overlay, "its overlay"), need(given.project, "a project"), cx),
-  "project-menu": (given) => new ProjectMenu(need(given.overlay, "its overlay"), need(given.project, "a project"))
+  "project-menu": (given) => new ProjectMenu(need(given.overlay, "its overlay"), need(given.project, "a project")),
+  keys: (given) => new KeySheet(need(given.overlay, "its overlay"))
 };
 function createPart(given, cx) {
   const factory = PARTS[given.part];
@@ -2002,7 +2406,7 @@ class Projects extends View {
     this.part = createPart(readGiven(), cx);
   }
   render(cx) {
-    return this.part?.render(cx) ?? div9();
+    return this.part?.render(cx) ?? div11();
   }
   close() {
     this.part?.close?.();

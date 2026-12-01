@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import installed from "../../../layouts/projects.json";
 import shipped from "../../../mods/projects/layout.json";
-import { findNode, withThread, type LayoutNode } from "@baton/projects/model/layout-tree";
+import { findNode, shownThread, withThread, type LayoutNode, type PanelState } from "@baton/projects/model/layout-tree";
 
 describe("withThread", () => {
   const base: LayoutNode = {
@@ -71,5 +71,20 @@ describe("the shipped layout", () => {
     for (const id of ["sidebar", "work-head", "main", "panel", "panel-body", "threads"]) {
       expect(findNode(shipped as LayoutNode, id)?.id).toBe(id);
     }
+  });
+});
+
+describe("the thread that the panel shows", () => {
+  const panel: PanelState = { hidden: false, active: "thread", thread: "t7", drawer: null };
+
+  test("is the one of its thread view, while that view is on screen", () => {
+    expect(shownThread(panel)).toBe("t7");
+  });
+
+  test("is none while the panel shows a list or is hidden: the layout keeps the terminal of the last thread", () => {
+    expect(shownThread({ ...panel, active: "threads" })).toBeNull();
+    expect(shownThread({ ...panel, active: "files" })).toBeNull();
+    expect(shownThread({ ...panel, hidden: true })).toBeNull();
+    expect(shownThread({ ...panel, thread: null })).toBeNull();
   });
 });

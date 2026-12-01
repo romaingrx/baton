@@ -6,6 +6,7 @@ import { props } from "herdr";
 import { startBackground } from "../projects/host/background";
 import { MOD } from "../projects/mod";
 import { asRecord, text } from "../kit/parse";
+import { KeySheet } from "../projects/parts/key-sheet";
 import { NewProjectDialog } from "../projects/parts/new-project";
 import { panelTabs } from "../projects/parts/panel-tabs";
 import type { Part } from "../ui/part";
@@ -58,6 +59,7 @@ const PARTS: Readonly<Record<string, Factory>> = {
   "rename-project": (given, cx) =>
     new RenameProjectDialog(need(given.overlay, "its overlay"), need(given.project, "a project"), cx),
   "project-menu": (given) => new ProjectMenu(need(given.overlay, "its overlay"), need(given.project, "a project")),
+  keys: (given) => new KeySheet(need(given.overlay, "its overlay")),
 };
 
 function createPart(given: Given, cx: AsyncContext): Part {

@@ -82,7 +82,17 @@ of a pull request, and 10.5px in a badge.
   - A drag of a project onto another one: moves it there in the list.
   - A thread: opens it in the panel. The Threads tab shows the list again.
   - A thread row under the pointer: shows a button that resolves it.
-- **Keys.** `cmd-1` to `cmd-9` show the first nine projects (`keys.json`).
+- **Keys.** Every action of the layout but a few has a key, with Command in
+  it: the next session that waits, the next and the previous thread and
+  project, the thread list, the review, resolve, rename, Files and Changes,
+  the panel, the keyboard to the orchestrator or to the thread, and the first
+  nine projects by their place (`keys.json`). In the review, plain keys move
+  over the lines, take several of them, open and keep a comment, and step
+  through the files and the pull requests; one key keeps the comment from
+  the comment box and sends the review from the note. A sheet of
+  keys shows what applies now: a window over the layout, and a column beside
+  the diff in the review. `docs/guide.md` has both tables, and what is left to
+  the mouse.
 - **The app's icon** shows the number of sessions that wait. A session that
   waits posts no notice and plays no sound. Only a step that failed posts one.
 - **Review.** An overlay with the files that the thread's branch changed, as a
@@ -110,13 +120,16 @@ of a pull request, and 10.5px in a badge.
 - **`herdr` functions:** `terminals`, `agents`, `spaces`, `panes`, `machines`,
   `focused`, `layout`, `window`, `theme`, `settings`, `props`, `shared`,
   `setShared`, `setBadge`, `setAgentOrder`, `openOverlay`, `closeOverlay`,
-  `notify`, `nextCommand`, `run`, `exec`, `hc`, `readTextFile`, `appHome`,
-  `checking`.
+  `notify`, `nextCommand`, `keys`, `run`, `exec`, `hc`, `readTextFile`,
+  `appHome`, `checking`.
 - **App commands:** `layout.set`, `layout.show`, `layout.hide`,
   `layout.select`, `layout.toggle`, `pane.focus`, `space.close`.
-- **Its own commands:** `projects.new`, `projects.next`, `projects.prev`,
-  `projects.next-waiting`, `projects.threads`, `projects.review`,
-  `projects.select-1` to `projects.select-9`.
+- **Its own commands:** each mod names its commands once, with their words and
+  keys (`src/projects/model/commands.ts`, `src/review/model/commands.ts`). The
+  palette of `mod.json`, `keys.json`, the key in a tooltip and the tables of
+  the guide are made from those lists. `projects.<command>` reaches the copy
+  of the mod in the sidebar through `nextCommand`, and `review.<command>` the
+  open review. The review also reads its keys itself, with `on_key_down`.
 - **State:** a project is every live terminal with the same `project` label.
   The labels of a terminal hold the role, the title, the report and the pull
   requests of a session. The mod keeps the order of the projects, the open

@@ -1,7 +1,8 @@
 import { div, svg, type Element } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { reportView } from "../host/navigation";
-import { readPanel, togglePanel } from "../host/panel";
+import { readHint } from "../host/hints";
+import { toggleRightPanel } from "../host/navigation";
+import { readPanel } from "../host/panel";
 import { readScene } from "../host/snapshot";
 import { middleSession, type MiddleSession } from "../model/middle";
 import { chromeIcon, fitted, iconButton, readTheme, statusMark, TEXT, type Theme } from "../../ui/ui";
@@ -35,9 +36,9 @@ export const projectHead: Part = {
         iconButton(colors, {
           id: "toggle-panel",
           icon: chromeIcon("panel-right"),
-          tip: "Threads panel",
+          tip: readHint()("Threads panel", "panel"),
           active: !readPanel().hidden,
-          onClick: () => reportView(togglePanel()),
+          onClick: toggleRightPanel,
         }),
       );
   },

@@ -15,10 +15,16 @@ export interface Dialog {
 /** The app can show a dialog before it can take the keyboard: ask again shortly after. */
 const REFOCUS_AFTER = 600;
 
-/** Puts the keyboard in a dialog's field when the dialog opens. */
-export function focusSoon(input: InputState, cx: AsyncContext): void {
-  input.focus();
-  cx.timer.after(REFOCUS_AFTER, () => input.focus());
+/**
+ * Puts the keyboard in a dialog when it opens: in one of its fields, or in
+ * the dialog itself. The second time is only for a dialog that is still
+ * `wanted` there: not for one whose person went to another field meanwhile.
+ */
+export function focusSoon(target: { focus(): void }, cx: AsyncContext, wanted: () => boolean = () => true): void {
+  target.focus();
+  cx.timer.after(REFOCUS_AFTER, () => {
+    if (wanted()) target.focus();
+  });
 }
 
 export function label(colors: Theme, text: string): Element {

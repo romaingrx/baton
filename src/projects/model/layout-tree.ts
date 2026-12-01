@@ -22,6 +22,26 @@ export type Drawer = "thread-files" | "thread-changes";
 /** Room for the two lines of the thread's header: its name, and its state under it. */
 const THREAD_HEAD_HEIGHT = 56;
 
+/** What the right panel shows, as the layout on show says it. */
+export interface PanelState {
+  readonly hidden: boolean;
+  /** The block the panel shows, also while it is hidden. */
+  readonly active: string | null;
+  /** The terminal of the open thread, if one is open. */
+  readonly thread: string | null;
+  /** What the drawer under the open thread shows, or null while it is closed. */
+  readonly drawer: string | null;
+}
+
+/**
+ * The terminal of the thread that the panel shows now. The layout keeps the
+ * terminal of the last thread while the panel shows a list or is hidden: that
+ * thread is not on screen then, and a key must not act on it.
+ */
+export function shownThread(panel: PanelState): string | null {
+  return panel.hidden || panel.active !== THREAD ? null : panel.thread;
+}
+
 export function findNode(node: LayoutNode | undefined, id: string): LayoutNode | undefined {
   if (!node || node.id === id) return node;
   for (const child of node.children ?? []) {

@@ -1,11 +1,24 @@
 import { reportFailure } from "../../kit/notices";
-import { focusTerminal, selectPanel, showThreadInPanel } from "./panel";
+import { setResolved } from "./lifecycle";
+import {
+  focusTerminal,
+  readPanel,
+  selectPanel,
+  showPanel,
+  showThreadInPanel,
+  toggleDrawer,
+  togglePanel,
+  type Panel,
+} from "./panel";
+import { shownThread, type Drawer } from "../model/layout-tree";
 import { moveProject, type Project } from "../model/projects";
 import { settleSync, type Outcome } from "../../kit/result";
 import type { Scene } from "../model/scene";
 import { readScene } from "./snapshot";
+import { neighbor } from "../../kit/step";
 import { readViews, saveOrder, saveView } from "./store";
-import { projectHome, projectThreads, threadAt, type Thread } from "../model/threads";
+import { steppedThread } from "../model/thread-order";
+import { openThreadOf, projectHome, projectThreads, threadAt, type Thread } from "../model/threads";
 import { rememberedThread } from "../model/views";
 import { nextWait, waits } from "../model/waits";
 
@@ -79,11 +92,109 @@ export function dropProject(scene: Scene, moved: string, target: string): void {
 /** Goes to the project after the one on show in the list, or to the one before it; around the ends. */
 export function stepProject(step: 1 | -1): void {
   const scene = readScene();
-  const count = scene.projects.length;
   const shown = scene.shown ? scene.projects.indexOf(scene.shown) : null;
-  const from = shown ?? (step === 1 ? -1 : 0);
-  const next = scene.projects[(from + step + count) % count];
+  const next = neighbor(scene.projects, shown, step);
   if (next) openProject(scene, next);
+}
+
+/** The thread that a command on the open thread is on now, whatever project is on show. */
+export function readOpenThread(): Thread | undefined {
+  const { snapshot, projects } = readScene();
+  return openThreadOf(snapshot, projects, shownThread(readPanel()));
+}
+
+/** The thread that the right panel shows now, whoever has the keyboard. */
+export function readPanelThread(): Thread | undefined {
+  const { snapshot, projects } = readScene();
+  return threadAt(snapshot, projects, shownThread(readPanel()));
+}
+
+/**
+ * Opens the thread after the open one in the list of the project on show, or
+ * the one before it; around the ends. The keyboard goes to that thread.
+ */
+export function stepThread(step: 1 | -1): void {
+  const { snapshot, shown } = readScene();
+  if (!shown) return;
+  const next = steppedThread(projectThreads(snapshot, shown), readOpenThread()?.key ?? null, step);
+  if (next) openThread(next);
+}
+
+/** Puts the keyboard in the orchestrator of the project on show. What the panel shows stays. */
+export function focusOrchestrator(): void {
+  const { snapshot, shown } = readScene();
+  const home = shown ? projectHome(snapshot, shown) : null;
+  if (home) reportView(focusTerminal(home));
+}
+
+/**
+ * Runs a step that takes the open thread off the screen. When that thread had
+ * the keyboard, the keyboard then goes to the orchestrator: it must not stay
+ * in a terminal that does not show. Else it stays where the person has it.
+ */
+function awayFromThread(step: () => void): void {
+  const thread = shownThread(readPanel());
+  const typing = thread !== null && readScene().snapshot.focused === thread;
+  step();
+  if (typing) focusOrchestrator();
+}
+
+/** Goes back to the list of threads from an open thread. */
+export function leaveThread(): void {
+  awayFromThread(showThreadList);
+}
+
+/** Shows the right panel, or hides it. */
+export function toggleRightPanel(): void {
+  awayFromThread(() => reportView(togglePanel()));
+}
+
+/**
+ * Puts a thread away, or brings it back. When the panel shows it, the panel
+ * goes back to the list: the person is done with it for now. A thread in a
+ * pane of its own leaves the panel as it is, with whatever it shows.
+ */
+export function settleThread(thread: Thread): void {
+  setResolved(thread, !thread.resolved);
+  if (shownThread(readPanel()) === thread.key) leaveThread();
+}
+
+/**
+ * Puts the keyboard in the thread that the panel shows. It is the one way to
+ * that thread from the keyboard: Herdr's keys for the next pane do not reach
+ * the panel.
+ */
+export function focusPanelThread(): void {
+  const thread = readPanelThread();
+  if (thread) openThread(thread);
+}
+
+/** Files or Changes: the drawer under an open thread, and the tab of the panel. */
+export interface Side {
+  readonly drawer: Drawer;
+  readonly tab: Panel;
+}
+
+export const FILES: Side = { drawer: "thread-files", tab: "files" };
+export const CHANGES: Side = { drawer: "thread-changes", tab: "changes" };
+
+/** Shows a tab of the panel, also when the panel is hidden. */
+function showTab(tab: Panel): Outcome {
+  const selected = selectPanel(tab);
+  return selected.ok ? showPanel() : selected;
+}
+
+/**
+ * Shows the Files or the Changes of what the panel is on: those of the thread
+ * it shows in the drawer under it, else the panel's own tab. A second time
+ * closes the drawer, or shows the threads again. Both are Herdr's panels, and
+ * show the folder of the terminal that has the keyboard.
+ */
+export function toggleSide(side: Side): void {
+  const panel = readPanel();
+  if (shownThread(panel) !== null) reportView(toggleDrawer(side.drawer));
+  else if (!panel.hidden && panel.active === side.tab) showThreadList();
+  else reportView(showTab(side.tab));
 }
 
 /**

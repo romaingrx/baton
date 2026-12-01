@@ -259,3 +259,109 @@ describe("install.sh", () => {
     expect(install(setup(), "/some/folder").code).toBe(2);
   });
 });
+
+describe("install.sh, for the keys", () => {
+  const SHIPPED = { "layout:projects": { "cmd-j": "projects.next-waiting", "cmd-r": "projects.review" } };
+
+  /** A machine whose clone ships keys, and whose app has the keys.json that `mine` gives, as it is. */
+  function withKeys(mine: string | null): Machine & { readonly keys: string } {
+    const machine = setup();
+    write(join(machine.clone, "keys.json"), JSON.stringify(SHIPPED));
+    const keys = join(machine.app, "keys.json");
+    if (mine !== null) write(keys, mine);
+    return { ...machine, keys };
+  }
+
+  function read(path: string): unknown {
+    return JSON.parse(readFileSync(path, "utf8"));
+  }
+
+  test("adds the keys of the clone to the person's file, which keeps all it had", () => {
+    const machine = withKeys(
+      JSON.stringify({ global: { "cmd-t": "tab.new" }, terminal: { "cmd-c": "terminal.copy" } }),
+    );
+    const ran = install(machine);
+    expect(ran.code).toBe(0);
+    expect(read(machine.keys)).toEqual({
+      global: { "cmd-t": "tab.new" },
+      terminal: { "cmd-c": "terminal.copy" },
+      ...SHIPPED,
+    });
+    expect(ran.out).toContain(`added these keys to ${machine.keys}:`);
+    expect(ran.out).toContain("layout:projects  cmd-j  projects.next-waiting");
+  });
+
+  test("never changes a key that the person binds in that section", () => {
+    const machine = withKeys(JSON.stringify({ "layout:projects": { "cmd-j": "tab.next", "cmd-1": "mine" } }));
+    expect(install(machine).code).toBe(0);
+    expect(read(machine.keys)).toEqual({
+      "layout:projects": { "cmd-j": "tab.next", "cmd-1": "mine", "cmd-r": "projects.review" },
+    });
+  });
+
+  test("gives no second key to a command that the person binds to a key, in any section", () => {
+    const machine = withKeys(JSON.stringify({ global: { "cmd-y": "projects.review" } }));
+    expect(install(machine).code).toBe(0);
+    expect(read(machine.keys)).toEqual({
+      global: { "cmd-y": "projects.review" },
+      "layout:projects": { "cmd-j": "projects.next-waiting" },
+    });
+  });
+
+  test("gives no second key to a command that the person binds with an object, as Herdr takes for arguments", () => {
+    const mine = { global: { "cmd-y": { command: "projects.review", args: {} } } };
+    const machine = withKeys(JSON.stringify(mine));
+    expect(install(machine).code).toBe(0);
+    expect(read(machine.keys)).toEqual({ ...mine, "layout:projects": { "cmd-j": "projects.next-waiting" } });
+  });
+
+  test("keeps the mode of the person's file", () => {
+    const machine = withKeys("{}");
+    chmodSync(machine.keys, 0o600);
+    expect(install(machine).code).toBe(0);
+    expect(read(machine.keys)).toEqual(SHIPPED);
+    expect(lstatSync(machine.keys).mode & 0o777).toBe(0o600);
+  });
+
+  test("adds nothing on a second run, and leaves the file as it is to the letter", () => {
+    const mine = `{"layout:projects":{"cmd-r":"projects.review",   "cmd-j":"projects.next-waiting"}}`;
+    const machine = withKeys(mine);
+    const ran = install(machine);
+    expect(ran.code).toBe(0);
+    expect(ran.out).not.toContain("keys");
+    expect(readFileSync(machine.keys, "utf8")).toBe(mine);
+    expect(existsSync(`${machine.keys}.new`)).toBe(false);
+  });
+
+  test("leaves a keys.json that is a link alone, and says where to add the keys", () => {
+    const machine = withKeys(null);
+    const kept = join(machine.home, "dotfiles/keys.json");
+    write(kept, "{}");
+    symlinkSync(kept, machine.keys);
+    const ran = install(machine);
+    expect(ran.code).toBe(0);
+    expect(ran.out).toContain(`left ${machine.keys} alone, since it is a link`);
+    expect(readFileSync(kept, "utf8")).toBe("{}");
+    expect(lstatSync(machine.keys).isSymbolicLink()).toBe(true);
+  });
+
+  test("makes no keys.json for an app that has none: a file with these keys alone would have no other key", () => {
+    const machine = withKeys(null);
+    const ran = install(machine);
+    expect(ran.code).toBe(0);
+    expect(ran.out).toContain("added no key");
+    expect(existsSync(machine.keys)).toBe(false);
+  });
+
+  test("leaves a file it cannot read alone, and still installs the mods", () => {
+    // No JSON, no object, a section that is no object, an empty file, and two values where one is due.
+    for (const mine of ["{ not json", "[]", `{"layout:projects":"all of them"}`, "", "{} {}"]) {
+      const machine = withKeys(mine);
+      const ran = install(machine);
+      expect(ran.code).toBe(0);
+      expect(ran.out).toContain(`left ${machine.keys} alone, since jq cannot read it`);
+      expect(readFileSync(machine.keys, "utf8")).toBe(mine);
+      expect(lstatSync(join(machine.app, "mods/projects")).isSymbolicLink()).toBe(true);
+    }
+  });
+});

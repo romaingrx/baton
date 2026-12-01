@@ -5,12 +5,13 @@
   "scripts": {
     "types": "./scripts/link-types.sh",
     "typecheck": "bun run types && tsc --noEmit -p . && tsc --noEmit -p tsconfig.test.json",
-    "lint": "oxlint src test",
-    "format": "oxfmt src test",
-    "format:check": "oxfmt --check src test",
+    "lint": "oxlint src test scripts",
+    "format": "oxfmt src test scripts",
+    "format:check": "oxfmt --check src test scripts",
     "test": "bun test --timeout 60000",
+    "generate": "bun scripts/generate.ts",
     "bundle": "./scripts/bundle.sh",
-    "build": "bun run typecheck && bun run lint && bun run format:check && bun run test && bun run bundle",
+    "build": "bun run typecheck && bun run lint && bun run format:check && bun run generate && bun run test && bun run bundle",
     "reload": "./install.sh --reload"
   },
   "devDependencies": {

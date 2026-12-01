@@ -1,5 +1,5 @@
 // src/mods/review.ts
-import { View, div as div8 } from "gpui-kit";
+import { View, div as div10 } from "gpui-kit";
 import { checking, props } from "herdr";
 
 // src/kit/result.ts
@@ -55,124 +55,172 @@ function parseRecord(value, parseOne) {
 }
 
 // src/review/dialog.ts
-import { h_flex as h_flex7, InputState, TextareaState, v_flex as v_flex4, VirtualListScrollHandle } from "gpui-base";
-import { closeOverlay } from "herdr";
+import { h_flex as h_flex8, InputState, TextareaState, v_flex as v_flex6, VirtualListScrollHandle } from "gpui-base";
+import { closeOverlay, nextCommand } from "herdr";
 
-// src/review/model/diff.ts
-var USUAL_BASES = ["origin/HEAD", "origin/main", "origin/master", "main", "master"];
-function baseRefs(pullBase) {
-  const named = pullBase ? [`origin/${pullBase}`, pullBase] : [];
-  return [...new Set([...named, ...USUAL_BASES])];
+// src/kit/keys.ts
+var HELD = ["ctrl", "alt", "shift", "cmd"];
+var HELD_SIGNS = { ctrl: "⌃", alt: "⌥", shift: "⇧", cmd: "⌘" };
+var KEY_SIGNS = {
+  enter: "↩",
+  escape: "Esc",
+  backspace: "⌫",
+  tab: "⇥",
+  space: "Space",
+  up: "↑",
+  down: "↓",
+  left: "←",
+  right: "→"
+};
+function chordOf(keys) {
+  const cut = keys.endsWith("-") ? keys.length - 2 : keys.lastIndexOf("-");
+  if (cut < 0)
+    return { held: [], key: keys };
+  return { held: keys.slice(0, cut).split("-"), key: keys.slice(cut + 1) };
 }
-function reviewRange(layer, branch) {
-  const tip = layer && layer.head !== branch ? layer.head : null;
-  return { bases: baseRefs(layer?.base ?? null), tip };
+function spelled(keys) {
+  const { held, key } = chordOf(keys);
+  const known = HELD.filter((name) => held.includes(name));
+  const others = held.filter((name) => !known.includes(name)).sort();
+  return [...known, ...others, key].join("-");
 }
-function rangeLabel(layer, branch, base) {
-  if (base === undefined)
+function sameKey(a, b) {
+  return spelled(a) === spelled(b);
+}
+var NEVER_WRITES = /^(escape|f\d+)$/;
+function writesText(keys) {
+  const { held, key } = chordOf(keys);
+  return !NEVER_WRITES.test(key) && held.every((name) => name === "shift");
+}
+function formatKey(keys) {
+  const { held, key } = chordOf(keys);
+  const signs = HELD.filter((name) => held.includes(name)).map((name) => HELD_SIGNS[name] ?? name);
+  return `${signs.join("")}${KEY_SIGNS[key] ?? key.toUpperCase()}`;
+}
+function withKey(tip, keys) {
+  return keys === null ? tip : `${tip} (${formatKey(keys)})`;
+}
+function pressIs(press, keys) {
+  if (sameKey(press.keystroke, keys))
+    return true;
+  return keys.length === 1 && press.typed === keys && writesText(press.keystroke);
+}
+
+// src/kit/commands.ts
+function actionOf(mod, id) {
+  return `${mod}.${id}`;
+}
+function titleOf(commands, id) {
+  return commands.find((command) => command.id === id)?.title ?? id;
+}
+function keyOf(commands, id) {
+  return commands.find((command) => command.id === id)?.keys[0] ?? null;
+}
+function commandOn(commands, press, typing, scopes) {
+  if (typing && writesText(press.keystroke))
     return null;
-  return `${reviewRange(layer, branch).tip ?? branch} → ${base}`;
+  const applies = (command) => scopes.includes(command.scope) && command.keys.some((keys) => pressIs(press, keys));
+  return commands.find(applies) ?? null;
 }
-var NO_FILE = "/dev/null";
-var FILE = "diff --git ";
-var QUOTED = /^"(.*)"$/;
-var HUNK = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
-function samePath(pair) {
-  const path = pair.slice("a/".length, (pair.length - " ".length) / 2);
-  return pair === `a/${path} b/${path}` ? path : null;
+function familyRow(members, family) {
+  const bound = members.flatMap((keys) => keys.slice(0, 1));
+  const [first] = bound;
+  const last = bound[bound.length - 1];
+  if (first === undefined || last === undefined)
+    return { keys: [], through: false, title: family };
+  return bound.length > 1 ? { keys: [first, last], through: true, title: family } : { keys: [first], through: false, title: family };
 }
-function sidePath(line) {
-  const path = line.slice(4).replace(/\t$/, "").replace(QUOTED, "$1");
-  return path === NO_FILE ? null : path.slice(2);
+function rowsOf(commands, keysOf) {
+  return commands.flatMap((command) => {
+    const { family } = command;
+    if (family === undefined)
+      return [{ keys: keysOf(command), through: false, title: command.title }];
+    const members = commands.filter((other) => other.family === family);
+    return members[0] === command ? [familyRow(members.map(keysOf), family)] : [];
+  });
 }
-function openFile(line) {
-  const pair = line.slice(FILE.length);
-  return { path: samePath(pair) ?? pair, from: null, change: "modified", binary: false, hunks: [] };
+function keyGroups(commands, scopes, active, keysOf = (command) => command.keys) {
+  return scopes.map((scope) => ({
+    title: scope.title,
+    live: active.includes(scope.id),
+    rows: rowsOf(commands.filter((command) => command.scope === scope.id), keysOf)
+  }));
 }
-function readHeader(file, line) {
-  if (line.startsWith("new file mode"))
-    file.change = "added";
-  else if (line.startsWith("deleted file mode"))
-    file.change = "deleted";
-  else if (line.startsWith("rename from "))
-    file.from = line.slice("rename from ".length);
-  else if (line.startsWith("rename to ")) {
-    file.path = line.slice("rename to ".length);
-    file.change = "renamed";
-  } else if (line.startsWith("Binary files ") || line === "GIT binary patch")
-    file.binary = true;
-  else if (line.startsWith("--- ") || line.startsWith("+++ "))
-    file.path = sidePath(line) ?? file.path;
+
+// src/kit/notices.ts
+import { notify } from "herdr";
+function reportFailure(title, outcome) {
+  if (!outcome.ok)
+    notify({ title, body: outcome.error, level: "error" });
 }
-function openHunk(file, sizes) {
-  const at = {
-    old: Number(sizes[1]),
-    oldLeft: Number(sizes[2] ?? 1),
-    now: Number(sizes[3]),
-    nowLeft: Number(sizes[4] ?? 1)
-  };
-  file.hunks.push({ now: { start: at.now, size: at.nowLeft }, lines: [] });
-  return at;
+
+// src/kit/step.ts
+function neighbor(items, from, step) {
+  const count = items.length;
+  const start = from ?? (step === 1 ? -1 : 0);
+  return items[(start + step + count) % count];
 }
-function readLine(lines, line, at) {
-  const text = line.slice(1);
-  if (line.startsWith("+")) {
-    lines.push({ sign: "+", old: null, now: at.now++, text });
-    at.nowLeft--;
-  } else if (line.startsWith("-")) {
-    lines.push({ sign: "-", old: at.old++, now: null, text });
-    at.oldLeft--;
-  } else if (!line.startsWith("\\")) {
-    lines.push({ sign: " ", old: at.old++, now: at.now++, text });
-    at.oldLeft--;
-    at.nowLeft--;
+
+// src/review/model/cursor.ts
+function lineFrom(rows, from, step, stops) {
+  for (let at = from;at >= 0 && at < rows.length; at += step) {
+    const kind = rows[at]?.kind;
+    if (kind === "line")
+      return at;
+    if (kind !== undefined && stops.includes(kind))
+      return null;
   }
-}
-function count(lines, sign) {
-  return lines.filter((line) => line.sign === sign).length;
-}
-function closeFile(file) {
-  const lines = file.hunks.flatMap((hunk) => hunk.lines);
-  return {
-    ...file,
-    from: file.change === "renamed" ? file.from : null,
-    added: count(lines, "+"),
-    removed: count(lines, "-")
-  };
-}
-function readOutsideHunk(file, line) {
-  const sizes = line.startsWith("@@") ? HUNK.exec(line) : null;
-  if (sizes)
-    return openHunk(file, sizes);
-  readHeader(file, line);
   return null;
 }
-function parseDiff(text) {
-  const files = [];
-  let at = { old: 0, now: 0, oldLeft: 0, nowLeft: 0 };
-  for (const line of text.split(`
-`)) {
-    const file = files[files.length - 1];
-    const hunk = file?.hunks[file.hunks.length - 1];
-    if (hunk && (at.oldLeft > 0 || at.nowLeft > 0))
-      readLine(hunk.lines, line, at);
-    else if (line.startsWith(FILE))
-      files.push(openFile(line));
-    else if (file)
-      at = readOutsideHunk(file, line) ?? at;
-  }
-  return files.map(closeFile);
+function placeOf(rows, key) {
+  const at = rows.findIndex((row) => row.key === key);
+  return at < 0 ? null : at;
 }
-function parseBranchDiff(output) {
-  const end = output.indexOf(`
-`);
-  if (end < 0)
-    return { base: output, files: [] };
-  return { base: output.slice(0, end), files: parseDiff(output.slice(end + 1)) };
+function lineAt(rows, key) {
+  const row = rows.find((candidate) => candidate.key === key);
+  return row?.kind === "line" ? row : null;
+}
+function cursorAt(rows, at) {
+  const key = at === null ? undefined : rows[at]?.key;
+  return key === undefined ? null : { pivot: key, head: key };
+}
+function cursorFrom(rows, from) {
+  return cursorAt(rows, lineFrom(rows, from, 1, []));
+}
+function cursorInFile(rows, head) {
+  return cursorAt(rows, lineFrom(rows, head + 1, 1, ["file"]));
+}
+function moved(rows, cursor, step, top) {
+  const head = cursor ? placeOf(rows, cursor.head) : null;
+  if (head === null)
+    return cursorFrom(rows, top);
+  return cursorAt(rows, lineFrom(rows, head + step, step, []) ?? head);
+}
+function stretched(rows, cursor, step) {
+  const head = placeOf(rows, cursor.head);
+  const next = head === null ? null : lineFrom(rows, head + step, step, ["file"]);
+  const key = next === null ? undefined : rows[next]?.key;
+  const pivot = placeOf(rows, cursor.pivot) === null ? cursor.head : cursor.pivot;
+  return key === undefined ? { ...cursor, pivot } : { pivot, head: key };
+}
+function headPlace(rows, cursor) {
+  return cursor ? placeOf(rows, cursor.head) : null;
+}
+function pickedKeys(rows, cursor) {
+  const pivot = cursor ? placeOf(rows, cursor.pivot) : null;
+  const head = headPlace(rows, cursor);
+  if (pivot === null || head === null)
+    return [];
+  return rows.slice(Math.min(pivot, head), Math.max(pivot, head) + 1).filter((row) => row.kind === "line").map((row) => row.key);
+}
+function pickedEnds(rows, cursor) {
+  const pivot = cursor ? lineAt(rows, cursor.pivot) : null;
+  const head = cursor ? lineAt(rows, cursor.head) : null;
+  return pivot && head ? { pivot, head } : null;
 }
 
 // src/kit/text.ts
-function count2(amount, noun) {
+function count(amount, noun) {
   return `${amount} ${noun}${amount === 1 ? "" : "s"}`;
 }
 
@@ -309,191 +357,11 @@ function draftKey(terminal, layer) {
 function reviewMessage(draft, paths, layer) {
   const comments = inOrder(draft.comments, paths);
   const what = layer ? `pull request #${layer.number} (${layer.url})` : "your branch";
-  const head = comments.length ? `Review of ${what}: ${count2(comments.length, "comment")}.` : `Review of ${what}.`;
+  const head = comments.length ? `Review of ${what}: ${count(comments.length, "comment")}.` : `Review of ${what}.`;
   const note = draft.note.trim();
   return [head, ...note ? [note] : [], ...comments.map(commentText)].join(`
 
 `);
-}
-
-// src/review/model/discussions.ts
-var DISCUSSIONS_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
-  repository(owner: $owner, name: $name) {
-    pullRequest(number: $number) {
-      reviewThreads(first: 100) {
-        nodes {
-          id isResolved isOutdated path line originalLine diffSide startLine originalStartLine startDiffSide
-          comments(first: 50) { nodes { author { login } body url } }
-        }
-      }
-    }
-  }
-}`;
-var REPLY_MUTATION = `mutation($discussion: ID!, $body: String!) {
-  addPullRequestReviewThreadReply(input: { pullRequestReviewThreadId: $discussion, body: $body }) {
-    comment { url }
-  }
-}`;
-function nodes(value) {
-  const list = asRecord(value).nodes;
-  return Array.isArray(list) ? list : [];
-}
-function parseRemark(value) {
-  const raw = asRecord(value);
-  const body = text(raw.body);
-  const url = text(raw.url);
-  return body && url ? { author: text(asRecord(raw.author).login) ?? "ghost", body, url } : null;
-}
-function sideOf(value) {
-  return value === "LEFT" ? "old" : "new";
-}
-function parseDiscussion(value) {
-  const raw = asRecord(value);
-  const id = text(raw.id);
-  const path = text(raw.path);
-  const line = raw.line ?? raw.originalLine;
-  const remarks = nodes(raw.comments).map(parseRemark).filter((remark) => remark !== null);
-  if (raw.isResolved === true || !id || !path || typeof line !== "number" || remarks.length === 0)
-    return null;
-  const side = sideOf(raw.diffSide);
-  const first = raw.startLine ?? raw.originalStartLine;
-  const start = typeof first === "number" ? { side: raw.startDiffSide ? sideOf(raw.startDiffSide) : side, line: first } : null;
-  return { id, path, side, line, start, outdated: raw.isOutdated === true, remarks };
-}
-function parseDiscussions(answer) {
-  const pull = asRecord(asRecord(asRecord(answer).data).repository).pullRequest;
-  return nodes(asRecord(pull).reviewThreads).map(parseDiscussion).filter((discussion) => discussion !== null);
-}
-function aboutOf(discussion) {
-  const [first] = discussion.remarks;
-  if (!first)
-    return null;
-  return { author: first.author, url: first.url, discussion: discussion.id, post: "none" };
-}
-function discussionsAt(discussions, anchor) {
-  const key = anchorKey(anchor);
-  return discussions.filter((discussion) => anchorKey(discussion) === key);
-}
-
-// src/kit/host.ts
-import { exec, hc, readTextFile, run } from "herdr";
-
-// src/kit/exit.ts
-function outputOf(ran, name) {
-  if (!ran.ok)
-    return fail(ran.error || `${name} could not start`);
-  const { code, stdout, stderr } = ran.value;
-  return code === 0 ? ok(stdout) : fail(stderr.trim() || `${name} ended with code ${code}`);
-}
-
-// src/kit/host.ts
-async function runProgram(program, args, options = {}) {
-  const { name = program, ...where } = options;
-  return outputOf(await attempt(() => exec(program, args, where)), name);
-}
-async function core(args) {
-  return outputOf(await attempt(() => hc(args)), `hc ${args[0]}`);
-}
-
-// src/review/host/deliver.ts
-var SEND_TIMEOUT = 120000;
-function deliver(to, message) {
-  if (!to.command)
-    return core(["send", to.terminal, message]);
-  const [program = "", ...args] = to.command;
-  return runProgram(program, [...args, message], {
-    timeout: SEND_TIMEOUT,
-    name: program.slice(program.lastIndexOf("/") + 1)
-  });
-}
-
-// src/kit/github.ts
-var PULL_URL = /^https:\/\/([^/\s]+)\/([^/\s]+)\/([^/\s]+)\/pull\/(\d+)$/;
-function isPullUrl(word) {
-  return PULL_URL.test(word);
-}
-function placeOf(url) {
-  const [, host, owner, name, number] = PULL_URL.exec(url) ?? [];
-  return host && owner && name && number ? { host, owner, name, number: Number(number) } : null;
-}
-function remotePath(url) {
-  const bare = url.trim().replace(/^[a-z+]+:\/\//i, "").replace(/^[^@/]*@/, "").replace(/\.git\/?$/, "").replace(/\/$/, "");
-  return bare.replace(":", "/").toLowerCase();
-}
-function holdsRepository(remotes, place) {
-  const wanted = `${place.host}/${place.owner}/${place.name}`.toLowerCase();
-  return remotes.split(`
-`).map((line) => line.split(/\s+/)[1] ?? "").some((url) => remotePath(url) === wanted);
-}
-
-// src/review/host/reader.ts
-var DIFF_TIMEOUT = 60000;
-var FOLDER = "-";
-var DIFF = `cd "$(git rev-parse --show-toplevel)" || exit 1
-tip=$1
-shift
-[ "$tip" = ${FOLDER} ] && tip=
-if [ -n "$tip" ] && ! git rev-parse --verify --quiet "$tip^{commit}" >/dev/null; then tip="origin/$tip"; fi
-for base in "$@"; do
-  fork=$(git merge-base "$base" "\${tip:-HEAD}" 2>/dev/null) || continue
-  printf '%s\\n' "$base"
-  git --no-optional-locks -c core.quotePath=false diff --no-color --no-ext-diff --no-textconv -M "$fork" \${tip:+"$tip"} -- || exit 1
-  [ -n "$tip" ] || git ls-files --others --exclude-standard -z |
-    xargs -0 -r -n 1 git -c core.quotePath=false diff --no-color --no-index -- /dev/null
-  exit 0
-done
-echo "this repository has no base branch to compare with" >&2
-exit 1`;
-var GITHUB_TIMEOUT = 30000;
-var REMOTES_TIMEOUT = 1e4;
-function inFolder(place, program, args, timeout) {
-  return runProgram(program, args, { cwd: place.folder, on: place.machine, timeout });
-}
-function askGitHub(place, host, query, fields) {
-  const args = ["api", "graphql", "--hostname", host, "-f", `query=${query}`, ...fields];
-  return inFolder(place, "gh", args, GITHUB_TIMEOUT);
-}
-async function readWithGit(place, branch, layer) {
-  const range = reviewRange(layer, branch);
-  const args = ["-c", DIFF, "sh", range.tip ?? FOLDER, ...range.bases];
-  const printed = await inFolder(place, "sh", args, DIFF_TIMEOUT);
-  return printed.ok ? ok(parseBranchDiff(printed.value)) : printed;
-}
-async function readFromGitHub(place, layer) {
-  const printed = await inFolder(place, "gh", ["pr", "diff", layer.url, "--color=never"], DIFF_TIMEOUT);
-  return printed.ok ? ok({ base: layer.base, files: parseDiff(printed.value) }) : printed;
-}
-async function holds(place, pull) {
-  const remotes = await inFolder(place, "git", ["remote", "-v"], REMOTES_TIMEOUT);
-  return remotes.ok ? ok(holdsRepository(remotes.value, pull)) : remotes;
-}
-async function readBranchDiff(place, branch, layer) {
-  const pull = layer && placeOf(layer.url);
-  if (!layer || !pull)
-    return readWithGit(place, branch, layer);
-  const own = await holds(place, pull);
-  if (!own.ok)
-    return own;
-  return own.value ? readWithGit(place, branch, layer) : readFromGitHub(place, layer);
-}
-async function readDiscussions(place, layer) {
-  const pull = layer && placeOf(layer.url);
-  if (!pull)
-    return ok([]);
-  const fields = [`owner=${pull.owner}`, `name=${pull.name}`, `number=${pull.number}`];
-  const answer = await askGitHub(place, pull.host, DISCUSSIONS_QUERY, fields.flatMap((field) => ["-F", field]));
-  if (!answer.ok)
-    return answer;
-  const read = parseJson(answer.value);
-  return read.ok ? ok(parseDiscussions(read.value)) : read;
-}
-async function postReply(place, layer, about, body) {
-  const pull = placeOf(layer.url);
-  if (!pull)
-    return fail(`${layer.url} is not the URL of a pull request`);
-  const fields = [`discussion=${about.discussion}`, `body=${body}`].flatMap((field) => ["-f", field]);
-  const posted = await askGitHub(place, pull.host, REPLY_MUTATION, fields);
-  return posted.ok ? posted : fail(`GitHub did not take the reply to @${about.author}: ${posted.error}`);
 }
 
 // src/review/model/rows.ts
@@ -623,7 +491,7 @@ function staleCards(entry, columns) {
 function gapRows(path, index, gap) {
   if (gap <= 0)
     return [];
-  return [{ kind: "hunk", key: `hunk:${path}:${index}`, text: count2(gap, "unchanged line") }];
+  return [{ kind: "hunk", key: `hunk:${path}:${index}`, text: count(gap, "unchanged line") }];
 }
 function linesWithCards(path, lines, cards) {
   return lines.flatMap((line) => {
@@ -753,6 +621,430 @@ function rowToReveal(tops, heights, head, scrolled, screen) {
   while (last + 1 < tops.length && fits(last + 1))
     last++;
   return last;
+}
+function rowUnder(tops, point) {
+  const at = tops.findIndex((top) => top >= point);
+  return at < 0 ? Math.max(tops.length - 1, 0) : at;
+}
+function rowToShow(tops, heights, row, scrolled, screen, covered) {
+  const top = tops[row] ?? 0;
+  if (top < scrolled + covered) {
+    let first = row;
+    while (first > 0 && top - (tops[first] ?? 0) < covered)
+      first--;
+    return first;
+  }
+  return top + (heights[row] ?? 0) > scrolled + screen ? row : null;
+}
+
+// src/review/cursor.ts
+class DiffCursor {
+  scroll;
+  at = null;
+  constructor(scroll) {
+    this.scroll = scroll;
+  }
+  set(key) {
+    this.at = { pivot: key, head: key };
+  }
+  clear() {
+    this.at = null;
+  }
+  move(list, step) {
+    const top = rowUnder(list.tops, this.scroll.offset().y + this.covered(list));
+    this.at = moved(list.rows, this.at, step, top);
+    this.show(list);
+  }
+  stretch(list, step) {
+    if (!this.at) {
+      this.move(list, step);
+      return;
+    }
+    this.at = stretched(list.rows, this.at, step);
+    this.show(list);
+  }
+  toFile(list, path) {
+    const head = list.rows.findIndex((row) => row.key === fileKey(path));
+    this.at = head < 0 ? null : cursorInFile(list.rows, head);
+  }
+  picked(rows) {
+    return pickedKeys(rows, this.at);
+  }
+  ends(rows) {
+    return pickedEnds(rows, this.at);
+  }
+  covered(list) {
+    return list.heights[0] ?? 0;
+  }
+  show(list) {
+    const row = headPlace(list.rows, this.at);
+    if (row === null)
+      return;
+    const scrolled = this.scroll.offset().y;
+    const screen = this.scroll.viewport_size().height;
+    const ask = rowToShow(list.tops, list.heights, row, scrolled, screen, this.covered(list));
+    if (ask !== null)
+      this.scroll.scroll_to_item(ask, "top");
+  }
+}
+
+// src/review/mod.ts
+var REVIEW = "review";
+
+// src/review/model/commands.ts
+var SCOPES = [
+  { id: "diff", title: "On the diff" },
+  { id: "comment", title: "In a comment" },
+  { id: "note", title: "In the note on the branch" },
+  { id: "anywhere", title: "Anywhere in the review" }
+];
+var LIST = [
+  { id: "next-line", title: "Next line", keys: ["j", "down"], scope: "diff" },
+  { id: "prev-line", title: "Previous line", keys: ["k", "up"], scope: "diff" },
+  {
+    id: "more-below",
+    title: "Take the next line too, for a comment on several lines",
+    keys: ["shift-j", "shift-down"],
+    scope: "diff"
+  },
+  { id: "more-above", title: "Take the line above too", keys: ["shift-k", "shift-up"], scope: "diff" },
+  { id: "next-file", title: "Next file", keys: ["]"], scope: "diff" },
+  { id: "prev-file", title: "Previous file", keys: ["["], scope: "diff" },
+  {
+    id: "comment",
+    title: "Write a comment on the lines, or go back to the one that is open",
+    keys: ["enter", "c"],
+    scope: "diff"
+  },
+  { id: "next-pull", title: "Next pull request of the stack", keys: ["}"], scope: "diff" },
+  { id: "prev-pull", title: "Previous pull request of the stack", keys: ["{"], scope: "diff" },
+  { id: "filter", title: "Filter the files", keys: ["/"], scope: "diff" },
+  { id: "note", title: "Write a word on the whole branch", keys: ["m"], scope: "diff" },
+  { id: "refresh", title: "Read the diff again", keys: ["r"], scope: "diff" },
+  { id: "keys", title: "Show these keys, or hide them", keys: ["?"], scope: "diff" },
+  { id: "close", title: "Close the review. The draft stays", keys: ["q"], scope: "diff" },
+  {
+    id: "keep",
+    title: "Keep the comment. An answer goes where it went before: to the thread only, unless you chose GitHub",
+    keys: ["cmd-enter"],
+    scope: "comment"
+  },
+  { id: "reply", title: "Keep the answer as a reply on GitHub", keys: ["cmd-g"], scope: "comment" },
+  { id: "delete", title: "Delete the open comment", keys: ["cmd-shift-backspace"], scope: "comment" },
+  { id: "send", title: "Send the review to the thread", keys: ["cmd-enter"], scope: "note" },
+  {
+    id: "back",
+    title: "Close the comment and keep what is typed, else leave the field, else hide these keys, else close the review",
+    keys: ["escape"],
+    scope: "anywhere"
+  }
+];
+var COMMANDS = LIST;
+function scopesAt(where) {
+  if (where.typingIn === "note")
+    return ["note", "anywhere"];
+  if (where.commenting)
+    return where.typingIn === null ? ["comment", "diff", "anywhere"] : ["comment", "anywhere"];
+  return where.typingIn === null ? ["diff", "anywhere"] : ["anywhere"];
+}
+function commandNamed(name) {
+  return COMMANDS.find((command) => command.id === name)?.id ?? null;
+}
+function tipOf(command) {
+  return withKey(titleOf(COMMANDS, command), keyOf(COMMANDS, command));
+}
+
+// src/review/model/diff.ts
+var USUAL_BASES = ["origin/HEAD", "origin/main", "origin/master", "main", "master"];
+function baseRefs(pullBase) {
+  const named = pullBase ? [`origin/${pullBase}`, pullBase] : [];
+  return [...new Set([...named, ...USUAL_BASES])];
+}
+function reviewRange(layer, branch) {
+  const tip = layer && layer.head !== branch ? layer.head : null;
+  return { bases: baseRefs(layer?.base ?? null), tip };
+}
+function rangeLabel(layer, branch, base) {
+  if (base === undefined)
+    return null;
+  return `${reviewRange(layer, branch).tip ?? branch} → ${base}`;
+}
+var NO_FILE = "/dev/null";
+var FILE = "diff --git ";
+var QUOTED = /^"(.*)"$/;
+var HUNK = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
+function samePath(pair) {
+  const path = pair.slice("a/".length, (pair.length - " ".length) / 2);
+  return pair === `a/${path} b/${path}` ? path : null;
+}
+function sidePath(line) {
+  const path = line.slice(4).replace(/\t$/, "").replace(QUOTED, "$1");
+  return path === NO_FILE ? null : path.slice(2);
+}
+function openFile(line) {
+  const pair = line.slice(FILE.length);
+  return { path: samePath(pair) ?? pair, from: null, change: "modified", binary: false, hunks: [] };
+}
+function readHeader(file, line) {
+  if (line.startsWith("new file mode"))
+    file.change = "added";
+  else if (line.startsWith("deleted file mode"))
+    file.change = "deleted";
+  else if (line.startsWith("rename from "))
+    file.from = line.slice("rename from ".length);
+  else if (line.startsWith("rename to ")) {
+    file.path = line.slice("rename to ".length);
+    file.change = "renamed";
+  } else if (line.startsWith("Binary files ") || line === "GIT binary patch")
+    file.binary = true;
+  else if (line.startsWith("--- ") || line.startsWith("+++ "))
+    file.path = sidePath(line) ?? file.path;
+}
+function openHunk(file, sizes) {
+  const at = {
+    old: Number(sizes[1]),
+    oldLeft: Number(sizes[2] ?? 1),
+    now: Number(sizes[3]),
+    nowLeft: Number(sizes[4] ?? 1)
+  };
+  file.hunks.push({ now: { start: at.now, size: at.nowLeft }, lines: [] });
+  return at;
+}
+function readLine(lines, line, at) {
+  const text = line.slice(1);
+  if (line.startsWith("+")) {
+    lines.push({ sign: "+", old: null, now: at.now++, text });
+    at.nowLeft--;
+  } else if (line.startsWith("-")) {
+    lines.push({ sign: "-", old: at.old++, now: null, text });
+    at.oldLeft--;
+  } else if (!line.startsWith("\\")) {
+    lines.push({ sign: " ", old: at.old++, now: at.now++, text });
+    at.oldLeft--;
+    at.nowLeft--;
+  }
+}
+function count2(lines, sign) {
+  return lines.filter((line) => line.sign === sign).length;
+}
+function closeFile(file) {
+  const lines = file.hunks.flatMap((hunk) => hunk.lines);
+  return {
+    ...file,
+    from: file.change === "renamed" ? file.from : null,
+    added: count2(lines, "+"),
+    removed: count2(lines, "-")
+  };
+}
+function readOutsideHunk(file, line) {
+  const sizes = line.startsWith("@@") ? HUNK.exec(line) : null;
+  if (sizes)
+    return openHunk(file, sizes);
+  readHeader(file, line);
+  return null;
+}
+function parseDiff(text) {
+  const files = [];
+  let at = { old: 0, now: 0, oldLeft: 0, nowLeft: 0 };
+  for (const line of text.split(`
+`)) {
+    const file = files[files.length - 1];
+    const hunk = file?.hunks[file.hunks.length - 1];
+    if (hunk && (at.oldLeft > 0 || at.nowLeft > 0))
+      readLine(hunk.lines, line, at);
+    else if (line.startsWith(FILE))
+      files.push(openFile(line));
+    else if (file)
+      at = readOutsideHunk(file, line) ?? at;
+  }
+  return files.map(closeFile);
+}
+function parseBranchDiff(output) {
+  const end = output.indexOf(`
+`);
+  if (end < 0)
+    return { base: output, files: [] };
+  return { base: output.slice(0, end), files: parseDiff(output.slice(end + 1)) };
+}
+
+// src/review/model/discussions.ts
+var DISCUSSIONS_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      reviewThreads(first: 100) {
+        nodes {
+          id isResolved isOutdated path line originalLine diffSide startLine originalStartLine startDiffSide
+          comments(first: 50) { nodes { author { login } body url } }
+        }
+      }
+    }
+  }
+}`;
+var REPLY_MUTATION = `mutation($discussion: ID!, $body: String!) {
+  addPullRequestReviewThreadReply(input: { pullRequestReviewThreadId: $discussion, body: $body }) {
+    comment { url }
+  }
+}`;
+function nodes(value) {
+  const list = asRecord(value).nodes;
+  return Array.isArray(list) ? list : [];
+}
+function parseRemark(value) {
+  const raw = asRecord(value);
+  const body = text(raw.body);
+  const url = text(raw.url);
+  return body && url ? { author: text(asRecord(raw.author).login) ?? "ghost", body, url } : null;
+}
+function sideOf(value) {
+  return value === "LEFT" ? "old" : "new";
+}
+function parseDiscussion(value) {
+  const raw = asRecord(value);
+  const id = text(raw.id);
+  const path = text(raw.path);
+  const line = raw.line ?? raw.originalLine;
+  const remarks = nodes(raw.comments).map(parseRemark).filter((remark) => remark !== null);
+  if (raw.isResolved === true || !id || !path || typeof line !== "number" || remarks.length === 0)
+    return null;
+  const side = sideOf(raw.diffSide);
+  const first = raw.startLine ?? raw.originalStartLine;
+  const start = typeof first === "number" ? { side: raw.startDiffSide ? sideOf(raw.startDiffSide) : side, line: first } : null;
+  return { id, path, side, line, start, outdated: raw.isOutdated === true, remarks };
+}
+function parseDiscussions(answer) {
+  const pull = asRecord(asRecord(asRecord(answer).data).repository).pullRequest;
+  return nodes(asRecord(pull).reviewThreads).map(parseDiscussion).filter((discussion) => discussion !== null);
+}
+function aboutOf(discussion) {
+  const [first] = discussion.remarks;
+  if (!first)
+    return null;
+  return { author: first.author, url: first.url, discussion: discussion.id, post: "none" };
+}
+function discussionsAt(discussions, anchor) {
+  const key = anchorKey(anchor);
+  return discussions.filter((discussion) => anchorKey(discussion) === key);
+}
+
+// src/kit/host.ts
+import { exec, hc, readTextFile, run } from "herdr";
+
+// src/kit/exit.ts
+function outputOf(ran, name) {
+  if (!ran.ok)
+    return fail(ran.error || `${name} could not start`);
+  const { code, stdout, stderr } = ran.value;
+  return code === 0 ? ok(stdout) : fail(stderr.trim() || `${name} ended with code ${code}`);
+}
+
+// src/kit/host.ts
+async function runProgram(program, args, options = {}) {
+  const { name = program, ...where } = options;
+  return outputOf(await attempt(() => exec(program, args, where)), name);
+}
+async function core(args) {
+  return outputOf(await attempt(() => hc(args)), `hc ${args[0]}`);
+}
+
+// src/review/host/deliver.ts
+var SEND_TIMEOUT = 120000;
+function deliver(to, message) {
+  if (!to.command)
+    return core(["send", to.terminal, message]);
+  const [program = "", ...args] = to.command;
+  return runProgram(program, [...args, message], {
+    timeout: SEND_TIMEOUT,
+    name: program.slice(program.lastIndexOf("/") + 1)
+  });
+}
+
+// src/kit/github.ts
+var PULL_URL = /^https:\/\/([^/\s]+)\/([^/\s]+)\/([^/\s]+)\/pull\/(\d+)$/;
+function isPullUrl(word) {
+  return PULL_URL.test(word);
+}
+function placeOf2(url) {
+  const [, host, owner, name, number] = PULL_URL.exec(url) ?? [];
+  return host && owner && name && number ? { host, owner, name, number: Number(number) } : null;
+}
+function remotePath(url) {
+  const bare = url.trim().replace(/^[a-z+]+:\/\//i, "").replace(/^[^@/]*@/, "").replace(/\.git\/?$/, "").replace(/\/$/, "");
+  return bare.replace(":", "/").toLowerCase();
+}
+function holdsRepository(remotes, place) {
+  const wanted = `${place.host}/${place.owner}/${place.name}`.toLowerCase();
+  return remotes.split(`
+`).map((line) => line.split(/\s+/)[1] ?? "").some((url) => remotePath(url) === wanted);
+}
+
+// src/review/host/reader.ts
+var DIFF_TIMEOUT = 60000;
+var FOLDER = "-";
+var DIFF = `cd "$(git rev-parse --show-toplevel)" || exit 1
+tip=$1
+shift
+[ "$tip" = ${FOLDER} ] && tip=
+if [ -n "$tip" ] && ! git rev-parse --verify --quiet "$tip^{commit}" >/dev/null; then tip="origin/$tip"; fi
+for base in "$@"; do
+  fork=$(git merge-base "$base" "\${tip:-HEAD}" 2>/dev/null) || continue
+  printf '%s\\n' "$base"
+  git --no-optional-locks -c core.quotePath=false diff --no-color --no-ext-diff --no-textconv -M "$fork" \${tip:+"$tip"} -- || exit 1
+  [ -n "$tip" ] || git ls-files --others --exclude-standard -z |
+    xargs -0 -r -n 1 git -c core.quotePath=false diff --no-color --no-index -- /dev/null
+  exit 0
+done
+echo "this repository has no base branch to compare with" >&2
+exit 1`;
+var GITHUB_TIMEOUT = 30000;
+var REMOTES_TIMEOUT = 1e4;
+function inFolder(place, program, args, timeout) {
+  return runProgram(program, args, { cwd: place.folder, on: place.machine, timeout });
+}
+function askGitHub(place, host, query, fields) {
+  const args = ["api", "graphql", "--hostname", host, "-f", `query=${query}`, ...fields];
+  return inFolder(place, "gh", args, GITHUB_TIMEOUT);
+}
+async function readWithGit(place, branch, layer) {
+  const range = reviewRange(layer, branch);
+  const args = ["-c", DIFF, "sh", range.tip ?? FOLDER, ...range.bases];
+  const printed = await inFolder(place, "sh", args, DIFF_TIMEOUT);
+  return printed.ok ? ok(parseBranchDiff(printed.value)) : printed;
+}
+async function readFromGitHub(place, layer) {
+  const printed = await inFolder(place, "gh", ["pr", "diff", layer.url, "--color=never"], DIFF_TIMEOUT);
+  return printed.ok ? ok({ base: layer.base, files: parseDiff(printed.value) }) : printed;
+}
+async function holds(place, pull) {
+  const remotes = await inFolder(place, "git", ["remote", "-v"], REMOTES_TIMEOUT);
+  return remotes.ok ? ok(holdsRepository(remotes.value, pull)) : remotes;
+}
+async function readBranchDiff(place, branch, layer) {
+  const pull = layer && placeOf2(layer.url);
+  if (!layer || !pull)
+    return readWithGit(place, branch, layer);
+  const own = await holds(place, pull);
+  if (!own.ok)
+    return own;
+  return own.value ? readWithGit(place, branch, layer) : readFromGitHub(place, layer);
+}
+async function readDiscussions(place, layer) {
+  const pull = layer && placeOf2(layer.url);
+  if (!pull)
+    return ok([]);
+  const fields = [`owner=${pull.owner}`, `name=${pull.name}`, `number=${pull.number}`];
+  const answer = await askGitHub(place, pull.host, DISCUSSIONS_QUERY, fields.flatMap((field) => ["-F", field]));
+  if (!answer.ok)
+    return answer;
+  const read = parseJson(answer.value);
+  return read.ok ? ok(parseDiscussions(read.value)) : read;
+}
+async function postReply(place, layer, about, body) {
+  const pull = placeOf2(layer.url);
+  if (!pull)
+    return fail(`${layer.url} is not the URL of a pull request`);
+  const fields = [`discussion=${about.discussion}`, `body=${body}`].flatMap((field) => ["-f", field]);
+  const posted = await askGitHub(place, pull.host, REPLY_MUTATION, fields);
+  return posted.ok ? posted : fail(`GitHub did not take the reply to @${about.author}: ${posted.error}`);
 }
 
 // src/review/model/session.ts
@@ -936,12 +1228,12 @@ function joined(node) {
     return node;
   return joined({ ...only, name: `${node.name}/${only.name}` });
 }
-function rowsOf(node, depth, folded) {
+function rowsOf2(node, depth, folded) {
   const folders = [...node.folders.values()].map(joined).sort((a, b) => a.name.localeCompare(b.name));
   const below = folders.flatMap((child) => {
     const open = !folded.has(child.path);
     const head = { kind: "folder", path: child.path, name: child.name, depth, open };
-    return open ? [head, ...rowsOf(child, depth + 1, folded)] : [head];
+    return open ? [head, ...rowsOf2(child, depth + 1, folded)] : [head];
   });
   const files = node.files.map(({ name, entry }) => ({ kind: "file", name, depth, entry }));
   return [...below, ...files];
@@ -950,7 +1242,7 @@ function fileTree(files, folded) {
   const root = folder("", "");
   for (const entry of files)
     place(root, entry);
-  return rowsOf(root, 0, folded);
+  return rowsOf2(root, 0, folded);
 }
 function filterFiles(files, typed) {
   const word = typed.trim().toLowerCase();
@@ -962,11 +1254,6 @@ function inTreeOrder(files) {
 
 // src/review/host/store.ts
 import { setShared, shared } from "herdr";
-
-// src/review/mod.ts
-var REVIEW = "review";
-
-// src/review/host/store.ts
 var DRAFTS = `${REVIEW}.drafts`;
 var EARLIER = "projects.reviews";
 function readDrafts() {
@@ -1093,6 +1380,11 @@ function iconButton(colors, button) {
   const size = ICON_BUTTON[button.small ? "small" : "regular"];
   const face = div().id(button.id).size(size.box).flex_none().flex().items_center().justify_center().rounded(size.corner).when(button.active === true, (el) => el.bg(colors.selected)).text_color(button.active ? colors.foreground : colors.muted).hover((style) => style.bg(colors.hover).text_color(colors.foreground)).child(svg(button.icon).size(size.icon));
   return asButton(face, button.tip, button.onClick);
+}
+function labelButton(colors, button) {
+  const face = h_flex().id(button.id).h(ICON_BUTTON.regular.box).px(8).gap(5).flex_none().items_center().rounded(ICON_BUTTON.regular.corner).font_medium().text_size(button.raised ? TEXT.label : TEXT.detail).text_color(button.raised ? colors.foreground : colors.muted).when(button.raised === true, (el) => el.bg(colors.raised)).hover((style) => style.bg(colors.hover).text_color(colors.foreground));
+  const iconed = optional(face, button.icon, (el, icon) => el.child(svg(icon).size(ICON_BUTTON.small.icon).flex_none()));
+  return asButton(iconed.child(button.label), button.tip, button.onClick);
 }
 function textButton(colors, button) {
   const face = h_flex().id(button.id).h(32).px(14).items_center().rounded(8).border_1().border_color(button.primary ? colors.solid : colors.input).bg(button.primary ? colors.solid : colors.raised).text_color(button.primary ? colors.solid_foreground : colors.foreground).text_size(TEXT.label).font_medium().child(button.label);
@@ -1421,9 +1713,19 @@ function reviewHead(colors, props) {
   return optional(bar, props.range, (el, range) => el.child(div6().flex_none().px(6).py(1).rounded(4).border_1().border_color(colors.border).text_size(11).text_color(colors.muted).child(range))).children(counts(colors, added, removed)).child(div6().flex_1()).child(props.loading ? spinner(colors, 13) : iconButton(colors, {
     id: "review-refresh",
     icon: `mods/${REVIEW}/refresh.svg`,
-    tip: "Read the diff again",
+    tip: tipOf("refresh"),
     onClick: props.onRefresh
-  })).child(iconButton(colors, { id: "review-close", icon: chromeIcon("x"), tip: "Close", onClick: props.onClose }));
+  })).child(labelButton(colors, {
+    id: "review-keys",
+    label: "Keys",
+    tip: tipOf("keys"),
+    onClick: props.onKeys
+  })).child(iconButton(colors, {
+    id: "review-close",
+    icon: chromeIcon("x"),
+    tip: tipOf("close"),
+    onClick: props.onClose
+  }));
 }
 
 // src/review/view/tree.ts
@@ -1455,6 +1757,47 @@ function fileList(colors, props) {
   return v_flex3().w(300).h_full().flex_none().border_r(1).border_color(colors.border).text_size(12).child(filter).child(tree);
 }
 
+// src/ui/dialog.ts
+import { div as div8 } from "gpui-kit";
+import { Input as Input3, v_flex as v_flex4 } from "gpui-base";
+var REFOCUS_AFTER = 600;
+function focusSoon(target, cx, wanted = () => true) {
+  target.focus();
+  cx.timer.after(REFOCUS_AFTER, () => {
+    if (wanted())
+      target.focus();
+  });
+}
+
+// src/ui/key-list.ts
+import { div as div9 } from "gpui-kit";
+import { h_flex as h_flex7, v_flex as v_flex5 } from "gpui-base";
+var KEYS_WIDTH = 104;
+var AWAY = 0.45;
+function keyCap(colors, keys) {
+  return div9().px(6).h(20).flex().flex_none().items_center().rounded(5).border_1().border_color(colors.input).text_color(colors.muted).child(formatKey(keys));
+}
+function caps(colors, row) {
+  if (row.keys.length === 0)
+    return [div9().text_color(colors.dim).child("no key")];
+  const all = row.keys.map((keys) => keyCap(colors, keys));
+  const [first, ...rest] = all;
+  if (!row.through || first === undefined)
+    return all;
+  return [first, div9().text_color(colors.dim).child("…"), ...rest];
+}
+function line(colors, row) {
+  return h_flex7().gap(10).items_start().child(h_flex7().w(KEYS_WIDTH).flex_none().gap(4).items_center().children(caps(colors, row))).child(div9().flex_1().min_w(0).pt(2).text_color(colors.foreground).child(row.title));
+}
+function group(colors, keys) {
+  const head = div9().pb(2).text_size(TEXT.detail).font_medium().text_color(keys.live ? colors.accent : colors.dim).child(keys.live ? keys.title : `${keys.title} · not now`);
+  const rows = v_flex5().gap(6).child(head).children(keys.rows.map((row) => line(colors, row)));
+  return keys.live ? rows : rows.opacity(AWAY);
+}
+function keySheet(colors, id, groups) {
+  return v_flex5().id(id).size_full().min_h(0).p(14).gap(14).text_size(TEXT.label).overflow_y_scrollbar().children(groups.filter((keys) => keys.rows.length > 0).map((keys) => group(colors, keys)));
+}
+
 // src/kit/memo.ts
 function remember(compute, keyOf = (...args) => args) {
   let last = null;
@@ -1474,6 +1817,7 @@ function sameParts(a, b) {
 var NO_FILES = [];
 var SHOW_EVERY = 150;
 var FIRST_WIDTH = 900;
+var SHEET_WIDTH = 330;
 var ADDRESS2 = "Address this comment.";
 
 class ReviewDialog {
@@ -1495,6 +1839,10 @@ class ReviewDialog {
   open = null;
   folded = new Set;
   target = null;
+  cursor = new DiffCursor(this.scroll);
+  keysShown = false;
+  typingIn = null;
+  fieldUsed = false;
   shift = false;
   width = FIRST_WIDTH;
   built = new Map;
@@ -1505,6 +1853,27 @@ class ReviewDialog {
   checked = [];
   ordered = remember((files, comments, discussions) => inTreeOrder(reviewFiles(files, comments, discussions)), (files, comments, discussions) => [files, JSON.stringify(comments), discussions]);
   treeRows = remember((files, typed, folded) => fileTree(filterFiles(files, typed), folded));
+  commands = {
+    "next-line": (cx) => this.onList(cx, (list) => this.cursor.move(list, 1)),
+    "prev-line": (cx) => this.onList(cx, (list) => this.cursor.move(list, -1)),
+    "more-below": (cx) => this.onList(cx, (list) => this.cursor.stretch(list, 1)),
+    "more-above": (cx) => this.onList(cx, (list) => this.cursor.stretch(list, -1)),
+    "next-file": (cx) => this.stepFile(1, cx),
+    "prev-file": (cx) => this.stepFile(-1, cx),
+    comment: (cx) => this.commentOnPicked(cx),
+    keep: (cx) => this.keepOpen(cx),
+    reply: (cx) => this.pressButton(cx, ({ action }) => action.kind === "keep" && action.post === "due"),
+    delete: (cx) => this.pressButton(cx, ({ action }) => action.kind === "delete"),
+    back: (cx) => this.back(cx),
+    "next-pull": (cx) => this.stepPull(1, cx),
+    "prev-pull": (cx) => this.stepPull(-1, cx),
+    filter: () => this.type("filter", this.filter),
+    note: () => this.type("note", this.note),
+    refresh: (cx) => this.readAgain(cx),
+    send: (cx) => this.done(() => this.send(cx)),
+    keys: (cx) => this.done(() => this.toggleKeys(cx)),
+    close: () => this.done(() => closeOverlay(this.overlay))
+  };
   constructor(overlay, request, cx) {
     this.overlay = overlay;
     this.request = request;
@@ -1513,11 +1882,19 @@ class ReviewDialog {
     this.note.set_value(readDraft(this.key()).note);
     this.note.on("change", (_event, change) => change.notify());
     this.filter.on("change", (_event, change) => change.notify());
-    this.note.on("blur", () => this.keepNote());
     this.field.on("submit", (event, submit) => {
       if (event.secondary)
         this.keepComment(submit);
     });
+    this.note.on("submit", (event, submit) => {
+      if (event.secondary)
+        this.send(submit);
+    });
+    this.watch("comment", this.field);
+    this.watch("note", this.note, () => this.keepNote());
+    this.watch("filter", this.filter);
+    focusSoon(this.handle, cx, () => !this.fieldUsed);
+    cx.spawn((task) => this.listen(task));
     this.load(cx, NOTHING_READ);
   }
   render(cx) {
@@ -1529,7 +1906,7 @@ class ReviewDialog {
     const drawn = this.draw(files, type, cx);
     const open = files.some((entry) => entry.file.path === this.open) ? this.open : fileAt(drawn.starts, 0);
     const shown = files.find((entry) => entry.file.path === open)?.file ?? null;
-    return v_flex4().id("review").size_full().bg(colors.popover).text_color(colors.foreground).track_focus(this.handle).child(this.head(colors, contents)).children(this.strip(colors)).child(h_flex7().flex_1().min_h(0).items_start().child(this.tree(colors, files, drawn, open)).child(this.diffSide(colors, type, drawn, shown))).child(this.foot(colors, draft));
+    return v_flex6().id("review").size_full().bg(colors.popover).text_color(colors.foreground).track_focus(this.handle).on_key_down((event, key) => this.onKey(event, key)).child(this.head(colors, contents)).children(this.strip(colors)).child(h_flex8().flex_1().min_h(0).items_start().child(this.tree(colors, files, drawn, open)).child(this.diffSide(colors, type, drawn, shown)).children(this.keysShown ? [this.sheet(colors)] : [])).child(this.foot(colors, draft));
   }
   close() {
     this.keepTyped();
@@ -1542,6 +1919,7 @@ class ReviewDialog {
       files: contents.diff?.files ?? NO_FILES,
       loading: isReading(this.reading),
       onRefresh: (cx) => this.load(cx, contentsOf(this.reading)),
+      onKeys: (cx) => this.toggleKeys(cx),
       onClose: () => closeOverlay(this.overlay)
     });
   }
@@ -1585,19 +1963,22 @@ class ReviewDialog {
     this.subject = layer;
     this.open = null;
     this.target = null;
+    this.cursor.clear();
     if (this.sending.kind === "failed")
       this.sending = NOT_SENT;
     this.version++;
     this.scroll.scroll_to_item(0);
     this.field.set_value("");
     this.note.set_value(readDraft(this.key()).note);
+    this.toDialog();
     this.load(cx, lastRead(this.kept, layer));
   }
   diffSide(colors, type, drawn, shown) {
-    const side = v_flex4().flex_1().min_w(0).h_full();
+    const side = v_flex6().flex_1().min_w(0).h_full();
     if (drawn.rows.length === 0)
       return side;
     const { target } = this;
+    const picked = target ? spanRows(this.rowsIn(target.anchor.path), target.anchor).map((row) => row.key) : this.cursor.picked(drawn.rows);
     const pane = side.child(diffPane(colors, {
       rows: drawn.rows,
       heights: drawn.heights,
@@ -1607,7 +1988,7 @@ class ReviewDialog {
       scroll: this.scroll,
       onScroll: (cx) => this.follow(drawn, cx),
       shown,
-      active: new Set(target ? spanRows(this.rowsIn(target.anchor.path), target.anchor).map((row) => row.key) : []),
+      active: new Set(picked),
       onPress: (shift) => {
         this.shift = shift;
       },
@@ -1750,14 +2131,19 @@ class ReviewDialog {
     const row = rows.find((candidate) => candidate.key === key);
     if (!isPickable(row))
       return;
-    const own = this.rowsIn(row.anchor.path);
-    if (this.shift && row.kind === "line" && this.extend(own, row.anchor, cx))
+    if (row.kind === "line")
+      this.cursor.set(row.key);
+    if (this.shift && row.kind === "line" && this.extend(this.rowsIn(row.anchor.path), row.anchor, cx))
       return;
+    this.compose(row, cx);
+  }
+  compose(row, cx) {
     this.keepTyped();
+    const own = this.rowsIn(row.anchor.path);
     const written = commentAt(readDraft(this.key()), row.anchor);
     this.target = targetAt(own, row.anchor, written, answerOf(written, this.aboutAt(row.anchor)));
     this.field.set_value(written?.body ?? "");
-    this.field.focus();
+    this.type("comment", this.field);
     cx.notify();
   }
   extend(rows, anchor, cx) {
@@ -1772,7 +2158,7 @@ class ReviewDialog {
     this.target = { ...target, anchor: span, code: quoteOf(spanRows(rows, span)), about };
     if (moved)
       this.moveComment(target.anchor, this.target);
-    this.field.focus();
+    this.type("comment", this.field);
     cx.notify();
     return true;
   }
@@ -1824,7 +2210,134 @@ class ReviewDialog {
   closeComposer(cx) {
     this.target = null;
     this.field.set_value("");
+    this.toDialog();
+    cx.notify();
+  }
+  async listen(cx) {
+    for (;; ) {
+      const command = commandNamed(await nextCommand());
+      cx.notify();
+      if (command)
+        this.run(command, cx);
+    }
+  }
+  where() {
+    return { commenting: this.target !== null, typingIn: this.handle.is_focused() ? null : this.typingIn };
+  }
+  watch(name, field, onBlur) {
+    field.on("focus", (_event, cx) => {
+      this.fieldUsed = true;
+      this.typingIn = name;
+      cx.notify();
+    });
+    field.on("blur", (_event, cx) => {
+      if (this.typingIn === name)
+        this.typingIn = null;
+      onBlur?.();
+      cx.notify();
+    });
+  }
+  sheet(colors) {
+    return v_flex6().w(SHEET_WIDTH).h_full().flex_none().border_l(1).border_color(colors.border).bg(colors.chrome).child(keySheet(colors, "review-keys-sheet", keyGroups(COMMANDS, SCOPES, scopesAt(this.where()))));
+  }
+  onKey(event, cx) {
+    const press = { keystroke: event.keystroke, typed: event.key_char ?? null };
+    const command = commandOn(COMMANDS, press, !this.handle.is_focused(), scopesAt(this.where()));
+    if (command && this.run(command.id, cx))
+      cx.stop_propagation();
+  }
+  run(command, cx) {
+    const ran = attemptSync(() => this.commands[command](cx));
+    reportFailure(`Could not run ${actionOf(REVIEW, command)}`, ran);
+    return ran.ok && ran.value;
+  }
+  done(step) {
+    step();
+    return true;
+  }
+  readAgain(cx) {
+    if (isReading(this.reading))
+      return false;
+    this.load(cx, contentsOf(this.reading));
+    return true;
+  }
+  onList(cx, act) {
+    const { drawn } = this;
+    if (!drawn || this.target)
+      return false;
+    act(drawn);
+    cx.notify();
+    return true;
+  }
+  stepFile(step, cx) {
+    return this.onList(cx, (list) => {
+      const open = this.open ?? fileAt(list.starts, 0);
+      const at = list.starts.findIndex((start) => start.path === open);
+      const next = neighbor(list.starts, at < 0 ? null : at, step);
+      if (!next)
+        return;
+      this.show(list, next.path, cx);
+      this.cursor.toFile(list, next.path);
+    });
+  }
+  stepPull(step, cx) {
+    const { layers } = this.request;
+    if (layers.length < 2)
+      return false;
+    const at = layers.findIndex((layer) => layer.url === this.subject?.url);
+    const next = neighbor(layers, at < 0 ? null : at, step);
+    if (next)
+      this.turn(next, cx);
+    return true;
+  }
+  commentOnPicked(cx) {
+    if (this.target)
+      return this.type("comment", this.field);
+    const ends = this.cursor.ends(this.drawn?.rows ?? []);
+    if (!ends)
+      return false;
+    this.compose(ends.pivot, cx);
+    if (ends.head.key !== ends.pivot.key)
+      this.extend(this.rowsIn(ends.head.anchor.path), ends.head.anchor, cx);
+    return true;
+  }
+  keepOpen(cx) {
+    if (!this.target)
+      return false;
+    this.keepComment(cx);
+    return true;
+  }
+  pressButton(cx, wanted) {
+    const { target } = this;
+    const button = target ? composerButtons(target).find(wanted) : undefined;
+    if (!target || !button)
+      return false;
+    this.act(button.action, target, cx);
+    return true;
+  }
+  type(name, field) {
+    this.typingIn = name;
+    field.focus();
+    return true;
+  }
+  toDialog() {
+    this.typingIn = null;
     this.handle.focus();
+  }
+  back(cx) {
+    if (this.target)
+      this.keepComment(cx);
+    else if (!this.handle.is_focused())
+      this.toDialog();
+    else if (this.keysShown)
+      this.keysShown = false;
+    else
+      closeOverlay(this.overlay);
+    cx.notify();
+    return true;
+  }
+  toggleKeys(cx) {
+    this.keysShown = !this.keysShown;
     cx.notify();
   }
   courier(key) {
@@ -1932,7 +2445,7 @@ class Review extends View {
     this.dialog = dialogOf(cx);
   }
   render(cx) {
-    return this.dialog?.render(cx) ?? div8();
+    return this.dialog?.render(cx) ?? div10();
   }
   close() {
     this.dialog?.close();
