@@ -161,8 +161,8 @@ project and a thread.
 | `⌘]` | In the layout | `projects.next-thread` | Next thread |
 | `⌘[` | In the layout | `projects.prev-thread` | Previous thread |
 | `⌘L` | In the layout | `projects.threads` | Thread list |
-| `⇧⌘←` | In the layout | `projects.orchestrator` | Keyboard to the orchestrator |
-| `⇧⌘→` | In the layout | `projects.thread` | Keyboard to the thread in the right panel |
+| `⌥⌘←` | In the layout | `projects.orchestrator` | Keyboard to the orchestrator |
+| `⌥⌘→` | In the layout | `projects.thread` | Keyboard to the thread in the right panel |
 | `⇧F2` | In the layout | `projects.rename-project` | Rename the project |
 | `⇧⌘E` | In the layout | `projects.files` | Files, under the thread in the right panel, else in the panel's tab |
 | `⇧⌘G` | In the layout | `projects.changes` | Changes, under the thread in the right panel, else in the panel's tab |
@@ -221,8 +221,11 @@ Some of the keys take the place of a key of Herdr's `global` section while
 this layout shows. With Herdr's own keys these are the keys for a tab by its
 number, for the next and the previous agent, for the next and the previous
 space, and to rename the tab and the space: here each does the same for a
-project or a thread. The sheet of keys takes one of the two keys of Herdr's
-own list of keys; the sheet's last line names the other one.
+project or a thread. The keys for the pane on the left and on the right put
+the keyboard in the orchestrator and in the panel's thread, which Herdr's own
+command does not reach; in a middle that you split, they no longer move
+between its panes. The sheet of keys takes one of the two keys of Herdr's own
+list of keys; the sheet's last line names the other one.
 
 A tooltip of a button names the key that your `keys.json` binds to its command
 now.

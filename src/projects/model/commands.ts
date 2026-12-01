@@ -35,7 +35,11 @@ export function scopesAt(threadOpen: boolean): ProjectScope[] {
  * other key. Where another app has a key for the same thing, the key is that
  * one: Files and the right panel as in VS Code, the list of keys as in Slack,
  * and the keys that Herdr has for a tab, an agent and a space for a project
- * and a thread.
+ * and a thread. The keyboard goes to the orchestrator and to the panel's
+ * thread on Herdr's keys for the pane on the left and on the right: Herdr's
+ * own command does not reach the panel, and the middle of this layout is one
+ * pane as a rule. In a middle that is split, those two keys no longer move
+ * between its panes.
  */
 const NAMED = [
   { id: "new", title: "New project", words: "start orchestrator", keys: ["cmd-shift-n"], scope: "layout" },
@@ -55,14 +59,14 @@ const NAMED = [
     id: "orchestrator",
     title: "Keyboard to the orchestrator",
     words: "focus middle",
-    keys: ["cmd-shift-left"],
+    keys: ["cmd-alt-left"],
     scope: "layout",
   },
   {
     id: "thread",
     title: "Keyboard to the thread in the right panel",
     words: "focus panel",
-    keys: ["cmd-shift-right"],
+    keys: ["cmd-alt-right"],
     scope: "layout",
   },
   { id: "rename-project", title: "Rename the project", keys: ["shift-f2"], scope: "layout" },

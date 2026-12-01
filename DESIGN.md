@@ -160,9 +160,11 @@ the same thing.
   They differ where a thread has a pane of its own. The thread's header over
   the panel then names no key for those commands, and `projects.thread`,
   Files and Changes stay with the panel's thread.
-- Not followed: the usual key to move between panes is Herdr's `pane.go`,
-  which does not reach the panel's thread. It keeps its keys for a split in
-  the middle, and the two keyboard commands have keys of their own.
+- The keyboard goes to the orchestrator and to the panel's thread on Herdr's
+  keys for the pane on the left and on the right. Herdr's `pane.go` does not
+  reach the panel's thread, so the two commands take its place on those keys.
+  The cost: in a middle that is split, the two keys no longer move between
+  its panes. The keys for the pane above and below stay Herdr's.
 
 Where a key applies is the difference between the two mods.
 
