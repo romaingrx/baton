@@ -54,7 +54,7 @@ export class RenameProjectDialog implements Part {
       return;
     }
     // The rename goes on after the dialog closed, so the copy that stays runs it.
-    if (name !== this.project) handOver(`Could not rename ${this.project}`, () => renameProject(project, name));
+    if (name !== this.project) void handOver(`Could not rename ${this.project}`, () => renameProject(project, name));
     closeOverlay(this.overlay);
   }
 }

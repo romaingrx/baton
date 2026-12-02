@@ -109,7 +109,7 @@ export class ProjectMenu implements Part {
 
   /** The ending goes on after the menu closed, so the copy that stays runs it. */
   private end(ending: Ending): void {
-    handOver(`Could not end ${this.name}`, ending.run);
+    void handOver(`Could not end ${this.name}`, ending.run);
     closeOverlay(this.overlay);
   }
 }
