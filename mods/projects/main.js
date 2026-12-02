@@ -498,7 +498,7 @@ function stackLabel(stack) {
 
 // src/projects/model/handed.ts
 var TAKEN_WITHIN = 5000;
-var NOT_TAKEN = "The project list did not take the step. Show the project list, then try again.";
+var NOT_TAKEN = "The project list did not take the step in time. Show the project list, then try again.";
 function takeHanded(waiting, now) {
   const isDue = (handed) => now - handed.at <= TAKEN_WITHIN;
   return { due: waiting.filter(isDue), late: waiting.filter((handed) => !isDue(handed)) };
@@ -513,8 +513,9 @@ function handOver(failure, work) {
   if (woken.ok)
     return;
   const place = waiting.indexOf(handed);
-  if (place >= 0)
-    waiting.splice(place, 1);
+  if (place < 0)
+    return;
+  waiting.splice(place, 1);
   reportFailure(failure, woken);
 }
 function runHanded() {
@@ -1861,7 +1862,7 @@ function startBackground(cx) {
   watchPulls(cx);
   watchKits(cx);
   watchEnded(cx);
-  cx.timer.every(LOOK_EVERY, runHanded);
+  cx.timer.every(TAKEN_WITHIN / 2, runHanded);
 }
 
 // src/projects/parts/key-sheet.ts

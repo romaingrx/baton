@@ -10,11 +10,14 @@ export interface Handed<Work> {
   readonly at: number;
 }
 
-/** How long handed work can wait, in milliseconds. The copy that stays takes it at once when it is there. */
+/**
+ * How long handed work can wait, in milliseconds. The copy that stays takes
+ * it at once on its command, and looks for it twice in this time.
+ */
 export const TAKEN_WITHIN = 5_000;
 
 /** What the person reads of work that waited too long. */
-export const NOT_TAKEN = "The project list did not take the step. Show the project list, then try again.";
+export const NOT_TAKEN = "The project list did not take the step in time. Show the project list, then try again.";
 
 /** What to do with the work that waits: run it, or say that it came too late. */
 export interface Taken<Work> {

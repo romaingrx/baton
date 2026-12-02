@@ -29,7 +29,7 @@ describe("why hc failed", () => {
     expect(coreWords(written)).toBe("t7 is still running");
   });
 
-  test("is what hc wrote when that is no failure as JSON", () => {
+  test("is what hc wrote when that holds no message of a failure", () => {
     expect(coreWords("hc: no core runs")).toBe("hc: no core runs");
     expect(coreWords('{"error":{}}')).toBe('{"error":{}}');
     expect(coreWords('{"error":"t7 is gone"}')).toBe('{"error":"t7 is gone"}');

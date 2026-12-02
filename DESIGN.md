@@ -247,10 +247,11 @@ the terminal ends (`hc run --keep`), until the terminal is removed (`hc rm`).
     hand the step to the copy in the sidebar (`src/projects/host/hand-over.ts`):
     a list that the copies share holds it, and the command
     `projects.hand-over` wakes that copy. The command is in no palette and
-    has no key. That copy also takes the list each time it looks at the
-    waits: Herdr sends a command to a copy on show only. A step that waited
-    more than five seconds is not run, and a notice says so when it is
-    taken: the person confirmed it for that moment.
+    has no key. That copy also takes the list on a timer, twice in five
+    seconds: Herdr sends a command to a copy on show only, and a timer runs
+    for a hidden copy too. A step that waited more than five seconds is not
+    run, and a notice says so when it is taken: the person confirmed it for
+    that moment.
   - A step that fails is a notice with why, in the words of `hc` when `hc`
     failed.
 - **Commands:** the copy of the mod in the sidebar runs the `projects.*`
@@ -524,9 +525,9 @@ no more of them was tried there.
   ones out, and a layout block shows none: the block stays empty.
 - **A closed overlay drops its work.** After `closeOverlay`, the copy of the
   mod in that overlay gets no answer from `hc` or from a program that it
-  waits for: the call that was sent runs, and nothing after it, with no error. Work that another copy
-  starts on a command of the mod runs to its end. So an overlay that closes
-  before its step ends hands the step over.
+  waits for: the call that was sent runs, and nothing after it, with no
+  error. Work that another copy starts on a command of the mod runs to its
+  end. So an overlay that closes before its step ends hands the step over.
 - **The folder of a terminal follows its program.** What `hc get` gives as
   `cwd` is the folder of the start while Claude runs, and the worktree once a
   shell took its place. So the kit keeps the folder of the start in a label.
