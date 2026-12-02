@@ -47,10 +47,7 @@ function need<T>(value: T | null, what: string): T {
 const PARTS: Readonly<Record<string, Factory>> = {
   top: () => topBar,
   // The part of a copy that names none, as `herdr-app check` loads the mod. A name that is wrong still fails.
-  [MOD]: (_given, cx) => {
-    startBackground(cx);
-    return new ProjectList();
-  },
+  [MOD]: (_given, cx) => new ProjectList(startBackground(cx)),
   "project-head": () => projectHead,
   tabs: () => panelTabs,
   threads: (_given, cx) => new ThreadPanel(cx),

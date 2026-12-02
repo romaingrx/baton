@@ -9,7 +9,7 @@ import { attemptSync } from "../../kit/result";
 import { MOD } from "../mod";
 import { HAND_OVER, namedCommand, selectedPlace, type Named } from "../model/commands";
 import { leadPull } from "../model/pulls";
-import { runHanded } from "./hand-over";
+import { takeHandedWork } from "./hand-over";
 import type { Thread } from "../model/threads";
 import {
   CHANGES,
@@ -81,7 +81,7 @@ function run(name: string, cx: AsyncContext): void {
     return;
   }
   if (name === HAND_OVER) {
-    runHanded();
+    takeHandedWork();
     return;
   }
   const place = selectedPlace(name);

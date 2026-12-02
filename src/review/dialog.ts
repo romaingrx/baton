@@ -3,7 +3,7 @@ import { h_flex, InputState, TextareaState, v_flex, VirtualListScrollHandle } fr
 import { closeOverlay, nextCommand } from "herdr";
 import { actionOf, commandOn, keyGroups } from "../kit/commands";
 import { reportFailure } from "../kit/notices";
-import { attemptSync, settle } from "../kit/result";
+import { attemptSync, settle, type Outcome } from "../kit/result";
 import { neighbor } from "../kit/step";
 import { DiffCursor } from "./cursor";
 import { REVIEW } from "./mod";
@@ -15,7 +15,6 @@ import {
   commentAt,
   draftKey,
   isEmpty,
-  NO_DRAFT,
   withComment,
   withNote,
   withoutComment,
@@ -63,6 +62,7 @@ import {
   type SendState,
 } from "./model/session";
 import { fileTree, filterFiles, filterMiss, inTreeOrder } from "./model/tree";
+import { sendUnderWay, startSend } from "./host/sends";
 import { readDraft, saveDraft } from "./host/store";
 import { isPickable, targetAt, whereOf, type Pickable, type Target } from "./model/target";
 import { composer } from "./view/composer";
@@ -125,6 +125,8 @@ export class ReviewDialog implements Part {
   /** What was last read of each pull request, by its URL: one picked again shows it at once. */
   private readonly kept = new Map<string, Contents>();
   private sending: SendState = NOT_SENT;
+  /** Set once the dialog went: a send that it started may still be under way. */
+  private closed = false;
   /** Why the rows of a file of the last read could not be built. */
   private broken: string | null = null;
   /** The path of the file the diff is scrolled to; the first file while null. */
@@ -218,6 +220,7 @@ export class ReviewDialog implements Part {
     focusSoon(this.handle, cx, () => !this.fieldUsed);
     cx.spawn((task) => this.listen(task));
     this.load(cx, NOTHING_READ);
+    this.joinSend(cx);
   }
 
   render(cx: Context): Element {
@@ -255,6 +258,7 @@ export class ReviewDialog implements Part {
   close(): void {
     this.keepTyped();
     this.keepNote();
+    this.closed = true;
   }
 
   /** The top row: what the review is of, what is compared, and how much changed. */
@@ -331,6 +335,7 @@ export class ReviewDialog implements Part {
     this.cursor.clear();
     // A failed send was of the draft of the other pull request.
     if (this.sending.kind === "failed") this.sending = NOT_SENT;
+    this.joinSend(cx);
     this.version++;
     this.scroll.scroll_to_item(0);
     this.field.set_value("");
@@ -818,9 +823,7 @@ export class ReviewDialog implements Part {
    * is what was typed for it: the comment being written and the note. Closing
    * the dialog then has nothing to keep.
    */
-  private clearSent(key: string): void {
-    saveDraft(key, NO_DRAFT);
-    this.sending = NOT_SENT;
+  private clearTyped(key: string): void {
     if (key !== this.key()) return;
     this.target = null;
     this.field.set_value("");
@@ -837,18 +840,46 @@ export class ReviewDialog implements Part {
     const { subject } = this;
     if (isEmpty(readDraft(key))) return;
     const paths = (contentsOf(this.reading).diff?.files ?? NO_FILES).map((file) => file.path);
+    // The send goes on when the review closes meanwhile: a copy that stays runs it.
+    const failure = `Could not send the review of ${this.request.title}`;
+    const send = (): Promise<Outcome> => sendReview(this.courier(key), subject, paths);
+    const sent = startSend(key, failure, send, () => this.showsSendOf(key));
+    this.followSend(key, sent, cx);
+  }
+
+  /** Follows the send of the draft on show, when a review that closed meanwhile started one. */
+  private joinSend(cx: Context): void {
+    if (this.sending.kind === "sending") return;
+    const key = this.key();
+    const sent = sendUnderWay(key, () => this.showsSendOf(key));
+    if (sent) this.followSend(key, sent, cx);
+  }
+
+  /** Whether this review shows how the send of the draft at `key` ends: it is open, with that draft on show. */
+  private showsSendOf(key: string): boolean {
+    return !this.closed && key === this.key();
+  }
+
+  /**
+   * Shows a send while it is under way, then how it ended. The review closes
+   * once the thread has the message. A failure of a draft that is no longer on
+   * show is a notice, and the draft is kept: the draft on show may have a send
+   * of its own under way.
+   */
+  private followSend(key: string, sent: Promise<Outcome>, cx: Context): void {
     this.sending = SENDING;
     cx.spawn(async (task) => {
-      // A bug on the way is a failure too: Send comes back, and says why.
-      const delivered = await settle(() => sendReview(this.courier(key), subject, paths));
+      const delivered = await sent;
+      // A review that closed meanwhile ends here, at its first use of `cx`.
+      task.notify();
       if (delivered.ok) {
-        this.clearSent(key);
+        this.clearTyped(key);
         closeOverlay(this.overlay);
         return;
       }
-      // A failure of a draft that is no longer on show waits for the person there: the draft is kept.
-      this.sending = key === this.key() ? sendFailed(delivered.error) : NOT_SENT;
-      task.notify();
+      const shown = key === this.key();
+      this.sending = shown ? sendFailed(delivered.error) : NOT_SENT;
+      if (!shown) this.joinSend(task);
     });
     cx.notify();
   }

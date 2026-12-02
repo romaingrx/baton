@@ -1,61 +1,36 @@
-// Work that goes on after the menu or the dialog that started it closed.
-//
-// Herdr drops what a copy of the mod still waits for when its overlay closes:
-// the call that was sent runs, and nothing after it, with no error. So an
-// overlay hands such work to the copy that stays, the project list's, which
-// runs the commands of the mod.
+// The project list's copy is the one that stays: it takes the work that an
+// overlay handed over (`src/kit/hand-over.ts`), of this mod and of the review.
 
+import type { AsyncContext } from "gpui-kit";
 import { actionOf } from "../../kit/commands";
+import { runHanded, stay } from "../../kit/hand-over";
+import { TAKEN_WITHIN, type Wake } from "../../kit/handed";
 import { runCommand } from "../../kit/host";
-import { reportFailure } from "../../kit/notices";
-import { fail, settle, type Outcome } from "../../kit/result";
 import { MOD } from "../mod";
 import { HAND_OVER } from "../model/commands";
-import { NOT_TAKEN, takeHanded, type Handed } from "../model/handed";
 
-type Step = () => Promise<Outcome>;
+/** What the person reads of work that waited too long. */
+const NOT_TAKEN = "The project list did not take the step in time. Show the project list, then try again.";
 
-/** Work that waits: its step, and how the overlay that handed it over learns its end. */
-interface Work {
-  readonly run: Step;
-  readonly tell: (outcome: Outcome) => void;
-}
+/** What the person reads of work that this copy ran when it went. */
+const GONE = "The project list closed before the step ended. Check what the step did, then try again.";
 
-/** The work that waits. The code of the mod is loaded once for all its copies, so they share this list. */
-const waiting: Handed<Work>[] = [];
+/** Wakes the copy that stays, with a command of the mod. The copies of one build share it. */
+const wake: Wake = () => runCommand(actionOf(MOD, HAND_OVER), {});
 
-/** Ends handed work: a failure is a notice, and the overlay that handed it over gets the outcome. */
-function end({ failure, work }: Handed<Work>, outcome: Outcome): void {
-  reportFailure(failure, outcome);
-  work.tell(outcome);
+/** Runs the work that waits for this copy. */
+export function takeHandedWork(): void {
+  runHanded(wake, NOT_TAKEN);
 }
 
 /**
- * Hands work to the copy that stays, and wakes it with a command. A failure
- * of the work is a notice with `failure` as its title. Gives how the work
- * ended, for an overlay that stays open meanwhile.
+ * Offers this copy as the one that stays. A command of the mod wakes it.
+ * Herdr sends a command to a copy on show only, and a timer runs for a hidden
+ * copy too: so work that got no command is taken on a timer, well within the
+ * time it can wait. Gives what ends the offer, for when the copy goes: the
+ * work that it runs then ends with a failure.
  */
-export function handOver(failure: string, run: Step): Promise<Outcome> {
-  return new Promise((tell) => {
-    const handed = { failure, work: { run, tell }, at: Date.now() };
-    waiting.push(handed);
-    const woken = runCommand(actionOf(MOD, HAND_OVER), {});
-    if (woken.ok) return;
-    const place = waiting.indexOf(handed);
-    // Work that is no longer in the list was taken: it runs, and tells its own end.
-    if (place < 0) return;
-    waiting.splice(place, 1);
-    end(handed, woken);
-  });
-}
-
-/**
- * Runs the work that waits. The copy that stays calls it on the command, and
- * on a timer: Herdr sends a command to a copy on show only, and a timer runs
- * for a hidden copy too. So work that got no command is taken in time.
- */
-export function runHanded(): void {
-  const { due, late } = takeHanded(waiting.splice(0), Date.now());
-  for (const handed of late) end(handed, fail(NOT_TAKEN));
-  for (const handed of due) void settle(handed.work.run).then((outcome) => end(handed, outcome));
+export function stayForHandedWork(cx: AsyncContext): () => void {
+  cx.timer.every(TAKEN_WITHIN / 2, takeHandedWork);
+  return stay(wake, GONE);
 }

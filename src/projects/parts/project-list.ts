@@ -17,6 +17,9 @@ export class ProjectList implements Part {
   /** The project under the pressed mouse button: released on another project, it moves there. */
   private pressed: string | null = null;
 
+  /** `onClose` ends what the copy of the list does beside drawing. */
+  constructor(private readonly onClose: () => void) {}
+
   render(): Element {
     const colors = readTheme();
     const scene = readScene();
@@ -73,6 +76,11 @@ export class ProjectList implements Part {
       onPress: () => this.press(project.name),
       onDrop: (cx) => this.drop(scene, project.name, cx),
     });
+  }
+
+  /** Called once when the list goes. */
+  close(): void {
+    this.onClose();
   }
 
   private press(name: string): void {

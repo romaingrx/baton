@@ -36,8 +36,8 @@ the terminal ends (`hc run --keep`), until the terminal is removed (`hc rm`).
   an appended system prompt. No skill is installed for it.
   The dialog stays open until the orchestrator runs, and the person can hide
   it meanwhile. The copy in the sidebar runs the start, as it runs the step of
-  a menu that closed (`src/projects/host/hand-over.ts`, under "Rename and end
-  a project"). So a start that fails is a notice, also after the dialog was
+  a menu that closed (`src/kit/hand-over.ts`, under "Rename and end a
+  project"). So a start that fails is a notice, also after the dialog was
   hidden, and a dialog that is still open shows why.
 - **Threads:** a thread is one task with an end, such as a feature or a pull
   request to merge. It does its own checks and reviews with sub-agents. The
@@ -95,6 +95,17 @@ the terminal ends (`hc run --keep`), until the terminal is removed (`hc rm`).
     thread. When a reply fails, the footer says why, nothing goes to the
     thread, and the next Send posts only what is not posted yet. Nothing else
     of a review goes to GitHub.
+  - A send goes on when the review closes meanwhile: the review hands it to
+    the copy in the sidebar, as the project menu does with its step. Once the
+    thread has the message, the send removes the draft. When it fails, the
+    draft stays, with the replies that are posted marked. An open review that
+    shows that draft says why in its footer; else a notice says it.
+  - A draft has one send at a time (`src/review/model/sends.ts`). A review
+    that opens while a send of its draft is under way shows "Sending…",
+    follows that send, and closes with it.
+  - Where no copy stays, as in a layout without the project list, the review
+    sends by itself. A send that it closes on then loses its end: a reply can
+    be posted and not marked.
   - An answer names the comment on GitHub by its link and its author only.
     The text someone wrote there never goes into the thread: it would read as
     the person's own words.
@@ -249,14 +260,18 @@ the terminal ends (`hc run --keep`), until the terminal is removed (`hc rm`).
     conversation.
   - The menu and the rename dialog close at once, and their step goes on.
     Herdr drops what the copy of a closed overlay still waits for, so they
-    hand the step to the copy in the sidebar (`src/projects/host/hand-over.ts`):
-    a list that the copies share holds it, and the command
+    hand the step to the copy in the sidebar (`src/kit/hand-over.ts`): a list
+    on `globalThis`, which the mods share, holds it, and the command
     `projects.hand-over` wakes that copy. The command is in no palette and
     has no key. That copy also takes the list on a timer, twice in five
     seconds: Herdr sends a command to a copy on show only, and a timer runs
     for a hidden copy too. A step that waited more than five seconds is not
     run, and a notice says so when it is taken: the person confirmed it for
     that moment.
+  - When the copy in the sidebar goes while it has a step, as with another
+    layout, the step ends with a failure, and a notice says to check what it
+    did. The rules of who has a step, and how it ends, are in
+    `src/kit/handed.ts`.
   - A step that fails is a notice with why, in the words of `hc` when `hc`
     failed.
 - **Commands:** the copy of the mod in the sidebar runs the `projects.*`
@@ -533,6 +548,14 @@ no more of them was tried there.
   waits for: the call that was sent runs, and nothing after it, with no
   error. Work that another copy starts on a command of the mod runs to its
   end. So an overlay that closes before its step ends hands the step over.
+  A promise of the script that another copy settles still wakes a task of
+  the closed copy, and that task ends at its first use of `cx`.
+- **The mods share one `globalThis`.** Each mod has its own bundle, and a
+  value that one of them sets on `globalThis` is there for the others. Work
+  that the copy of one mod runs for the overlay of another runs to its end.
+  So the review hands its send to the copy of the project list. With a
+  `globalThis` for each mod, the review finds no copy that stays, and sends
+  in its own copy.
 - **The folder of a terminal follows its program.** What `hc get` gives as
   `cwd` is the folder of the start while Claude runs, and the worktree once a
   shell took its place. So the kit keeps the folder of the start in a label.
@@ -598,7 +621,9 @@ bun run reload    # install.sh --reload: make Herdr load the mods again
 - The source has these folders. The linter (`.oxlintrc.json`) refuses an
   import across a line that this list draws.
   - `src/kit`: results, parsers, text, the calls to the machine and the app
-    (`host.ts`). It knows no review and no project.
+    (`host.ts`), and the hand-over of work to a copy that stays
+    (`hand-over.ts`, with its rules in `handed.ts`). It knows no review and
+    no project.
   - `src/ui`: the theme, buttons, the frame of a dialog and the `Part`
     interface. It knows no review and no project.
   - `src/review`: the review of a pull request, the `review` mod.

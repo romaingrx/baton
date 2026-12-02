@@ -1209,7 +1209,10 @@ async function sendReview(courier, layer, paths) {
   if (!posted.ok) {
     return fail(`${posted.error}. Nothing went to the thread: send again, or keep that answer for the thread only.`);
   }
-  return courier.send(reviewMessage(courier.read(), paths, layer));
+  const told = await courier.send(reviewMessage(courier.read(), paths, layer));
+  if (told.ok)
+    courier.save(NO_DRAFT);
+  return told;
 }
 
 // src/review/model/tree.ts
@@ -1261,6 +1264,75 @@ function filterMiss(files, typed) {
 }
 function inTreeOrder(files) {
   return fileTree(files, new Set).flatMap((row) => row.kind === "file" ? [row.entry] : []);
+}
+
+// src/kit/handed.ts
+function emptyDesk() {
+  return { waiting: [], running: new Map, offers: new Set };
+}
+function stays(desk) {
+  return desk.offers.size > 0;
+}
+function hand(desk, handed) {
+  const [wake] = desk.offers;
+  if (!wake)
+    return false;
+  desk.waiting.push(handed);
+  const woken = wake();
+  const place = desk.waiting.indexOf(handed);
+  if (woken.ok || place < 0)
+    return true;
+  desk.waiting.splice(place, 1);
+  handed.tell(woken);
+  return true;
+}
+
+// src/kit/hand-over.ts
+function desk() {
+  return globalThis.batonHandOver1 ??= emptyDesk();
+}
+function someoneStays() {
+  return stays(desk());
+}
+var unseen = () => false;
+function handOver(failure, step, shown = unseen) {
+  return new Promise((resolve) => {
+    const tell = (outcome) => {
+      if (!shown())
+        reportFailure(failure, outcome);
+      resolve(outcome);
+    };
+    if (!hand(desk(), { run: step, tell, at: Date.now() }))
+      settle(step).then(tell);
+  });
+}
+
+// src/review/model/sends.ts
+function followSend(sends, key, shows) {
+  const send = sends.get(key);
+  send?.followers.push(shows);
+  return send?.sent;
+}
+function beginSend(sends, key, shows, kept, begin) {
+  const first = followSend(sends, key, shows);
+  if (first)
+    return first;
+  const followers = [shows];
+  const sent = begin(() => followers.some((follower) => follower()));
+  if (!kept)
+    return sent;
+  sends.set(key, { sent, followers });
+  sent.then(() => sends.delete(key));
+  return sent;
+}
+
+// src/review/host/sends.ts
+var underWay = new Map;
+function sendUnderWay(key, shows) {
+  return followSend(underWay, key, shows);
+}
+function startSend(key, failure, send, shows) {
+  return beginSend(underWay, key, shows, someoneStays(), (shown) => handOver(failure, send, shown));
 }
 
 // src/review/host/store.ts
@@ -1853,6 +1925,7 @@ class ReviewDialog {
   reading = UNREAD;
   kept = new Map;
   sending = NOT_SENT;
+  closed = false;
   broken = null;
   open = null;
   folded = new Set;
@@ -1914,6 +1987,7 @@ class ReviewDialog {
     focusSoon(this.handle, cx, () => !this.fieldUsed);
     cx.spawn((task) => this.listen(task));
     this.load(cx, NOTHING_READ);
+    this.joinSend(cx);
   }
   render(cx) {
     const colors = readTheme();
@@ -1929,6 +2003,7 @@ class ReviewDialog {
   close() {
     this.keepTyped();
     this.keepNote();
+    this.closed = true;
   }
   head(colors, contents) {
     return reviewHead(colors, {
@@ -1984,6 +2059,7 @@ class ReviewDialog {
     this.cursor.clear();
     if (this.sending.kind === "failed")
       this.sending = NOT_SENT;
+    this.joinSend(cx);
     this.version++;
     this.scroll.scroll_to_item(0);
     this.field.set_value("");
@@ -2367,9 +2443,7 @@ class ReviewDialog {
       send: (message) => deliver(sendTo, message)
     };
   }
-  clearSent(key) {
-    saveDraft(key, NO_DRAFT);
-    this.sending = NOT_SENT;
+  clearTyped(key) {
     if (key !== this.key())
       return;
     this.target = null;
@@ -2386,16 +2460,36 @@ class ReviewDialog {
     if (isEmpty(readDraft(key)))
       return;
     const paths = (contentsOf(this.reading).diff?.files ?? NO_FILES).map((file) => file.path);
+    const failure = `Could not send the review of ${this.request.title}`;
+    const send = () => sendReview(this.courier(key), subject, paths);
+    const sent = startSend(key, failure, send, () => this.showsSendOf(key));
+    this.followSend(key, sent, cx);
+  }
+  joinSend(cx) {
+    if (this.sending.kind === "sending")
+      return;
+    const key = this.key();
+    const sent = sendUnderWay(key, () => this.showsSendOf(key));
+    if (sent)
+      this.followSend(key, sent, cx);
+  }
+  showsSendOf(key) {
+    return !this.closed && key === this.key();
+  }
+  followSend(key, sent, cx) {
     this.sending = SENDING;
     cx.spawn(async (task) => {
-      const delivered = await settle(() => sendReview(this.courier(key), subject, paths));
+      const delivered = await sent;
+      task.notify();
       if (delivered.ok) {
-        this.clearSent(key);
+        this.clearTyped(key);
         closeOverlay(this.overlay);
         return;
       }
-      this.sending = key === this.key() ? sendFailed(delivered.error) : NOT_SENT;
-      task.notify();
+      const shown = key === this.key();
+      this.sending = shown ? sendFailed(delivered.error) : NOT_SENT;
+      if (!shown)
+        this.joinSend(task);
     });
     cx.notify();
   }

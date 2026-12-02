@@ -4,6 +4,7 @@ import type { Discussion } from "./discussions";
 import {
   duePosts,
   isEmpty,
+  NO_DRAFT,
   reviewMessage,
   withNote,
   withPosted,
@@ -316,12 +317,15 @@ export async function postReplies(courier: Courier, layer: Layer | null): Promis
 /**
  * Sends a draft: its replies to GitHub, then one message to the thread.
  * GitHub comes first: when a reply fails, the thread has no message yet, and
- * another Send goes on from there.
+ * another Send goes on from there. Once the thread has the message, the draft
+ * is gone: a send can end after the review that started it closed.
  */
 export async function sendReview(courier: Courier, layer: Layer | null, paths: readonly string[]): Promise<Outcome> {
   const posted = await postReplies(courier, layer);
   if (!posted.ok) {
     return fail(`${posted.error}. Nothing went to the thread: send again, or keep that answer for the thread only.`);
   }
-  return courier.send(reviewMessage(courier.read(), paths, layer));
+  const told = await courier.send(reviewMessage(courier.read(), paths, layer));
+  if (told.ok) courier.save(NO_DRAFT);
+  return told;
 }

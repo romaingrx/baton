@@ -496,40 +496,86 @@ function stackLabel(stack) {
   return runs.length ? runs.map((run) => `${run.numbers.join(" ")} ${STAGE_WORDS[run.stage]}`).join(", ") : null;
 }
 
-// src/projects/model/handed.ts
+// src/kit/handed.ts
+function emptyDesk() {
+  return { waiting: [], running: new Map, offers: new Set };
+}
 var TAKEN_WITHIN = 5000;
-var NOT_TAKEN = "The project list did not take the step in time. Show the project list, then try again.";
-function takeHanded(waiting, now) {
-  const isDue = (handed) => now - handed.at <= TAKEN_WITHIN;
-  return { due: waiting.filter(isDue), late: waiting.filter((handed) => !isDue(handed)) };
+function stays(desk) {
+  return desk.offers.size > 0;
+}
+function offer(desk, wake, gone) {
+  desk.offers.add(wake);
+  return () => {
+    desk.offers.delete(wake);
+    const own = [...desk.running].filter(([, taker]) => taker === wake).map(([handed]) => handed);
+    for (const handed of own)
+      desk.running.delete(handed);
+    const left = stays(desk) ? own : [...desk.waiting.splice(0), ...own];
+    for (const handed of left)
+      handed.tell(fail(gone));
+  };
+}
+function hand(desk, handed) {
+  const [wake] = desk.offers;
+  if (!wake)
+    return false;
+  desk.waiting.push(handed);
+  const woken = wake();
+  const place = desk.waiting.indexOf(handed);
+  if (woken.ok || place < 0)
+    return true;
+  desk.waiting.splice(place, 1);
+  handed.tell(woken);
+  return true;
+}
+function take(desk, wake, now, notTaken) {
+  for (const handed of desk.waiting.splice(0)) {
+    if (now - handed.at > TAKEN_WITHIN) {
+      handed.tell(fail(notTaken));
+      continue;
+    }
+    desk.running.set(handed, wake);
+    settle(handed.run).then((outcome) => {
+      if (desk.running.delete(handed))
+        handed.tell(outcome);
+    });
+  }
+}
+
+// src/kit/hand-over.ts
+function desk() {
+  return globalThis.batonHandOver1 ??= emptyDesk();
+}
+function stay(wake, gone) {
+  return offer(desk(), wake, gone);
+}
+var unseen = () => false;
+function handOver(failure, step, shown = unseen) {
+  return new Promise((resolve) => {
+    const tell = (outcome) => {
+      if (!shown())
+        reportFailure(failure, outcome);
+      resolve(outcome);
+    };
+    if (!hand(desk(), { run: step, tell, at: Date.now() }))
+      settle(step).then(tell);
+  });
+}
+function runHanded(wake, notTaken) {
+  take(desk(), wake, Date.now(), notTaken);
 }
 
 // src/projects/host/hand-over.ts
-var waiting = [];
-function end({ failure, work }, outcome) {
-  reportFailure(failure, outcome);
-  work.tell(outcome);
+var NOT_TAKEN = "The project list did not take the step in time. Show the project list, then try again.";
+var GONE = "The project list closed before the step ended. Check what the step did, then try again.";
+var wake = () => runCommand(actionOf(MOD, HAND_OVER), {});
+function takeHandedWork() {
+  runHanded(wake, NOT_TAKEN);
 }
-function handOver(failure, run) {
-  return new Promise((tell) => {
-    const handed = { failure, work: { run, tell }, at: Date.now() };
-    waiting.push(handed);
-    const woken = runCommand(actionOf(MOD, HAND_OVER), {});
-    if (woken.ok)
-      return;
-    const place = waiting.indexOf(handed);
-    if (place < 0)
-      return;
-    waiting.splice(place, 1);
-    end(handed, woken);
-  });
-}
-function runHanded() {
-  const { due, late } = takeHanded(waiting.splice(0), Date.now());
-  for (const handed of late)
-    end(handed, fail(NOT_TAKEN));
-  for (const handed of due)
-    settle(handed.work.run).then((outcome) => end(handed, outcome));
+function stayForHandedWork(cx) {
+  cx.timer.every(TAKEN_WITHIN / 2, takeHandedWork);
+  return stay(wake, GONE);
 }
 
 // src/projects/host/panel.ts
@@ -1713,7 +1759,7 @@ function run3(name, cx) {
     return;
   }
   if (name === HAND_OVER) {
-    runHanded();
+    takeHandedWork();
     return;
   }
   const place = selectedPlace(name);
@@ -1862,13 +1908,13 @@ function watchEnded(cx) {
 }
 function startBackground(cx) {
   if (checking())
-    return;
+    return () => {};
   cx.spawn(runCommands);
   watchWaits(cx);
   watchPulls(cx);
   watchKits(cx);
   watchEnded(cx);
-  cx.timer.every(TAKEN_WITHIN / 2, runHanded);
+  return stayForHandedWork(cx);
 }
 
 // src/projects/parts/key-sheet.ts
@@ -2441,7 +2487,11 @@ function threadRow(colors, thread, view, actions) {
 
 // src/projects/parts/project-list.ts
 class ProjectList {
+  onClose;
   pressed = null;
+  constructor(onClose) {
+    this.onClose = onClose;
+  }
   render() {
     const colors = readTheme();
     const scene = readScene();
@@ -2467,6 +2517,9 @@ class ProjectList {
       onPress: () => this.press(project.name),
       onDrop: (cx) => this.drop(scene, project.name, cx)
     });
+  }
+  close() {
+    this.onClose();
   }
   press(name) {
     this.pressed = name;
@@ -2801,10 +2854,7 @@ function need(value, what) {
 }
 var PARTS = {
   top: () => topBar,
-  [MOD]: (_given, cx) => {
-    startBackground(cx);
-    return new ProjectList;
-  },
+  [MOD]: (_given, cx) => new ProjectList(startBackground(cx)),
   "project-head": () => projectHead,
   tabs: () => panelTabs,
   threads: (_given, cx) => new ThreadPanel(cx),
