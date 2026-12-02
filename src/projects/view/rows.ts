@@ -13,6 +13,8 @@ import {
   iconButton,
   markBox,
   optional,
+  pickedEdge,
+  pickedFill,
   REVIEW_ICON,
   spinner,
   statusMark,
@@ -81,6 +83,8 @@ export interface ThreadView {
   readonly hovered: boolean;
   /** True while a step of the thread runs: the kit ends its session, or starts it again. */
   readonly stepping: boolean;
+  /** True for the row that the keyboard is on, while the list has the keyboard. */
+  readonly cursor: boolean;
   /** The time now, in ms since the epoch, for the row's age. */
   readonly now: number;
 }
@@ -154,14 +158,17 @@ export function threadRow(colors: Theme, thread: Thread, view: ThreadView, actio
     .child(isYourMove(thread.group) ? title.font_medium() : title);
   const row = h_flex()
     .id(`thread-${thread.key}`)
-    .px(10)
-    .py(7)
+    .px(9)
+    .py(6)
     .flex_none()
     .gap(7)
     .items_start()
     .rounded(8)
+    .border_1()
+    .border_color(pickedEdge(colors, view.cursor))
     .cursor_pointer()
     .when(thread.active, (el) => el.bg(colors.selected))
+    .when(view.cursor, (el) => el.bg(pickedFill(colors)))
     .hover((style) => style.bg(colors.hover))
     .on_hover((on, cx) => actions.onHover(on, cx))
     .on_click((_event, cx) => actions.onOpen(cx))

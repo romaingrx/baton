@@ -233,17 +233,37 @@ export interface Heading {
   readonly fold?: { readonly open: boolean; readonly onToggle: Handler };
   /** A button at the right end, such as "new". */
   readonly action?: IconButton;
+  /** Set for the heading that the keyboard is on. */
+  readonly active?: boolean;
+}
+
+/** The fill of what the keyboard has picked: a line of a diff, a row of a list. */
+export function pickedFill(colors: Theme): Color {
+  return `${colors.accent}26`;
+}
+
+/**
+ * The edge of a row of a list that the keyboard can be on, one wide: in the
+ * accent color on the row it is on, as the pane with the keyboard has, else
+ * not seen. The fill alone looks as the row under the pointer does.
+ */
+export function pickedEdge(colors: Theme, on: boolean): Color {
+  return on ? colors.accent : `${colors.accent}00`;
 }
 
 export function heading(colors: Theme, props: Heading): Element {
   const label = props.count === undefined ? props.label : `${props.label} · ${props.count}`;
   const bar = h_flex()
     .id(props.id)
-    .px(8)
+    .px(7)
     .h(30)
     .flex_none()
     .gap(5)
     .items_center()
+    .rounded(8)
+    .border_1()
+    .border_color(pickedEdge(colors, props.active === true))
+    .when(props.active === true, (el) => el.bg(pickedFill(colors)))
     .text_size(TEXT.detail)
     .font_medium()
     .text_color(colors.dim)

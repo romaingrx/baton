@@ -1,32 +1,46 @@
 import { describe, expect, test } from "bun:test";
-import { hasOwnPanes, moveFrom, moveOn, VIM_KEYS } from "@baton/projects/model/pane-moves";
+import { hasOwnPanes, moveFrom, moveOn, panelShows, VIM_KEYS } from "@baton/projects/model/pane-moves";
 
 describe("a move of the keyboard between the panes of the layout", () => {
   test("starts in the middle with the pane that Herdr picks on that side", () => {
     for (const direction of ["left", "down", "up", "right"] as const) {
-      expect(moveFrom(direction, false)).toBe("pane");
+      expect(moveFrom(direction, "middle")).toBe("pane");
     }
   });
 
-  test("from the panel's thread goes to the orchestrator on the left, and nowhere on the other sides", () => {
-    expect(moveFrom("left", true)).toBe("orchestrator");
-    expect(moveFrom("right", true)).toBe("none");
-    expect(moveFrom("up", true)).toBe("none");
-    expect(moveFrom("down", true)).toBe("none");
+  test("from the right panel goes to the orchestrator on the left, and nowhere on the other sides", () => {
+    expect(moveFrom("left", "panel")).toBe("orchestrator");
+    expect(moveFrom("right", "panel")).toBe("none");
+    expect(moveFrom("up", "panel")).toBe("none");
+    expect(moveFrom("down", "panel")).toBe("none");
   });
 
-  test("to the right goes on to the panel's thread when Herdr found no pane there", () => {
-    expect(moveOn("right", "p1", "p1", true)).toBe("thread");
+  test("to the right goes on to what the panel shows when Herdr found no pane there", () => {
+    expect(moveOn("right", "p1", "p1", "thread")).toBe("thread");
+    expect(moveOn("right", "p1", "p1", "list")).toBe("list");
     // Herdr moved to a pane of a split middle: that pane is where the move ends.
-    expect(moveOn("right", "p1", "p2", true)).toBe("none");
-    // The panel shows a list, or is hidden: there is no thread to go to.
-    expect(moveOn("right", "p1", "p1", false)).toBe("none");
+    expect(moveOn("right", "p1", "p2", "thread")).toBe("none");
+    expect(moveOn("right", "p1", "p2", "list")).toBe("none");
+    // The panel shows Files or Changes, or is hidden: nothing there takes the keyboard.
+    expect(moveOn("right", "p1", "p1", "other")).toBe("none");
   });
 
-  test("goes on to no thread on another side, also when Herdr found no pane", () => {
-    expect(moveOn("left", "p1", "p1", true)).toBe("none");
-    expect(moveOn("up", "p1", "p1", true)).toBe("none");
-    expect(moveOn("down", "p1", "p1", true)).toBe("none");
+  test("finds in the panel what can take the keyboard: its thread, or its thread list while that shows", () => {
+    const panel = { hidden: false, active: "threads", thread: null, drawer: null };
+    expect(panelShows(panel)).toBe("list");
+    expect(panelShows({ ...panel, active: "thread", thread: "t7" })).toBe("thread");
+    // The layout keeps the terminal of the last thread while the panel shows the list.
+    expect(panelShows({ ...panel, thread: "t7" })).toBe("list");
+    expect(panelShows({ ...panel, active: "files" })).toBe("other");
+    expect(panelShows({ ...panel, active: "changes" })).toBe("other");
+    expect(panelShows({ ...panel, hidden: true })).toBe("other");
+    expect(panelShows({ ...panel, hidden: true, active: "thread", thread: "t7" })).toBe("other");
+  });
+
+  test("goes on to the panel on no other side, also when Herdr found no pane", () => {
+    expect(moveOn("left", "p1", "p1", "thread")).toBe("none");
+    expect(moveOn("up", "p1", "p1", "list")).toBe("none");
+    expect(moveOn("down", "p1", "p1", "thread")).toBe("none");
   });
 });
 

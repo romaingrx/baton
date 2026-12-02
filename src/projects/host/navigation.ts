@@ -1,8 +1,11 @@
+import type { AsyncContext } from "gpui-kit";
 import { reportFailure } from "../../kit/notices";
+import { listHasKeyboard, takeListKeyboard } from "./list-keyboard";
 import {
   focusTerminal,
   readPanel,
   selectPanel,
+  SETTLE,
   showPanel,
   showThreadInPanel,
   toggleDrawer,
@@ -66,12 +69,13 @@ function panelView(): PanelView {
  * the panel shows in place of the list, or of the terminal that ended, when
  * the panel is still there. `typing` says that the keyboard was in the
  * terminal that ended: it then goes to the new one, unless the person took
- * it elsewhere meanwhile. It must not stay in a terminal that is gone.
+ * it elsewhere meanwhile. It must not stay in a terminal that is gone, nor
+ * in a thread list that the new terminal takes the place of.
  */
 export function showResumed(thread: Thread, terminal: string, typing: boolean): Outcome {
   if (!awaitsResumed(panelView(), thread)) return DONE;
   remember(thread.project, terminal);
-  const focus = typing && keyboardLeft(readScene().snapshot.focused, thread.key);
+  const focus = listHasKeyboard() || (typing && keyboardLeft(readScene().snapshot.focused, thread.key));
   return settleSync(() => showThreadInPanel(terminal, focus));
 }
 
@@ -146,11 +150,16 @@ export function stepThread(step: 1 | -1): void {
   if (next) openThread(next);
 }
 
-/** Puts the keyboard in the orchestrator of the project on show. What the panel shows stays. */
-export function focusOrchestrator(): void {
+/**
+ * Puts the keyboard in the orchestrator of the project on show. What the
+ * panel shows stays. False when no project with a pane in the middle is on
+ * show: the keyboard then stays where it is.
+ */
+export function focusOrchestrator(): boolean {
   const { snapshot, shown } = readScene();
   const home = shown ? projectHome(snapshot, shown) : null;
   if (home) reportView(focusTerminal(home));
+  return home !== null;
 }
 
 /**
@@ -170,9 +179,36 @@ export function leaveThread(): void {
   awayFromThread(showThreadList);
 }
 
+/**
+ * Runs a step that can take the thread list off the screen. When the list
+ * had the keyboard, the keyboard then goes to the orchestrator: a list that
+ * does not show must not read the keys.
+ */
+function awayFromList(step: () => void): void {
+  const inList = listHasKeyboard();
+  step();
+  if (inList) focusOrchestrator();
+}
+
+/**
+ * Shows the thread list and gives it the keyboard, on the row of the thread
+ * that the panel showed: the person goes to the list to pick a thread. The
+ * keyboard first leaves that thread as the back button takes it, so Herdr
+ * has it in no terminal that is off the screen; the list takes it once the
+ * app shows the list.
+ */
+export function goToList(cx: AsyncContext): void {
+  const from = shownThread(readPanel());
+  awayFromThread(() => {
+    showThreadList();
+    reportView(showPanel());
+  });
+  cx.timer.after(SETTLE, () => takeListKeyboard(from));
+}
+
 /** Shows the right panel, or hides it. */
 export function toggleRightPanel(): void {
-  awayFromThread(() => reportView(togglePanel()));
+  awayFromList(() => awayFromThread(() => reportView(togglePanel())));
 }
 
 /**
@@ -210,7 +246,12 @@ export function toggleSide(side: Side): void {
   const panel = readPanel();
   if (shownThread(panel) !== null) reportView(toggleDrawer(side.drawer));
   else if (!panel.hidden && panel.active === side.tab) showThreadList();
-  else reportView(showTab(side.tab));
+  else showPanelTab(side.tab);
+}
+
+/** Shows Files or Changes in the panel, in place of the thread list: by a key, or by a click on the tab. */
+export function showPanelTab(tab: Panel): void {
+  awayFromList(() => reportView(showTab(tab)));
 }
 
 /**

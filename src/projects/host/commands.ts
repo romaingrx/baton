@@ -8,13 +8,12 @@ import { reportFailure } from "../../kit/notices";
 import { attemptSync } from "../../kit/result";
 import { MOD } from "../mod";
 import { HAND_OVER, namedCommand, selectedPlace, type Named } from "../model/commands";
-import { leadPull } from "../model/pulls";
 import { takeHandedWork } from "./hand-over";
 import type { Thread } from "../model/threads";
 import {
   CHANGES,
   FILES,
-  leaveThread,
+  goToList,
   openNextWait,
   readOpenThread,
   selectProject,
@@ -23,7 +22,14 @@ import {
   toggleRightPanel,
   toggleSide,
 } from "./navigation";
-import { openNewProjectDialog, openRenameProjectDialog, openReview, renameThread, toggleKeySheet } from "./overlays";
+import {
+  openNewProjectDialog,
+  openPullRequest,
+  openRenameProjectDialog,
+  openReview,
+  renameThread,
+  toggleKeySheet,
+} from "./overlays";
 import { movePane, movePaneAsTmux } from "./pane-moves";
 import { readScene } from "./snapshot";
 import { settleThread } from "./thread-steps";
@@ -38,11 +44,6 @@ function onOpenThread(act: (thread: Thread, cx: AsyncContext) => void): Run {
   };
 }
 
-function openPullRequest(thread: Thread, cx: AsyncContext): void {
-  const pull = leadPull(thread.pulls);
-  if (pull) cx.open_url(pull.url);
-}
-
 function renameShownProject(): void {
   const { shown } = readScene();
   if (shown) openRenameProjectDialog(shown.name);
@@ -55,7 +56,7 @@ const RUN: Readonly<Record<Named, Run>> = {
   prev: () => stepProject(-1),
   "next-thread": () => stepThread(1),
   "prev-thread": () => stepThread(-1),
-  threads: leaveThread,
+  threads: goToList,
   left: (cx) => movePane("left", cx),
   right: (cx) => movePane("right", cx),
   "vim-left": (cx) => movePaneAsTmux("left", cx),

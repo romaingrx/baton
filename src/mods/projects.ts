@@ -56,7 +56,7 @@ const PARTS: Readonly<Record<string, Factory>> = {
   "rename-project": (given, cx) =>
     new RenameProjectDialog(need(given.overlay, "its overlay"), need(given.project, "a project"), cx),
   "project-menu": (given) => new ProjectMenu(need(given.overlay, "its overlay"), need(given.project, "a project")),
-  keys: (given) => new KeySheet(need(given.overlay, "its overlay")),
+  keys: (given, cx) => new KeySheet(need(given.overlay, "its overlay"), cx),
 };
 
 function createPart(given: Given, cx: AsyncContext): Part {

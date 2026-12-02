@@ -1,6 +1,6 @@
 import { div, type Color, type Context, type Element } from "gpui-kit";
 import { h_flex, Scrollbar, v_flex, v_virtual_list, type VirtualListScrollHandle } from "gpui-base";
-import { optional, type Handler, type Theme } from "../../ui/ui";
+import { optional, pickedFill, type Handler, type Theme } from "../../ui/ui";
 import type { DiffFile, DiffLine } from "../model/diff";
 import type { Card, LineRow, Row } from "../model/rows";
 import { apart, grammarOf, tokens, type Token, type TokenKind } from "../model/syntax";
@@ -54,7 +54,7 @@ function lineRow(colors: Theme, type: Type, row: LineRow, active: boolean): Elem
     )
     .child(codeText(colors, type, row));
   // The lines a comment is being written on stand out from the lines the branch adds.
-  if (active) return face.bg(`${colors.accent}26`);
+  if (active) return face.bg(pickedFill(colors));
   return optional(face, tint(colors, line), (el, color) => el.bg(color));
 }
 

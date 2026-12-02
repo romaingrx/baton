@@ -208,9 +208,9 @@ project and a thread.
 | `⌥⌘[` | In the layout | `projects.prev` | Previous project |
 | `⌘]` | In the layout | `projects.next-thread` | Next thread |
 | `⌘[` | In the layout | `projects.prev-thread` | Previous thread |
-| `⌘L` | In the layout | `projects.threads` | Thread list |
-| `⌥⌘←` | In the layout | `projects.left` | Keyboard to the pane on the left. From the thread in the right panel: to the orchestrator |
-| `⌥⌘→` | In the layout | `projects.right` | Keyboard to the pane on the right. From the last pane of the middle: to the thread in the right panel |
+| `⌘L` | In the layout | `projects.threads` | Thread list, with the keyboard in it |
+| `⌥⌘←` | In the layout | `projects.left` | Keyboard to the pane on the left. From the right panel: to the orchestrator |
+| `⌥⌘→` | In the layout | `projects.right` | Keyboard to the pane on the right. From the last pane of the middle: to the right panel |
 | `⌥⌘H` | In the layout | `projects.vim-left` | Pane on the left, on Vim's key |
 | `⌥⌘J` | In the layout | `projects.vim-down` | Pane below, on Vim's key |
 | `⌥⌘K` | In the layout | `projects.vim-up` | Pane above, on Vim's key |
@@ -233,6 +233,13 @@ project and a thread.
 | `⌘7` | In the layout | `projects.select-7` | Show project 7 |
 | `⌘8` | In the layout | `projects.select-8` | Show project 8 |
 | `⌘9` | In the layout | `projects.select-9` | Show project 9 |
+| `J` or `↓` | In the thread list, once it has the keyboard | `projects.list-down` | Next row |
+| `K` or `↑` | In the thread list, once it has the keyboard | `projects.list-up` | Previous row |
+| `↩` or `L` or `→` | In the thread list, once it has the keyboard | `projects.list-open` | Open the thread, or resume it when its session ended. On a folded group: open it |
+| `E` | In the thread list, once it has the keyboard | `projects.list-resolve` | Resolve the thread, or resume it when its session ended |
+| `R` | In the thread list, once it has the keyboard | `projects.list-review` | Review the thread |
+| `O` | In the thread list, once it has the keyboard | `projects.list-pull-request` | Open the pull request of the thread in the browser |
+| `Esc` or `H` or `←` | In the thread list, once it has the keyboard | `projects.list-leave` | Keyboard back to the orchestrator |
 <!-- /made:project-keys -->
 
 - "The open thread" is the thread that has the keyboard, else the thread that
@@ -243,9 +250,37 @@ project and a thread.
   the panel's thread name no key.
 - Files and Changes open under the thread that the right panel shows.
 - `projects.left` and `projects.right` move the keyboard to the pane on that
-  side. The thread in the right panel counts as the pane to the right of the
-  middle: a move to the right from the last pane of the middle goes to it,
-  and a move to the left from it goes to the orchestrator.
+  side. The right panel counts as the pane to the right of the middle, with
+  its thread or its thread list: a move to the right from the last pane of
+  the middle goes to it, and a move to the left from it goes to the
+  orchestrator. Files and Changes in the panel take no keyboard.
+- The thread list takes the keyboard from `projects.threads`, or from a move
+  to the right while the panel shows it. One row is then lit, and plain keys
+  work on it: no key is held.
+  - The keyboard starts on the row of the thread that the panel showed, else
+    where it was last, else on the first row.
+  - It moves over the rows of all groups. A folded group, as Resolved, is one
+    stop on its heading: the key that opens a thread opens the group there,
+    and goes to its first thread.
+  - To open a thread puts the keyboard in it. On a thread whose session
+    ended, the same key resumes it, and the keyboard goes to it once its
+    session is back.
+  - The keys to resolve, to review and to open the pull request are the
+    letters of the commands on the open thread, without Command. The keyboard
+    stays on its thread when that thread goes to another row. When the thread
+    leaves the rows on show, as one that is resolved while Resolved is
+    folded, the keyboard is on the row that comes up in its place.
+  - The list gives the keyboard back to the orchestrator on Escape, on a move
+    to the left, and when Files or Changes take its place or the panel is
+    hidden. After a review that was opened from the list, the keyboard is in
+    the middle: `projects.threads` goes back to the same row.
+  - A click in the list moves no keyboard.
+  - `projects.next-thread` and `projects.prev-thread` need no list: they open
+    the next thread at once. The list is for a thread that is some rows away,
+    and for one under Resolved.
+  - These keys are not in `keys.json`: the list reads them itself, as the
+    review reads its keys. A program can send one while the list has the
+    keyboard, such as `herdr-app do projects.list-open`.
 - The four `projects.vim-…` commands do the same moves on Vim's letters, with
   the same two keys held as for the moves on the arrows. They take no key
   from a shell or an agent. Neovim, Vim and fzf get their own key for that
@@ -262,7 +297,8 @@ project and a thread.
   one whose terminal is finished. The keyboard goes to the thread.
 - `projects.threads` and `projects.panel` take the panel's thread off the
   screen, and so does `projects.resolve` when it resolves that thread. When
-  that thread had the keyboard, the keyboard goes to the orchestrator.
+  that thread had the keyboard, the keyboard goes to the thread list after
+  `projects.threads`, and to the orchestrator after the two others.
 - `projects.resolve` resolves the open thread, which ends its session. On a
   thread whose session ended, as each one after a restart of the machine, it
   resumes the thread.
@@ -357,11 +393,11 @@ press after a comment is kept sends no review.
 - To close or to ungroup a project (its right-click menu): each ends or
   changes many sessions, and asks once more.
 - To drag a project to another place in the list, and to fold a group of the
-  thread list or a folder of the review's tree.
-- To pick a thread by its row. The keys step through the threads instead, and
-  over a resolved one: to resume a thread, click it in the Resolved group.
+  thread list or a folder of the review's tree. A key opens a folded group
+  of the thread list; none folds it again.
 - To put away a thread whose session ended without a resume, and to reopen a
   resolved thread that still runs: the second button on its row.
+- The menu of a thread row (its right-click menu).
 - "Ask to address it" on a discussion in the review, and a comment on a line
   that is no longer in the diff.
 - What Herdr's own Files and Changes panels show.

@@ -1,8 +1,8 @@
 import type { Element } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { THREAD } from "../model/layout-tree";
-import { reportView, showThreadList } from "../host/navigation";
-import { readPanel, selectPanel, type Panel } from "../host/panel";
+import { showPanelTab, showThreadList } from "../host/navigation";
+import { readPanel, type Panel } from "../host/panel";
 import { waitingOn } from "../model/projects";
 import { readScene } from "../host/snapshot";
 import { countPill, readTheme, tabFace, TEXT, type Theme } from "../../ui/ui";
@@ -27,7 +27,7 @@ function isActive(tab: Tab, active: string | null): boolean {
 /** Threads shows the list again, which the project remembers; the other tabs only switch. */
 function open(tab: Tab): void {
   if (tab.id === "threads") showThreadList();
-  else reportView(selectPanel(tab.id));
+  else showPanelTab(tab.id);
 }
 
 function tabButton(colors: Theme, tab: Tab, active: boolean, count: number, onClick: () => void): Element {

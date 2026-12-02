@@ -324,13 +324,14 @@ the same thing.
   with the panel's thread.
 - The keyboard moves between panes by side (`src/projects/model/pane-moves.ts`,
   `host/pane-moves.ts`). Herdr's `pane.go` moves between the panes of the
-  middle and does not reach the thread in the right panel, so the commands
-  run it and add that thread as the pane to the right of them all.
+  middle and does not reach the right panel, so the commands run it and add
+  the panel as the pane to the right of them all: its thread, or its thread
+  list.
   - Herdr tells a mod nothing of where a pane is, and its move says `ok` also
     when no pane is on that side. So the command reads the pane with the
     keyboard before the move and a moment after it (`SETTLE`): the app
     applies a command after the mod's step ends. A move to the right that
-    changed nothing goes on to the panel's thread.
+    changed nothing goes on to the panel's thread or list.
   - The same moves are on Vim's four letters, with the two keys held that
     Herdr's own moves on the arrows hold: one rule for a move, and the hand
     that holds those two keys for an arrow holds them for a letter. tmux with
@@ -356,6 +357,21 @@ Where a key applies is the difference between the two mods.
   `layout:projects` of keys.json and has Command in it (or is a function
   key), and Herdr sends `projects.<command>` to the sidebar's copy. A test
   refuses a key that would write in a terminal.
+  - The thread list is the one part of the layout that takes the keyboard
+    (`parts/thread-panel.ts`): a block of a layout can hold it with a focus
+    handle. Its commands have the scope `list` and plain keys, which the list
+    reads itself as the review does. They are in the one list of commands, so
+    in the sheet of keys and the guide, and not in keys.json or the palette
+    (`BOUND_COMMANDS` is the part that Herdr binds).
+  - Where the keyboard is in the list is pure (`model/list-cursor.ts`): a
+    stop is a thread's row or the heading of a folded group.
+  - The sidebar's copy runs the commands of the layout and the list is
+    another copy. They share `host/list-keyboard.ts` through the module:
+    the list says there whether it has the keyboard, and takes it when the
+    sidebar's copy sends the command `projects.list-take`. A call would not
+    do: a change of what has the keyboard draws nothing, and a command
+    reaches the list's own loop, which draws it again. Every copy of a mod
+    gets each command.
 - **`review`:** the dialog has the keyboard, so it reads the keys itself with
   `on_key_down`, and plain keys such as `J` are free. A key runs the command
   that has it among the scopes that apply now (`scopesAt`). A key that writes
