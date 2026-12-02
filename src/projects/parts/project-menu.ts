@@ -2,7 +2,7 @@ import type { Context, Element } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { closeOverlay } from "herdr";
 import { closeProject, ungroupProject } from "../host/lifecycle";
-import { handOver } from "../host/hand-over";
+import { handOver } from "../../kit/hand-over";
 import { openRenameProjectDialog } from "../host/overlays";
 import type { Project } from "../model/projects";
 import type { Outcome } from "../../kit/result";

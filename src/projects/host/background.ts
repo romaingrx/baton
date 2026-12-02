@@ -6,8 +6,7 @@ import { reportFailureOf } from "../../kit/notices";
 import { staleMachines } from "../model/agent-kit";
 import { readEndedThreads } from "./ended-reader";
 import { liveKey } from "../model/ended";
-import { TAKEN_WITHIN } from "../model/handed";
-import { runHanded } from "./hand-over";
+import { stayForHandedWork } from "./hand-over";
 import { pullPoll } from "./pull-reader";
 import type { Outcome } from "../../kit/result";
 import { readScene } from "./snapshot";
@@ -91,15 +90,14 @@ function watchEnded(cx: AsyncContext): void {
 /**
  * What one copy of the mod does beside drawing. The project list's copy does
  * it: the sidebar is always there. `herdr-app check` loads the mod without an
- * app to act on.
+ * app to act on. Gives what to call when the copy goes.
  */
-export function startBackground(cx: AsyncContext): void {
-  if (checking()) return;
+export function startBackground(cx: AsyncContext): () => void {
+  if (checking()) return () => {};
   cx.spawn(runCommands);
   watchWaits(cx);
   watchPulls(cx);
   watchKits(cx);
   watchEnded(cx);
-  // Work that an overlay handed over while this copy got no command is taken here, well within the time it can wait.
-  cx.timer.every(TAKEN_WITHIN / 2, runHanded);
+  return stayForHandedWork(cx);
 }

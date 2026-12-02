@@ -345,6 +345,8 @@ press after a comment is kept sends no review.
   that you kept as a reply before stays one. Nothing is posted before Send.
 - To send the review from the keyboard, go to the note with `review.note`,
   write a word or none, and send with `review.send`.
+- You can close the review while it sends. The send goes on, and a notice
+  says so when it fails: the draft is then still there.
 - The review's keys are not in `keys.json`: the review reads them itself. To
   have another key for one, bind it to `review.<command>` in `keys.json`.
 - The keys with a sign, such as the ones for the next file and the next pull

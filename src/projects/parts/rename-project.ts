@@ -1,7 +1,7 @@
 import type { AsyncContext, Context, Element } from "gpui-kit";
 import { InputState } from "gpui-base";
 import { closeOverlay } from "herdr";
-import { handOver } from "../host/hand-over";
+import { handOver } from "../../kit/hand-over";
 import { renameProject } from "../host/lifecycle";
 import { dialog, focusSoon, textField } from "../../ui/dialog";
 import { nameProblem } from "../model/projects";

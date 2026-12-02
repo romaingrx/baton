@@ -362,6 +362,18 @@ describe("a send", () => {
       "post #136 D2 Moved.",
       "send Review of pull request #136 (https://example.test/o/r/pull/136): 2 comments.",
     ]);
+  });
+
+  test("leaves no draft once the thread has the message: the review that started it may be closed", async () => {
+    const fake = fakeCourier(draft);
+    await sendReview(fake.courier, LAYER, []);
+    expect(fake.draft()).toEqual(NO_DRAFT);
+  });
+
+  test("keeps the draft when the thread takes no message, with the replies that are posted marked", async () => {
+    const fake = fakeCourier(draft);
+    const refused: Courier = { ...fake.courier, send: async () => fail("the thread took no message") };
+    expect(await sendReview(refused, LAYER, [])).toEqual(fail("the thread took no message"));
     expect(fake.draft().comments.map((entry) => entry.about?.post)).toEqual(["done", "done"]);
   });
 

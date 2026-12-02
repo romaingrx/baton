@@ -2,7 +2,7 @@ import type { AsyncContext, Context, Element } from "gpui-kit";
 import { h_flex, InputState } from "gpui-base";
 import { closeOverlay } from "herdr";
 import { startProject } from "../host/agent";
-import { handOver } from "../host/hand-over";
+import { handOver } from "../../kit/hand-over";
 import { dialog, focusSoon, label, textField } from "../../ui/dialog";
 import { LOCAL, nameProblem } from "../model/projects";
 import type { Outcome } from "../../kit/result";
