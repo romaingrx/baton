@@ -2,10 +2,10 @@ import type { AsyncContext, Context, Element } from "gpui-kit";
 import { h_flex, InputState } from "gpui-base";
 import { closeOverlay } from "herdr";
 import { startProject } from "../host/agent";
-import { reportFailureOf } from "../../kit/notices";
+import { handOver } from "../host/hand-over";
 import { dialog, focusSoon, label, textField } from "../../ui/dialog";
 import { LOCAL, nameProblem } from "../model/projects";
-import { settle, type Outcome } from "../../kit/result";
+import type { Outcome } from "../../kit/result";
 import { usualFolder } from "../model/scene";
 import { readMachines, readScene, type Machine } from "../host/snapshot";
 import { readTheme, textButton, type Theme } from "../../ui/ui";
@@ -125,22 +125,25 @@ export class NewProjectDialog implements Part {
     this.starting = this.problem === null;
     cx.notify();
     if (!this.starting) return;
-    const start = settle(() => startProject(name, this.machine, folder));
-    // The notice reaches the person also after they hid the dialog.
-    reportFailureOf(`Could not start ${name}`, () => start);
+    const { machine } = this;
+    // The start goes on after the person hid the dialog, so the copy that stays runs it and tells a failure.
+    const start = handOver(`Could not start ${name}`, () => startProject(name, machine, folder));
     cx.spawn((task) => this.follow(start, task));
   }
 
-  /** Closes the dialog once the orchestrator runs. A start that fails leaves it open, with what was typed. */
+  /**
+   * Closes the dialog once the orchestrator runs. A start that fails leaves it open, with what was typed.
+   * A dialog that the person hid ends here at its first use of `cx`.
+   */
   private async follow(start: Promise<Outcome>, cx: AsyncContext): Promise<void> {
     const started = await start;
+    cx.notify();
     if (started.ok) {
       closeOverlay(this.overlay);
       return;
     }
     this.starting = false;
     this.problem = { field: null, message: started.error };
-    cx.notify();
   }
 
   private check(name: string, folder: string): Problem | null {

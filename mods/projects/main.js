@@ -506,24 +506,30 @@ function takeHanded(waiting, now) {
 
 // src/projects/host/hand-over.ts
 var waiting = [];
-function handOver(failure, work) {
-  const handed = { failure, work, at: Date.now() };
-  waiting.push(handed);
-  const woken = runCommand(actionOf(MOD, HAND_OVER), {});
-  if (woken.ok)
-    return;
-  const place = waiting.indexOf(handed);
-  if (place < 0)
-    return;
-  waiting.splice(place, 1);
-  reportFailure(failure, woken);
+function end({ failure, work }, outcome) {
+  reportFailure(failure, outcome);
+  work.tell(outcome);
+}
+function handOver(failure, run) {
+  return new Promise((tell) => {
+    const handed = { failure, work: { run, tell }, at: Date.now() };
+    waiting.push(handed);
+    const woken = runCommand(actionOf(MOD, HAND_OVER), {});
+    if (woken.ok)
+      return;
+    const place = waiting.indexOf(handed);
+    if (place < 0)
+      return;
+    waiting.splice(place, 1);
+    end(handed, woken);
+  });
 }
 function runHanded() {
   const { due, late } = takeHanded(waiting.splice(0), Date.now());
-  for (const { failure } of late)
-    reportFailure(failure, fail(NOT_TAKEN));
-  for (const { failure, work } of due)
-    reportFailureOf(failure, work);
+  for (const handed of late)
+    end(handed, fail(NOT_TAKEN));
+  for (const handed of due)
+    settle(handed.work.run).then((outcome) => end(handed, outcome));
 }
 
 // src/projects/host/panel.ts
@@ -2203,19 +2209,19 @@ class NewProjectDialog {
     cx.notify();
     if (!this.starting)
       return;
-    const start = settle(() => startProject(name, this.machine, folder));
-    reportFailureOf(`Could not start ${name}`, () => start);
+    const { machine } = this;
+    const start = handOver(`Could not start ${name}`, () => startProject(name, machine, folder));
     cx.spawn((task) => this.follow(start, task));
   }
   async follow(start, cx) {
     const started = await start;
+    cx.notify();
     if (started.ok) {
       closeOverlay3(this.overlay);
       return;
     }
     this.starting = false;
     this.problem = { field: null, message: started.error };
-    cx.notify();
   }
   check(name, folder) {
     const taken = readScene().projects.map((project) => project.name);

@@ -34,6 +34,11 @@ the terminal ends (`hc run --keep`), until the terminal is removed (`hc rm`).
   and runs `mods/projects/agent/start.sh orchestrator`. The orchestrator gets
   a space of its own, and the instructions of its role (`orchestrator.md`) as
   an appended system prompt. No skill is installed for it.
+  The dialog stays open until the orchestrator runs, and the person can hide
+  it meanwhile. The copy in the sidebar runs the start, as it runs the step of
+  a menu that closed (`src/projects/host/hand-over.ts`, under "Rename and end
+  a project"). So a start that fails is a notice, also after the dialog was
+  hidden, and a dialog that is still open shows why.
 - **Threads:** a thread is one task with an end, such as a feature or a pull
   request to merge. It does its own checks and reviews with sub-agents. The
   orchestrator starts a thread only for a task that no open thread owns. Each
