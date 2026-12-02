@@ -27,11 +27,16 @@ export function handOver(failure: string, work: Work): void {
   waiting.push(handed);
   const woken = runCommand(actionOf(MOD, HAND_OVER), {});
   if (woken.ok) return;
-  waiting.splice(waiting.indexOf(handed), 1);
+  const place = waiting.indexOf(handed);
+  if (place >= 0) waiting.splice(place, 1);
   reportFailure(failure, woken);
 }
 
-/** Runs the work that waits. The copy that runs the commands calls it. */
+/**
+ * Runs the work that waits. The copy that stays calls it on the command, and
+ * each time it looks around: Herdr sends a command to a copy on show only, so
+ * work that it missed is told, late, once that copy is on show again.
+ */
 export function runHanded(): void {
   const { due, late } = takeHanded(waiting.splice(0), Date.now());
   for (const { failure } of late) reportFailure(failure, fail(NOT_TAKEN));

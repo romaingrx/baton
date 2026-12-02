@@ -6,6 +6,7 @@ import { reportFailureOf } from "../../kit/notices";
 import { staleMachines } from "../model/agent-kit";
 import { readEndedThreads } from "./ended-reader";
 import { liveKey } from "../model/ended";
+import { runHanded } from "./hand-over";
 import { pullPoll } from "./pull-reader";
 import type { Outcome } from "../../kit/result";
 import { readScene } from "./snapshot";
@@ -98,4 +99,6 @@ export function startBackground(cx: AsyncContext): void {
   watchPulls(cx);
   watchKits(cx);
   watchEnded(cx);
+  // Work that an overlay handed over while this copy got no command is taken at the next look.
+  cx.timer.every(LOOK_EVERY, runHanded);
 }

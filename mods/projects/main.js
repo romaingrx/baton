@@ -512,7 +512,9 @@ function handOver(failure, work) {
   const woken = runCommand(actionOf(MOD, HAND_OVER), {});
   if (woken.ok)
     return;
-  waiting.splice(waiting.indexOf(handed), 1);
+  const place = waiting.indexOf(handed);
+  if (place >= 0)
+    waiting.splice(place, 1);
   reportFailure(failure, woken);
 }
 function runHanded() {
@@ -1859,6 +1861,7 @@ function startBackground(cx) {
   watchPulls(cx);
   watchKits(cx);
   watchEnded(cx);
+  cx.timer.every(LOOK_EVERY, runHanded);
 }
 
 // src/projects/parts/key-sheet.ts

@@ -18,6 +18,10 @@ describe("the work that an overlay handed over", () => {
     expect(late.map((one) => one.failure)).toEqual(["Could not close"]);
   });
 
+  test("is run when the clock went back since it was handed over", () => {
+    expect(takeHanded([handed("close", 2_000)], 1_000).due.map((one) => one.work)).toEqual(["close"]);
+  });
+
   test("is nothing when nothing waits", () => {
     expect(takeHanded([], 1_000)).toEqual({ due: [], late: [] });
   });
