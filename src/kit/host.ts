@@ -3,8 +3,8 @@
 // app refuses a command. So each gives a result, and none throws.
 
 import { exec, hc, readTextFile, run } from "herdr";
-import { outputOf } from "./exit";
-import { attempt, attemptSync, type Outcome, type Result } from "./result";
+import { coreWords, outputOf } from "./exit";
+import { attempt, attemptSync, fail, type Outcome, type Result } from "./result";
 
 /** Where a program runs and how long it may take, as `exec` takes them. */
 type ExecOptions = NonNullable<Parameters<typeof exec>[2]>;
@@ -20,9 +20,10 @@ export async function runProgram(program: string, args: string[], options: RunOp
   return outputOf(await attempt(() => exec(program, args, where)), name);
 }
 
-/** Runs `hc`, Herdr's core, and gives what it printed. */
+/** Runs `hc`, Herdr's core, and gives what it printed. A failure is in the words of `hc`. */
 export async function core(args: string[]): Promise<Result<string>> {
-  return outputOf(await attempt(() => hc(args)), `hc ${args[0]}`);
+  const printed = outputOf(await attempt(() => hc(args)), `hc ${args[0]}`);
+  return printed.ok ? printed : fail(coreWords(printed.error));
 }
 
 /** Reads a text file: null for one that is not there. */

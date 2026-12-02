@@ -1,8 +1,8 @@
 import type { AsyncContext, Context, Element } from "gpui-kit";
 import { InputState } from "gpui-base";
 import { closeOverlay } from "herdr";
+import { handOver } from "../host/hand-over";
 import { renameProject } from "../host/lifecycle";
-import { reportFailureOf } from "../../kit/notices";
 import { dialog, focusSoon, textField } from "../../ui/dialog";
 import { nameProblem } from "../model/projects";
 import { readScene } from "../host/snapshot";
@@ -53,8 +53,8 @@ export class RenameProjectDialog implements Part {
       cx.notify();
       return;
     }
+    // The rename goes on after the dialog closed, so the copy that stays runs it.
+    if (name !== this.project) handOver(`Could not rename ${this.project}`, () => renameProject(project, name));
     closeOverlay(this.overlay);
-    if (name === this.project) return;
-    reportFailureOf(`Could not rename ${this.project}`, () => renameProject(project, name));
   }
 }

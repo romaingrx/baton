@@ -1,6 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { clashes, keyGroups } from "@baton/kit/commands";
-import { COMMANDS, namedCommand, namesOf, SCOPES, scopesAt, selectedPlace } from "@baton/projects/model/commands";
+import {
+  COMMANDS,
+  HAND_OVER,
+  namedCommand,
+  namesOf,
+  SCOPES,
+  scopesAt,
+  selectedPlace,
+} from "@baton/projects/model/commands";
 
 describe("the commands of the projects mod", () => {
   test("each has a name of its own, and no two share a key", () => {
@@ -34,6 +42,12 @@ describe("the commands of the projects mod", () => {
     expect(namedCommand("resolve")).toBe("resolve");
     expect(namedCommand("select-1")).toBeNull();
     expect(namedCommand("toString")).toBeNull();
+  });
+
+  test("the command that hands work over is no command of the person", () => {
+    expect(namedCommand(HAND_OVER)).toBeNull();
+    expect(selectedPlace(HAND_OVER)).toBeNull();
+    expect(COMMANDS.map((command) => command.id)).not.toContain(HAND_OVER);
   });
 
   test("a name that a command had before still runs the command that took its place", () => {

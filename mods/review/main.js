@@ -936,6 +936,11 @@ function outputOf(ran, name) {
   const { code, stdout, stderr } = ran.value;
   return code === 0 ? ok(stdout) : fail(stderr.trim() || `${name} ended with code ${code}`);
 }
+function coreWords(error) {
+  const written = parseJson(error);
+  const message = written.ok ? text(asRecord(asRecord(written.value).error).message) : null;
+  return message ?? error;
+}
 
 // src/kit/host.ts
 async function runProgram(program, args, options = {}) {
@@ -943,7 +948,8 @@ async function runProgram(program, args, options = {}) {
   return outputOf(await attempt(() => exec(program, args, where)), name);
 }
 async function core(args) {
-  return outputOf(await attempt(() => hc(args)), `hc ${args[0]}`);
+  const printed = outputOf(await attempt(() => hc(args)), `hc ${args[0]}`);
+  return printed.ok ? printed : fail(coreWords(printed.error));
 }
 
 // src/review/host/deliver.ts
