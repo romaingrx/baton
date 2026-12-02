@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { outputOf } from "@baton/kit/exit";
+import { coreWords, outputOf } from "@baton/kit/exit";
 import { fail, ok } from "@baton/kit/result";
 
 describe("the run of a program", () => {
@@ -20,5 +20,18 @@ describe("the run of a program", () => {
   test("fails with why the program could not start", () => {
     expect(outputOf(fail("gh: command not found"), "gh")).toEqual(fail("gh: command not found"));
     expect(outputOf(fail(""), "gh")).toEqual(fail("gh could not start"));
+  });
+});
+
+describe("why hc failed", () => {
+  test("is the message of the failure that hc wrote as JSON", () => {
+    const written = '{"error":{"hint":"kill it first: hc kill t7","kind":"live","message":"t7 is still running"}}';
+    expect(coreWords(written)).toBe("t7 is still running");
+  });
+
+  test("is what hc wrote when that is no failure as JSON", () => {
+    expect(coreWords("hc: no core runs")).toBe("hc: no core runs");
+    expect(coreWords('{"error":{}}')).toBe('{"error":{}}');
+    expect(coreWords("[1]")).toBe("[1]");
   });
 });

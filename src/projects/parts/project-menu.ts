@@ -2,7 +2,7 @@ import type { Context, Element } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { closeOverlay } from "herdr";
 import { closeProject, ungroupProject } from "../host/lifecycle";
-import { reportFailureOf } from "../../kit/notices";
+import { handOver } from "../host/hand-over";
 import { openRenameProjectDialog } from "../host/overlays";
 import type { Project } from "../model/projects";
 import type { Outcome } from "../../kit/result";
@@ -107,8 +107,9 @@ export class ProjectMenu implements Part {
     cx.notify();
   }
 
+  /** The ending goes on after the menu closed, so the copy that stays runs it. */
   private end(ending: Ending): void {
+    handOver(`Could not end ${this.name}`, ending.run);
     closeOverlay(this.overlay);
-    reportFailureOf(`Could not end ${this.name}`, ending.run);
   }
 }

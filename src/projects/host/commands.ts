@@ -7,8 +7,9 @@ import { actionOf } from "../../kit/commands";
 import { reportFailure } from "../../kit/notices";
 import { attemptSync } from "../../kit/result";
 import { MOD } from "../mod";
-import { namedCommand, selectedPlace, type Named } from "../model/commands";
+import { HAND_OVER, namedCommand, selectedPlace, type Named } from "../model/commands";
 import { leadPull } from "../model/pulls";
+import { runHanded } from "./hand-over";
 import type { Thread } from "../model/threads";
 import {
   CHANGES,
@@ -77,6 +78,10 @@ function run(name: string, cx: AsyncContext): void {
   const named = namedCommand(name);
   if (named) {
     RUN[named](cx);
+    return;
+  }
+  if (name === HAND_OVER) {
+    runHanded();
     return;
   }
   const place = selectedPlace(name);

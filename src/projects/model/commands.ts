@@ -172,6 +172,13 @@ export function namesOf(id: string): string[] {
   return [id, ...[...EARLIER].filter(([, now]) => now === id).map(([was]) => was)];
 }
 
+/**
+ * The command by which an overlay of the mod wakes the copy that stays, to
+ * run the work it handed over. It is no command of the person: no palette,
+ * no key and no list has it.
+ */
+export const HAND_OVER = "hand-over";
+
 /** The place in the project list that a `select-<n>` command shows, counted from 0. */
 export function selectedPlace(name: string): number | null {
   const digit = SELECT_NAME.exec(name)?.[1];

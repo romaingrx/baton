@@ -55,12 +55,37 @@ async function all(steps) {
   return ok(values);
 }
 
+// src/kit/parse.ts
+function isRecord(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function asRecord(value) {
+  return isRecord(value) ? value : {};
+}
+function text(value) {
+  return typeof value === "string" && value !== "" ? value : null;
+}
+function parseJson(json) {
+  return attemptSync(() => JSON.parse(json));
+}
+function parseRecord(value, parseOne) {
+  if (!isRecord(value))
+    return {};
+  const entries = Object.entries(value).map(([key, entry]) => [key, parseOne(entry)]);
+  return Object.fromEntries(entries.filter((entry) => entry[1] !== undefined));
+}
+
 // src/kit/exit.ts
 function outputOf(ran, name) {
   if (!ran.ok)
     return fail(ran.error || `${name} could not start`);
   const { code, stdout, stderr } = ran.value;
   return code === 0 ? ok(stdout) : fail(stderr.trim() || `${name} ended with code ${code}`);
+}
+function coreWords(error) {
+  const written = parseJson(error);
+  const message = written.ok ? text(asRecord(asRecord(written.value).error).message) : null;
+  return message ?? error;
 }
 
 // src/kit/host.ts
@@ -69,7 +94,8 @@ async function runProgram(program, args, options = {}) {
   return outputOf(await attempt(() => exec(program, args, where)), name);
 }
 async function core(args) {
-  return outputOf(await attempt(() => hc(args)), `hc ${args[0]}`);
+  const printed = outputOf(await attempt(() => hc(args)), `hc ${args[0]}`);
+  return printed.ok ? printed : fail(coreWords(printed.error));
 }
 function readText(path) {
   return attempt(() => readTextFile(path));
@@ -350,6 +376,7 @@ function namedCommand(name) {
 function namesOf(id) {
   return [id, ...[...EARLIER].filter(([, now]) => now === id).map(([was]) => was)];
 }
+var HAND_OVER = "hand-over";
 function selectedPlace(name) {
   const digit = SELECT_NAME.exec(name)?.[1];
   return digit === undefined ? null : Number(digit) - 1;
@@ -359,26 +386,6 @@ function selectedPlace(name) {
 var PULL_URL = /^https:\/\/([^/\s]+)\/([^/\s]+)\/([^/\s]+)\/pull\/(\d+)$/;
 function isPullUrl(word) {
   return PULL_URL.test(word);
-}
-
-// src/kit/parse.ts
-function isRecord(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-function asRecord(value) {
-  return isRecord(value) ? value : {};
-}
-function text(value) {
-  return typeof value === "string" && value !== "" ? value : null;
-}
-function parseJson(json) {
-  return attemptSync(() => JSON.parse(json));
-}
-function parseRecord(value, parseOne) {
-  if (!isRecord(value))
-    return {};
-  const entries = Object.entries(value).map(([key, entry]) => [key, parseOne(entry)]);
-  return Object.fromEntries(entries.filter((entry) => entry[1] !== undefined));
 }
 
 // src/projects/model/pulls.ts
@@ -487,6 +494,33 @@ function stackLabel(stack) {
       runs.push({ numbers: [`#${pull.number}`], stage: pull.stage });
   }
   return runs.length ? runs.map((run) => `${run.numbers.join(" ")} ${STAGE_WORDS[run.stage]}`).join(", ") : null;
+}
+
+// src/projects/model/handed.ts
+var TAKEN_WITHIN = 5000;
+var NOT_TAKEN = "The project list did not take the step. Show the project list, then try again.";
+function takeHanded(waiting, now) {
+  const isDue = (handed) => now - handed.at <= TAKEN_WITHIN;
+  return { due: waiting.filter(isDue), late: waiting.filter((handed) => !isDue(handed)) };
+}
+
+// src/projects/host/hand-over.ts
+var waiting = [];
+function handOver(failure, work) {
+  const handed = { failure, work, at: Date.now() };
+  waiting.push(handed);
+  const woken = runCommand(actionOf(MOD, HAND_OVER), {});
+  if (woken.ok)
+    return;
+  waiting.splice(waiting.indexOf(handed), 1);
+  reportFailure(failure, woken);
+}
+function runHanded() {
+  const { due, late } = takeHanded(waiting.splice(0), Date.now());
+  for (const { failure } of late)
+    reportFailure(failure, fail(NOT_TAKEN));
+  for (const { failure, work } of due)
+    reportFailureOf(failure, work);
 }
 
 // src/projects/host/panel.ts
@@ -1669,6 +1703,10 @@ function run3(name, cx) {
     RUN[named](cx);
     return;
   }
+  if (name === HAND_OVER) {
+    runHanded();
+    return;
+  }
   const place = selectedPlace(name);
   if (place !== null)
     selectProject(place);
@@ -2506,8 +2544,8 @@ class ProjectMenu {
     cx.notify();
   }
   end(ending) {
+    handOver(`Could not end ${this.name}`, ending.run);
     closeOverlay4(this.overlay);
-    reportFailureOf(`Could not end ${this.name}`, ending.run);
   }
 }
 
@@ -2554,10 +2592,9 @@ class RenameProjectDialog {
       cx.notify();
       return;
     }
+    if (name !== this.project)
+      handOver(`Could not rename ${this.project}`, () => renameProject(project, name));
     closeOverlay5(this.overlay);
-    if (name === this.project)
-      return;
-    reportFailureOf(`Could not rename ${this.project}`, () => renameProject(project, name));
   }
 }
 
