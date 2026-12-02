@@ -10,6 +10,7 @@ import { isRecord, parseJson } from "../src/kit/parse";
 import { fail, ok, type Result } from "../src/kit/result";
 import { MOD } from "../src/projects/mod";
 import {
+  BOUND_COMMANDS,
   COMMANDS as PROJECT_COMMANDS,
   KEY_SECTION,
   PALETTE_GROUP,
@@ -70,11 +71,11 @@ export function made(read: (path: string) => string): Result<Made[]> {
     { name: "review-keys", body: tableOf(REVIEW, REVIEW_COMMANDS, REVIEW_SCOPES) },
   ]);
   if (!tables.ok) return tables;
-  const mod = withPalette(read(MOD_FILE), paletteOf(MOD, PALETTE_GROUP, PROJECT_COMMANDS));
+  const mod = withPalette(read(MOD_FILE), paletteOf(MOD, PALETTE_GROUP, BOUND_COMMANDS));
   if (!mod.ok) return mod;
   return ok([
     { path: MOD_FILE, text: mod.value },
-    { path: "keys.json", text: json({ [KEY_SECTION]: sectionOf(MOD, PROJECT_COMMANDS) }) },
+    { path: "keys.json", text: json({ [KEY_SECTION]: sectionOf(MOD, BOUND_COMMANDS) }) },
     { path: GUIDE, text: tables.value },
   ]);
 }

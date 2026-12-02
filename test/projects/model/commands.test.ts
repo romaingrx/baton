@@ -1,27 +1,43 @@
 import { describe, expect, test } from "bun:test";
-import { clashes, keyGroups } from "@baton/kit/commands";
+import { clashes, commandOn, keyGroups, paletteOf, sectionOf } from "@baton/kit/commands";
+import { writesText } from "@baton/kit/keys";
 import {
+  BOUND_COMMANDS,
   COMMANDS,
   HAND_OVER,
+  LIST_COMMANDS,
+  listCommand,
   namedCommand,
   namesOf,
   SCOPES,
   scopesAt,
+  scopesShown,
   selectedPlace,
+  TAKE_LIST,
+  type Where,
 } from "@baton/projects/model/commands";
 
+const NO_THREAD: Where = { threadOpen: false, inList: false };
+const THREAD_OPEN: Where = { threadOpen: true, inList: false };
+const IN_LIST: Where = { threadOpen: false, inList: true };
+/** Every state the layout can be in. */
+const EVERYWHERE: readonly Where[] = [true, false].flatMap((threadOpen) =>
+  [true, false].map((inList) => ({ threadOpen, inList })),
+);
+
 describe("the commands of the projects mod", () => {
-  test("each has a name of its own, and no two share a key", () => {
+  test("each has a name of its own, and no two share a key in one state of the layout", () => {
     const ids = COMMANDS.map((command) => command.id);
     expect(new Set(ids).size).toBe(ids.length);
-    // The keys are in one section of keys.json, where a key has one command, whatever applies.
-    expect(clashes(COMMANDS, [SCOPES.map((scope) => scope.id)])).toEqual([]);
+    expect(clashes(COMMANDS, EVERYWHERE.map(scopesAt))).toEqual([]);
+    // The keys that Herdr binds are in one section of keys.json, where a key has one command, whatever applies.
+    expect(clashes(BOUND_COMMANDS, [SCOPES.map((scope) => scope.id)])).toEqual([]);
   });
 
-  test("each has a key, with Command in it or a function key: a terminal with the keyboard takes the others", () => {
+  test("each that Herdr binds has a key, with Command in it or a function key: a terminal with the keyboard takes the others", () => {
     const forTerminal = /^((shift|alt)-)*cmd-.+$|^(shift-)?f\d+$/;
     expect(COMMANDS.filter((command) => command.keys.length === 0)).toEqual([]);
-    expect(COMMANDS.flatMap((command) => command.keys).filter((key) => !forTerminal.test(key))).toEqual([]);
+    expect(BOUND_COMMANDS.flatMap((command) => command.keys).filter((key) => !forTerminal.test(key))).toEqual([]);
   });
 
   test("the moves on Vim's letters hold the same two keys as the moves on the arrows", () => {
@@ -42,6 +58,7 @@ describe("the commands of the projects mod", () => {
     expect(namedCommand("resolve")).toBe("resolve");
     expect(namedCommand("select-1")).toBeNull();
     expect(namedCommand("toString")).toBeNull();
+    expect(namedCommand("list-down")).toBeNull();
   });
 
   test("the command that hands work over is no command of the person", () => {
@@ -72,11 +89,63 @@ describe("the commands of the projects mod", () => {
   });
 });
 
+describe("the commands of the thread list", () => {
+  test("have plain keys, which the list reads itself: none is in keys.json or in the palette", () => {
+    expect(LIST_COMMANDS.flatMap((command) => command.keys).filter((key) => !writesText(key))).toEqual(["escape"]);
+    const bound = Object.values(sectionOf("projects", BOUND_COMMANDS));
+    expect(bound.filter((action) => action.startsWith("projects.list-"))).toEqual([]);
+    expect(Object.keys(sectionOf("projects", BOUND_COMMANDS)).filter(writesText)).toEqual([]);
+    expect(paletteOf("projects", "Projects", COMMANDS).filter((entry) => entry.command.includes(".list-"))).toEqual([]);
+  });
+
+  test("run on Vim's letters and the arrows, and on the letters of the commands on the open thread", () => {
+    const pressed = (keystroke: string) =>
+      commandOn(LIST_COMMANDS, { keystroke, typed: null }, false, ["list"])?.id ?? null;
+    expect([pressed("j"), pressed("down")]).toEqual(["list-down", "list-down"]);
+    expect([pressed("k"), pressed("up")]).toEqual(["list-up", "list-up"]);
+    expect([pressed("enter"), pressed("l"), pressed("right")]).toEqual(["list-open", "list-open", "list-open"]);
+    expect([pressed("escape"), pressed("h"), pressed("left")]).toEqual(["list-leave", "list-leave", "list-leave"]);
+    // The same letters as Command with E, R and O on the open thread.
+    expect([pressed("e"), pressed("r"), pressed("o")]).toEqual(["list-resolve", "list-review", "list-pull-request"]);
+    expect(pressed("x")).toBeNull();
+  });
+
+  test("run on the plain key only: the same letter with Shift or Command held is no key of the list", () => {
+    const pressed = (keystroke: string, typed: string | null) =>
+      commandOn(LIST_COMMANDS, { keystroke, typed }, false, ["list"])?.id ?? null;
+    expect(pressed("j", "j")).toBe("list-down");
+    expect(pressed("shift-j", "J")).toBeNull();
+    expect(pressed("cmd-e", null)).toBeNull();
+    expect(pressed("shift-enter", null)).toBeNull();
+  });
+
+  test("are told apart from the commands of the layout by their name", () => {
+    expect(listCommand("list-open")).toBe("list-open");
+    expect(listCommand("resolve")).toBeNull();
+    // What gives the list the keyboard is no command of a person.
+    expect(listCommand(TAKE_LIST)).toBeNull();
+    expect(namedCommand(TAKE_LIST)).toBeNull();
+  });
+});
+
 describe("the sheet of the layout's keys", () => {
+  const live = (where: Where) => keyGroups(COMMANDS, SCOPES, scopesAt(where)).map((group) => group.live);
+
   test("lights the group of the open thread only when it is told that there is one", () => {
-    const live = (threadOpen: boolean) => keyGroups(COMMANDS, SCOPES, scopesAt(threadOpen)).map((group) => group.live);
-    expect(live(false)).toEqual([true, false]);
-    expect(live(true)).toEqual([true, true]);
+    expect(live(NO_THREAD)).toEqual([true, false, false]);
+    expect(live(THREAD_OPEN)).toEqual([true, true, false]);
+  });
+
+  test("lights the group of the thread list only while the list has the keyboard, beside the keys of the layout", () => {
+    expect(live(IN_LIST)).toEqual([true, false, true]);
+    expect(live({ threadOpen: true, inList: true })).toEqual([true, true, true]);
+  });
+
+  test("has the group of the thread list first while the list has the keyboard, and last else", () => {
+    const order = (where: Where) => scopesShown(where).map((scope) => scope.id);
+    expect(order(NO_THREAD)).toEqual(["layout", "thread", "list"]);
+    expect(order(THREAD_OPEN)).toEqual(["layout", "thread", "list"]);
+    expect(order(IN_LIST)).toEqual(["list", "layout", "thread"]);
   });
 
   test("shows every command: each has a scope that the sheet has a group for", () => {
@@ -85,7 +154,7 @@ describe("the sheet of the layout's keys", () => {
   });
 
   test("has the commands on the open thread in a group of their own, and the nine select commands as one line", () => {
-    const [layout, thread] = keyGroups(COMMANDS, SCOPES, scopesAt(true));
+    const [layout, thread, list] = keyGroups(COMMANDS, SCOPES, scopesAt(THREAD_OPEN));
     expect(thread?.rows.map((row) => row.title)).toEqual([
       "Review the open thread",
       "Open the pull request of the open thread in the browser",
@@ -99,8 +168,9 @@ describe("the sheet of the layout's keys", () => {
     });
     const vim = layout?.rows.find((row) => row.title.startsWith("Keyboard to the pane on that side"));
     expect([vim?.keys, vim?.through]).toEqual([["cmd-alt-h", "cmd-alt-l"], true]);
-    // Each family is one line: the nine select commands, and the four moves as in tmux.
-    const lines = (layout?.rows.length ?? 0) + (thread?.rows.length ?? 0);
+    expect(list?.rows.map((row) => row.keys[0])).toEqual(["j", "k", "enter", "e", "r", "o", "escape"]);
+    // Each family is one line: the nine select commands, and the four moves on Vim's letters.
+    const lines = (layout?.rows.length ?? 0) + (thread?.rows.length ?? 0) + (list?.rows.length ?? 0);
     expect(lines).toBe(COMMANDS.filter((command) => !command.family).length + 2);
   });
 });

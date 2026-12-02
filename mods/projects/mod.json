@@ -37,22 +37,22 @@
       "words": "open"
     },
     {
-      "title": "Thread list",
+      "title": "Thread list, with the keyboard in it",
       "command": "projects.threads",
       "group": "Projects",
-      "words": "back all threads"
+      "words": "back all threads rows"
     },
     {
-      "title": "Keyboard to the pane on the left. From the thread in the right panel: to the orchestrator",
+      "title": "Keyboard to the pane on the left. From the right panel: to the orchestrator",
       "command": "projects.left",
       "group": "Projects",
       "words": "focus middle orchestrator"
     },
     {
-      "title": "Keyboard to the pane on the right. From the last pane of the middle: to the thread in the right panel",
+      "title": "Keyboard to the pane on the right. From the last pane of the middle: to the right panel",
       "command": "projects.right",
       "group": "Projects",
-      "words": "focus panel thread"
+      "words": "focus panel thread list"
     },
     {
       "title": "Rename the project",

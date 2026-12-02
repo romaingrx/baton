@@ -95,7 +95,10 @@ of a pull request, and 10.5px in a badge.
   it: the next session that waits, the next and the previous thread and
   project, the thread list, the review, resolve, rename, Files and Changes,
   the panel, the keyboard to the orchestrator or to the thread, and the first
-  nine projects by their place (`keys.json`). In the review, plain keys move
+  nine projects by their place (`keys.json`). The thread list takes the
+  keyboard: plain keys then move over its rows, open the thread of a row with
+  the keyboard in it, and resolve it, review it or open its pull request. A
+  folded group opens from its heading. In the review, plain keys move
   over the lines, take several of them, open and keep a comment, and step
   through the files and the pull requests; one key keeps the comment from
   the comment box and sends the review from the note. A sheet of

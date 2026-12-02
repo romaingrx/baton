@@ -6,17 +6,20 @@ import { focused, panes } from "herdr";
 import { core, runCommand } from "../../kit/host";
 import { reportFailure, reportFailureOf } from "../../kit/notices";
 import { attemptSync } from "../../kit/result";
-import { shownThread } from "../model/layout-tree";
-import { hasOwnPanes, moveFrom, moveOn, VIM_KEYS, type Direction, type Move } from "../model/pane-moves";
+import { shownThread, type PanelState } from "../model/layout-tree";
+import {
+  hasOwnPanes,
+  moveFrom,
+  moveOn,
+  panelShows,
+  VIM_KEYS,
+  type Direction,
+  type Move,
+  type Place,
+} from "../model/pane-moves";
+import { listHasKeyboard, takeListKeyboard } from "./list-keyboard";
 import { focusOrchestrator, focusPanelThread, reportView } from "./navigation";
-import { readPanel } from "./panel";
-
-/**
- * How long after its command Herdr's own move shows in what has the keyboard,
- * in ms. The app applies a command after the mod's step ends, so the pane
- * with the keyboard is read a moment later. A person does not see the wait.
- */
-const SETTLE = 60;
+import { readPanel, SETTLE } from "./panel";
 
 function focusedPane(): string | null {
   return focused()?.pane ?? null;
@@ -32,21 +35,30 @@ function focusedProgram(): string | null {
   return panes().find((pane) => pane.terminal === terminal)?.program.key ?? null;
 }
 
+/** Where the keyboard is: in the right panel when its thread or the thread list has it. */
+function placeOf(panel: PanelState): Place {
+  const thread = shownThread(panel);
+  const inThread = thread !== null && focusedTerminal() === thread;
+  return inThread || listHasKeyboard() ? "panel" : "middle";
+}
+
 /** Goes where a move leads outside the panes that Herdr moves between. */
 function go(move: Move): void {
   if (move === "orchestrator") focusOrchestrator();
   else if (move === "thread") focusPanelThread();
+  else if (move === "list") takeListKeyboard(null);
 }
 
 /**
  * Moves the keyboard to the pane on a side. Herdr moves it between the panes
- * of the middle; the thread in the right panel is a pane to the right of them
- * all, which Herdr's own move does not reach. So a move to the right that
- * Herdr could not make, since no pane is there, goes on to that thread.
+ * of the middle; the right panel is a pane to the right of them all, which
+ * Herdr's own move does not reach. So a move to the right that Herdr could
+ * not make, since no pane is there, goes on to the panel: to its thread, or
+ * to the thread list.
  */
 export function movePane(direction: Direction, cx: AsyncContext): void {
-  const thread = shownThread(readPanel());
-  const start = moveFrom(direction, thread !== null && focusedTerminal() === thread);
+  const panel = readPanel();
+  const start = moveFrom(direction, placeOf(panel));
   if (start !== "pane") {
     go(start);
     return;
@@ -58,7 +70,7 @@ export function movePane(direction: Direction, cx: AsyncContext): void {
   cx.timer.after(SETTLE, () => {
     reportFailure(
       "Could not move the keyboard",
-      attemptSync(() => go(moveOn(direction, before, focusedPane(), thread !== null))),
+      attemptSync(() => go(moveOn(direction, before, focusedPane(), panelShows(panel)))),
     );
   });
 }
@@ -72,9 +84,10 @@ function press(terminal: string, key: string): void {
  * Moves the keyboard as tmux does on Vim's keys: a program with panes of its
  * own, such as Neovim, gets its own key for that side and moves inside
  * itself; any other terminal gives the keyboard to the pane on that side.
+ * The thread list is no terminal: it gives the keyboard away as a pane does.
  */
 export function movePaneAsTmux(direction: Direction, cx: AsyncContext): void {
   const terminal = focusedTerminal();
-  if (terminal !== null && hasOwnPanes(focusedProgram())) press(terminal, VIM_KEYS[direction]);
+  if (terminal !== null && !listHasKeyboard() && hasOwnPanes(focusedProgram())) press(terminal, VIM_KEYS[direction]);
   else movePane(direction, cx);
 }

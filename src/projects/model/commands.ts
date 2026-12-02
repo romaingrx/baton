@@ -16,17 +16,39 @@ export type ProjectScope =
   /** While the layout shows. */
   | "layout"
   /** While a thread is open: the one with the keyboard, else the one the right panel shows. The command is on it. */
-  | "thread";
+  | "thread"
+  /** While the thread list has the keyboard: the command is on the row that the keyboard is on. */
+  | "list";
 
-/** The scopes in the order the sheet of keys shows them, with what it calls each. */
+/** The scopes in the order a list of keys has them, with what it calls each. */
 export const SCOPES: readonly ScopeTitle<ProjectScope>[] = [
   { id: "layout", title: "In the layout" },
   { id: "thread", title: "On the open thread" },
+  { id: "list", title: "In the thread list, once it has the keyboard" },
 ];
 
-/** The scopes that apply now: those of the open thread only while there is one. */
-export function scopesAt(threadOpen: boolean): ProjectScope[] {
-  return threadOpen ? ["layout", "thread"] : ["layout"];
+/** What the layout is in, for which commands apply. */
+export interface Where {
+  /** Whether a thread is open: one has the keyboard, or the right panel shows one. */
+  readonly threadOpen: boolean;
+  /** Whether the thread list has the keyboard. */
+  readonly inList: boolean;
+}
+
+/** The scopes that apply now. The keys of the layout always do: Herdr takes them wherever the keyboard is. */
+export function scopesAt(where: Where): ProjectScope[] {
+  const open: ProjectScope[] = where.threadOpen ? ["layout", "thread"] : ["layout"];
+  return where.inList ? [...open, "list"] : open;
+}
+
+/**
+ * The scopes in the order the sheet of keys shows them now. The thread list
+ * comes first while it has the keyboard: its keys are what a press runs
+ * then, and the sheet takes no keyboard to scroll down to them.
+ */
+export function scopesShown(where: Where): readonly ScopeTitle<ProjectScope>[] {
+  if (!where.inList) return SCOPES;
+  return [...SCOPES.filter((scope) => scope.id === "list"), ...SCOPES.filter((scope) => scope.id !== "list")];
 }
 
 /**
@@ -67,18 +89,24 @@ const NAMED = [
   { id: "prev", title: "Previous project", keys: ["cmd-alt-["], scope: "layout" },
   { id: "next-thread", title: "Next thread", words: "open", keys: ["cmd-]"], scope: "layout" },
   { id: "prev-thread", title: "Previous thread", words: "open", keys: ["cmd-["], scope: "layout" },
-  { id: "threads", title: "Thread list", words: "back all threads", keys: ["cmd-l"], scope: "layout" },
+  {
+    id: "threads",
+    title: "Thread list, with the keyboard in it",
+    words: "back all threads rows",
+    keys: ["cmd-l"],
+    scope: "layout",
+  },
   {
     id: "left",
-    title: "Keyboard to the pane on the left. From the thread in the right panel: to the orchestrator",
+    title: "Keyboard to the pane on the left. From the right panel: to the orchestrator",
     words: "focus middle orchestrator",
     keys: ["cmd-alt-left"],
     scope: "layout",
   },
   {
     id: "right",
-    title: "Keyboard to the pane on the right. From the last pane of the middle: to the thread in the right panel",
-    words: "focus panel thread",
+    title: "Keyboard to the pane on the right. From the last pane of the middle: to the right panel",
+    words: "focus panel thread list",
     keys: ["cmd-alt-right"],
     scope: "layout",
   },
@@ -147,9 +175,71 @@ const SELECT: readonly Command<string, ProjectScope>[] = Array.from({ length: PL
   family: "Show the project at that place of the list",
 }));
 
+/**
+ * The commands of the thread list. The list reads their keys itself while it
+ * has the keyboard, as the review does, so they are plain keys: no terminal
+ * has the keyboard then. They are in no keys.json, where a plain key would
+ * be taken from every terminal. The letters are the ones of the commands on
+ * the open thread, and Vim's for a move.
+ */
+const LIST = [
+  { id: "list-down", title: "Next row", keys: ["j", "down"], scope: "list", unlisted: true },
+  { id: "list-up", title: "Previous row", keys: ["k", "up"], scope: "list", unlisted: true },
+  {
+    id: "list-open",
+    title: "Open the thread, or resume it when its session ended. On a folded group: open it",
+    keys: ["enter", "l", "right"],
+    scope: "list",
+    unlisted: true,
+  },
+  {
+    id: "list-resolve",
+    title: "Resolve the thread, or resume it when its session ended",
+    keys: ["e"],
+    scope: "list",
+    unlisted: true,
+  },
+  { id: "list-review", title: "Review the thread", keys: ["r"], scope: "list", unlisted: true },
+  {
+    id: "list-pull-request",
+    title: "Open the pull request of the thread in the browser",
+    keys: ["o"],
+    scope: "list",
+    unlisted: true,
+  },
+  {
+    id: "list-leave",
+    title: "Keyboard back to the orchestrator",
+    keys: ["escape", "h", "left"],
+    scope: "list",
+    unlisted: true,
+  },
+] as const satisfies readonly Command<string, ProjectScope>[];
+
+/** The name of a command of the thread list. */
+export type ListCommand = (typeof LIST)[number]["id"];
+
 export const NAMED_COMMANDS: readonly Command<Named, ProjectScope>[] = NAMED;
 
-export const COMMANDS: readonly Command<string, ProjectScope>[] = [...NAMED, ...SELECT];
+export const LIST_COMMANDS: readonly Command<ListCommand, ProjectScope>[] = LIST;
+
+/** The commands that Herdr binds a key to and the palette lists: those of the layout and of the open thread. */
+export const BOUND_COMMANDS: readonly Command<string, ProjectScope>[] = [...NAMED, ...SELECT];
+
+/** Every command of the mod, for a list of keys. */
+export const COMMANDS: readonly Command<string, ProjectScope>[] = [...BOUND_COMMANDS, ...LIST];
+
+/** The command of the thread list of that name. */
+export function listCommand(name: string): ListCommand | null {
+  return LIST_COMMANDS.find((command) => command.id === name)?.id ?? null;
+}
+
+/**
+ * What one copy of the mod sends to the thread list to give it the keyboard.
+ * It is no command of a person: no key and no palette entry has it. A key of
+ * the layout that leads to the list sends it.
+ */
+export const TAKE_LIST = "list-take";
 
 /**
  * The names that a command had in an earlier version. A person's keys.json

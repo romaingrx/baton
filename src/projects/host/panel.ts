@@ -23,6 +23,14 @@ export type Panel = "threads" | "files" | "changes" | typeof THREAD;
 /** The layout's tree as the mod ships it. The app's copy, `layouts/projects.json`, is made from it. */
 const BASE = `mods/${MOD}/layout.json`;
 
+/**
+ * How long after a command of the mod the app shows what the command did, in
+ * ms: a move of the keyboard between panes, a block of the layout that comes
+ * on show. The app applies a command after the mod's step ends, so what
+ * depends on it waits this long. A person does not see the wait.
+ */
+export const SETTLE = 60;
+
 /** A layout tree is an object; what its nodes hold is read field by field. */
 function asNode(value: unknown): LayoutNode | undefined {
   return isRecord(value) ? (value as LayoutNode) : undefined;

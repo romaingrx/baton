@@ -1,10 +1,12 @@
-// The dialogs and menus that the mod opens over the window, and the review,
-// which the review mod shows.
+// What the mod opens over the window or outside it: its dialogs and menus,
+// the review, which the review mod shows, and a pull request in the browser.
 
+import type { Context } from "gpui-kit";
 import { closeOverlay, openOverlay } from "herdr";
 import { openReview as openReviewOf } from "../../review/open";
 import { kitScript } from "./agent";
 import { MOD } from "../mod";
+import { leadPull } from "../model/pulls";
 import { reviewOf } from "../model/review-of";
 import type { OwnTab } from "../model/seats";
 import type { Thread } from "../model/threads";
@@ -22,6 +24,12 @@ export function canRename(thread: Thread): boolean {
 export function renameThread(thread: Thread): void {
   if (thread.tab) askName("Rename thread", thread.title, "tab.rename", { id: thread.tab.id });
   else if (thread.pane) askName("Rename thread", thread.title, "pane.rename", { pane: thread.pane });
+}
+
+/** Opens the pull request that leads the thread, in the browser. A thread without one opens nothing. */
+export function openPullRequest(thread: Thread, cx: Context): void {
+  const pull = leadPull(thread.pulls);
+  if (pull) cx.open_url(pull.url);
 }
 
 /** Herdr's own menu of a tab: rename, close. */

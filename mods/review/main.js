@@ -1469,6 +1469,9 @@ function labelButton(colors, button) {
   const iconed = optional(face, button.icon, (el, icon) => el.child(svg(icon).size(ICON_BUTTON.small.icon).flex_none()));
   return asButton(iconed.child(button.label), button.tip, button.onClick);
 }
+function pickedFill(colors) {
+  return `${colors.accent}26`;
+}
 function textButton(colors, button) {
   const filled = button.primary === true && !button.disabled;
   const words = button.disabled ? colors.dim : colors.foreground;
@@ -1691,7 +1694,7 @@ function lineRow(colors, type, row, active) {
   const { line } = row;
   const face = h_flex3().w_full().h(type.row).flex_none().gap(codeGap(type)).cursor_pointer().hover((style) => style.bg(colors.hover)).child(h_flex3().h_full().flex_none().child(optional(div4().w(MARK).h_full().flex_none(), edgeOf(colors, row, active), (el, color) => el.bg(color))).child(lineNumber(colors, type, line.now ?? line.old))).child(codeText(colors, type, row));
   if (active)
-    return face.bg(`${colors.accent}26`);
+    return face.bg(pickedFill(colors));
   return optional(face, tint(colors, line), (el, color) => el.bg(color));
 }
 var SYNTAX = {
